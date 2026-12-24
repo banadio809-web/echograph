@@ -1,0 +1,87 @@
+{
+  "candidates": 3,
+  "entrypoints": 33,
+  "handlers_resolved": 33,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 1,
+  "name_control_counts": {
+    "value_only": 3
+  },
+  "out_of_scope_actor": 2,
+  "php_files": 90,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 300000,
+      "actor": "subscriber",
+      "candidate_id": "cand-a19ef9a9bde6fc7f",
+      "entrypoint": "wp_ajax_save_settings_tab_inherit",
+      "guards": [
+        "nonce:breeze_inherit_settings"
+      ],
+      "name_control": null,
+      "name_expr": "'breeze_inherit_settings'",
+      "option_name": "breeze_inherit_settings",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "breeze",
+      "score": 123.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "breeze/inc/breeze-configuration.php:895",
+      "source_path": "is-selected",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 300000,
+      "actor": "above_low",
+      "candidate_id": "cand-8336a9eaed25677f",
+      "entrypoint": "wp_ajax_breeze_apply_optimization",
+      "guards": [
+        "capability:manage_options",
+        "nonce:_breeze_apply_optimization"
+      ],
+      "name_control": null,
+      "name_expr": "'breeze_applied_optimization'",
+      "option_name": "breeze_applied_optimization",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "breeze",
+      "score": 113.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "breeze/inc/class-breeze-one-click-optimization.php:269",
+      "source_path": "level",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 300000,
+      "actor": "above_low",
+      "candidate_id": "cand-ddb84a592943c81d",
+      "entrypoint": "wp_ajax_store_update_count",
+      "guards": [
+        "capability:update_plugins",
+        "nonce:breeze_store_update_count_nonce"
+      ],
+      "name_control": null,
+      "name_expr": "'plugins_to_be_updated_count'",
+      "option_name": "plugins_to_be_updated_count",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "breeze",
+      "score": 113.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "breeze/inc/class-breeze-bulk-update.php:95",
+      "source_path": "count",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    }
+  ],
+  "unique_sinks": 3,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

@@ -1,0 +1,55 @@
+{
+  "dispatch_observe": [
+    "wp_ajax_eg_fixture_update_notice"
+  ],
+  "echo_tokens": [
+    {
+      "parameter": "message",
+      "token": "eg_d2aa071cd819f381",
+      "value": "eg_d2aa071cd819f381",
+      "variant": "benign"
+    },
+    {
+      "parameter": "message",
+      "token": "eg_6ddc96ca7288fd8c",
+      "value": "eg_6ddc96ca7288fd8c'",
+      "variant": "quote"
+    },
+    {
+      "parameter": "message",
+      "token": "eg_64f94d1a84a9df6d",
+      "value": "eg_64f94d1a84a9df6d'-- -",
+      "variant": "comment"
+    },
+    {
+      "parameter": "message",
+      "token": "eg_12c4a7b274272f95",
+      "value": "eg_12c4a7b274272f95' OR '1'='1",
+      "variant": "boolean"
+    },
+    {
+      "parameter": "message",
+      "token": "eg_d96639d228954e05",
+      "value": "eg_d96639d228954e05\"><svg onload=alert(1)>",
+      "variant": "html"
+    }
+  ],
+  "event_caps": {
+    "max_events": 5000,
+    "max_value_bytes": 8192
+  },
+  "guard_mode": "enforced",
+  "hypothesis_id": "H-b8606ce1ec8e",
+  "manifest_id": "man_b8606ce1ec8e6c53",
+  "profile": "native_instrumented",
+  "sink_hooks": [
+    {
+      "arg": 1,
+      "oracle": "state",
+      "target": "update_option"
+    }
+  ],
+  "storage_observe": [
+    "option:eg_fixture_notice_message"
+  ]
+}

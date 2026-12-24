@@ -1,0 +1,26 @@
+{
+  "matcher_id": "automattic-prefixes",
+  "version": "2026-12-01",
+  "description": "Automattic-owned component matcher. Route to HackerOne first per Patchstack rule 5.2.",
+  "patchstack_rule": "5.2",
+  "route": "ROUTE_HACKERONE",
+  "exact_slugs": [
+    "akismet",
+    "jetpack",
+    "woocommerce",
+    "wp-super-cache",
+    "sensei-lms",
+    "wp-job-manager",
+    "mailpoet",
+    "gravatar-enhanced",
+    "blaze-ads"
+  ],
+  "prefixes": [
+    "automattic-",
+    "jetpack-",
+    "woocommerce-",
+    "wc-",
+    "crowdsignal-",
+    "polldaddy-"
+  ]
+}

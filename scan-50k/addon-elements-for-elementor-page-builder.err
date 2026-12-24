@@ -1,0 +1,88 @@
+{
+  "candidates": 3,
+  "entrypoints": 7,
+  "handlers_resolved": 7,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 0,
+  "name_control_counts": {
+    "value_only": 3
+  },
+  "out_of_scope_actor": 3,
+  "php_files": 142,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 70000,
+      "actor": "above_low",
+      "candidate_id": "cand-e6b127665643ece3",
+      "entrypoint": "wp_ajax_eae_save_config",
+      "guards": [
+        "capability:manage_options",
+        "nonce:eae_ajax_nonce"
+      ],
+      "name_control": null,
+      "name_expr": "'wts_eae_gmap_key'",
+      "option_name": "wts_eae_gmap_key",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "addon-elements-for-elementor-page-builder",
+      "score": 112.4,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "addon-elements-for-elementor-page-builder/inc/admin/admin-ui.php:93",
+      "source_path": "config",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 70000,
+      "actor": "above_low",
+      "candidate_id": "cand-ad1d198402deb83d",
+      "entrypoint": "wp_ajax_eae_save_config",
+      "guards": [
+        "capability:manage_options",
+        "nonce:eae_ajax_nonce"
+      ],
+      "name_control": null,
+      "name_expr": "'wts_eae_youtube_api_key'",
+      "option_name": "wts_eae_youtube_api_key",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "addon-elements-for-elementor-page-builder",
+      "score": 112.4,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "addon-elements-for-elementor-page-builder/inc/admin/admin-ui.php:94",
+      "source_path": "config",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 70000,
+      "actor": "above_low",
+      "candidate_id": "cand-199773e64fd606e3",
+      "entrypoint": "wp_ajax_eae_elements_save",
+      "guards": [
+        "capability:manage_options",
+        "nonce:eae_ajax_nonce"
+      ],
+      "name_control": null,
+      "name_expr": "'wts_eae_elements'",
+      "option_name": "wts_eae_elements",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "addon-elements-for-elementor-page-builder",
+      "score": 108.4,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "addon-elements-for-elementor-page-builder/inc/admin/admin-ui.php:75",
+      "source_path": "moduleData",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    }
+  ],
+  "unique_sinks": 3,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

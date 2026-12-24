@@ -1,0 +1,149 @@
+{
+  "candidates": 6,
+  "entrypoints": 16,
+  "handlers_resolved": 16,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 6,
+  "name_control_counts": {
+    "value_only": 6
+  },
+  "out_of_scope_actor": 0,
+  "php_files": 29,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 50000,
+      "actor": "subscriber",
+      "candidate_id": "cand-95ed23e8eea23738",
+      "entrypoint": "wp_ajax_mk_theme_editor_verify_email",
+      "guards": [
+        "nonce:verify-theme-editor-email"
+      ],
+      "name_control": null,
+      "name_expr": "'theme_editor_email_address_'.$current_user->ID",
+      "option_name": null,
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "theme-editor",
+      "score": 120.3,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "theme-editor/app/model/model.php:49",
+      "source_path": "lokhal_email",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 50000,
+      "actor": "subscriber",
+      "candidate_id": "cand-81a4e8d97da6446d",
+      "entrypoint": "wp_ajax_mk_theme_editor_verify_email",
+      "guards": [
+        "nonce:verify-theme-editor-email"
+      ],
+      "name_control": null,
+      "name_expr": "'verify_theme_editor_fname_'.$current_user->ID",
+      "option_name": null,
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "theme-editor",
+      "score": 120.3,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "theme-editor/app/model/model.php:50",
+      "source_path": "lokhal_fname",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 50000,
+      "actor": "subscriber",
+      "candidate_id": "cand-eb6e092dc1cb33d4",
+      "entrypoint": "wp_ajax_mk_theme_editor_verify_email",
+      "guards": [
+        "nonce:verify-theme-editor-email"
+      ],
+      "name_control": null,
+      "name_expr": "'verify_theme_editor_lname_'.$current_user->ID",
+      "option_name": null,
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "theme-editor",
+      "score": 120.3,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "theme-editor/app/model/model.php:51",
+      "source_path": "lokhal_lname",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 50000,
+      "actor": "subscriber",
+      "candidate_id": "cand-4701bc46864e519c",
+      "entrypoint": "wp_ajax_mk_theme_editor_verify_email",
+      "guards": [
+        "nonce:verify-theme-editor-email"
+      ],
+      "name_control": null,
+      "name_expr": "'theme_editor_email_verified_'.$current_user->ID",
+      "option_name": null,
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "theme-editor",
+      "score": 117.8,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "theme-editor/app/model/model.php:46",
+      "source_path": "vle_nonce",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 50000,
+      "actor": "subscriber",
+      "candidate_id": "cand-2691e2159cee8852",
+      "entrypoint": "wp_ajax_mk_theme_editor_verify_email",
+      "guards": [
+        "nonce:verify-theme-editor-email"
+      ],
+      "name_control": null,
+      "name_expr": "'theme_editor_email_verified_'.$current_user->ID",
+      "option_name": null,
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "theme-editor",
+      "score": 117.8,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "theme-editor/app/model/model.php:52",
+      "source_path": "vle_nonce",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 50000,
+      "actor": "subscriber",
+      "candidate_id": "cand-55a9778a260a792e",
+      "entrypoint": "wp_ajax_verify_theme_editor_email",
+      "guards": [],
+      "name_control": null,
+      "name_expr": "'theme_editor_email_verified_'.$current_user->ID",
+      "option_name": null,
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "theme-editor",
+      "score": 117.8,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "theme-editor/app/model/model.php:95",
+      "source_path": "token",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    }
+  ],
+  "unique_sinks": 6,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

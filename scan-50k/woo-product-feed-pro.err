@@ -1,0 +1,197 @@
+{
+  "candidates": 8,
+  "entrypoints": 50,
+  "handlers_resolved": 50,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 4,
+  "name_control_counts": {
+    "allowlisted": 1,
+    "embedded": 1,
+    "value_only": 6
+  },
+  "out_of_scope_actor": 4,
+  "php_files": 253,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 80000,
+      "actor": "subscriber",
+      "candidate_id": "cand-e3af2f2932ab0f12",
+      "entrypoint": "wp_ajax_adt_use_legacy_filters_and_rules",
+      "guards": [
+        "nonce:woosea_ajax_nonce"
+      ],
+      "name_control": null,
+      "name_expr": "'adt_use_legacy_filters_and_rules'",
+      "option_name": "adt_use_legacy_filters_and_rules",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "woo-product-feed-pro",
+      "score": 122.6,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "woo-product-feed-pro/includes/Classes/WP_Admin.php:815",
+      "source_path": "value",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 80000,
+      "actor": "subscriber",
+      "candidate_id": "cand-d56d314e351a71ce",
+      "entrypoint": "wp_ajax_pfp_close_marketing_page",
+      "guards": [
+        "nonce:pfp-admin-marketing"
+      ],
+      "name_control": "embedded",
+      "name_expr": "'pfp_' . $plugin_key . '_marketing_page_closed'",
+      "option_name": null,
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "woo-product-feed-pro",
+      "score": 122.1,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "woo-product-feed-pro/includes/Classes/Marketing.php:229",
+      "source_path": "plugin_key",
+      "strength": "prefixed",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 80000,
+      "actor": "subscriber",
+      "candidate_id": "cand-3496106c9f16f072",
+      "entrypoint": "wp_ajax_woosea_getelite_notification",
+      "guards": [
+        "nonce:woosea_ajax_nonce"
+      ],
+      "name_control": null,
+      "name_expr": "'woosea_getelite_notification'",
+      "option_name": "woosea_getelite_notification",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "woo-product-feed-pro",
+      "score": 118.6,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "woo-product-feed-pro/includes/Classes/WP_Admin.php:895",
+      "source_path": "request",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 80000,
+      "actor": "subscriber",
+      "candidate_id": "cand-f52ffc5ca25a5f8b",
+      "entrypoint": "wp_ajax_adt_pfp_update_settings",
+      "guards": [
+        "nonce:woosea_ajax_nonce"
+      ],
+      "name_control": "allowlisted",
+      "name_expr": "$setting",
+      "option_name": null,
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "woo-product-feed-pro",
+      "score": 118.1,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "woo-product-feed-pro/includes/Classes/WP_Admin.php:417",
+      "source_path": "setting",
+      "strength": "allowlisted",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 80000,
+      "actor": "above_low",
+      "candidate_id": "cand-3c1276c9589d22b0",
+      "entrypoint": "wp_ajax_adt_pfp_setup_checklist_update",
+      "guards": [
+        "capability:manage_options"
+      ],
+      "name_control": null,
+      "name_expr": "self::OPTION_DISMISSED",
+      "option_name": "adt_pfp_setup_checklist_dismissed",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "woo-product-feed-pro",
+      "score": 108.6,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "woo-product-feed-pro/includes/Classes/Setup_Checklist.php:607",
+      "source_path": "task",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 80000,
+      "actor": "above_low",
+      "candidate_id": "cand-f36d14314093066a",
+      "entrypoint": "wp_ajax_adt_pfp_setup_checklist_update",
+      "guards": [
+        "capability:manage_options"
+      ],
+      "name_control": null,
+      "name_expr": "self::OPTION_DISMISSED",
+      "option_name": "adt_pfp_setup_checklist_dismissed",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "woo-product-feed-pro",
+      "score": 108.6,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "woo-product-feed-pro/includes/Classes/Setup_Checklist.php:610",
+      "source_path": "task",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 80000,
+      "actor": "above_low",
+      "candidate_id": "cand-8c55d317899d0682",
+      "entrypoint": "wp_ajax_adt_pfp_setup_checklist_update",
+      "guards": [
+        "capability:manage_options"
+      ],
+      "name_control": null,
+      "name_expr": "self::OPTION_SUBMIT_DONE",
+      "option_name": "adt_pfp_setup_checklist_submit_done",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "woo-product-feed-pro",
+      "score": 108.6,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "woo-product-feed-pro/includes/Classes/Setup_Checklist.php:613",
+      "source_path": "task",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 80000,
+      "actor": "above_low",
+      "candidate_id": "cand-ed6f372225e0b2df",
+      "entrypoint": "wp_ajax_adt_pfp_setup_checklist_update",
+      "guards": [
+        "capability:manage_options"
+      ],
+      "name_control": null,
+      "name_expr": "self::OPTION_COMPLETED",
+      "option_name": "adt_pfp_setup_checklist_completed",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "woo-product-feed-pro",
+      "score": 108.6,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "woo-product-feed-pro/includes/Classes/Setup_Checklist.php:621",
+      "source_path": "task",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    }
+  ],
+  "unique_sinks": 8,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

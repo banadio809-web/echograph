@@ -1,0 +1,907 @@
+{
+  "out_dir": "C:\\Users\\ACER\\Downloads\\wp-audit-harness-complete-2026-12-20\\plugins",
+  "plugins": {
+    "accesscrafter": {
+      "downloaded_at": "2026-12-21T00:58:35.588466+00:00",
+      "filename": "accesscrafter.1.2.0.zip",
+      "last_updated": "2026-12-20 9:12pm GMT",
+      "selection_reason": "new",
+      "sha256": "7e9412dc589c5d6cb65d701e152966dbec76fb5723ea79ad61c61794ca7381a1",
+      "size_bytes": 1309275,
+      "version": "1.2.0"
+    },
+    "admin-site-enhancements": {
+      "downloaded_at": "2026-12-21T00:58:35.588466+00:00",
+      "filename": "admin-site-enhancements.9.5.3.zip",
+      "last_updated": "2026-12-21 12:09am GMT",
+      "selection_reason": "new",
+      "sha256": "a152da1196b24a6b42e4c98cf794defadd3cb22e401e41fed5e2afa2471dbaea",
+      "size_bytes": 2034642,
+      "version": "9.5.3"
+    },
+    "advanced-iframe": {
+      "downloaded_at": "2026-12-21T00:58:35.588466+00:00",
+      "filename": "advanced-iframe.2026.6.zip",
+      "last_updated": "2026-12-20 9:53pm GMT",
+      "selection_reason": "new",
+      "sha256": "f017d0dc57fe04d8c8eaa6cf48ea909450930509fc229443c42a58c1793ee919",
+      "size_bytes": 2113876,
+      "version": "2026.6"
+    },
+    "aigeo-engine": {
+      "downloaded_at": "2026-12-21T00:58:35.588466+00:00",
+      "filename": "aigeo-engine.1.1.1.zip",
+      "last_updated": "2026-12-20 11:06pm GMT",
+      "selection_reason": "new",
+      "sha256": "1c8c1463ea6f61815a5a92849bf93f9f15295fee1c26151bd1695b7d13c577ae",
+      "size_bytes": 239770,
+      "version": "1.1.1"
+    },
+    "albertoit-seller-bridge-for-ebay": {
+      "downloaded_at": "2026-12-21T00:58:35.588466+00:00",
+      "filename": "albertoit-seller-bridge-for-ebay.0.11.3.zip",
+      "last_updated": "2026-12-20 9:45pm GMT",
+      "selection_reason": "new",
+      "sha256": "d6673fffbcff2be642a3e2ca1df377748e1395c4e60ea29e567fea1ce34a894d",
+      "size_bytes": 62976,
+      "version": "0.11.3"
+    },
+    "antiadblockcore": {
+      "downloaded_at": "2026-12-21T00:58:35.588466+00:00",
+      "filename": "antiadblockcore.1.2.19.zip",
+      "last_updated": "2026-12-20 10:13pm GMT",
+      "selection_reason": "new",
+      "sha256": "a11532a4f97f87f166e72479f6017ffef20b4ded495803718b88b28909f84ca6",
+      "size_bytes": 252132,
+      "version": "1.2.19"
+    },
+    "bot-storm-radar": {
+      "downloaded_at": "2026-12-21T00:58:35.588466+00:00",
+      "filename": "bot-storm-radar.0.9.0.zip",
+      "last_updated": "2026-12-21 12:19am GMT",
+      "selection_reason": "new",
+      "sha256": "f55f9036b014b509705d0466022b6efcab07013b28556b5c43bbc7bad20580ed",
+      "size_bytes": 186087,
+      "version": "0.9.0"
+    },
+    "brightfix": {
+      "downloaded_at": "2026-12-21T00:58:35.588466+00:00",
+      "filename": "brightfix.2.9.23.zip",
+      "last_updated": "2026-12-20 10:01pm GMT",
+      "selection_reason": "new",
+      "sha256": "d2660be8d12b972d34cc95815f6e8cb69793d805d5b6e0a77c6cfc310667e1e2",
+      "size_bytes": 304283,
+      "version": "2.9.23"
+    },
+    "bt-presentation-studio": {
+      "downloaded_at": "2026-12-21T00:58:35.588466+00:00",
+      "filename": "bt-presentation-studio.1.0.2.zip",
+      "last_updated": "2026-12-20 11:09pm GMT",
+      "selection_reason": "new",
+      "sha256": "f67c737ad966952d07d77a80c083bb0949fe828b8b06402972e937fe07d39350",
+      "size_bytes": 4386563,
+      "version": "1.0.2"
+    },
+    "bubblav-chat": {
+      "downloaded_at": "2026-12-21T00:58:35.588466+00:00",
+      "filename": "bubblav-chat.1.0.12.zip",
+      "last_updated": "2026-12-20 9:35pm GMT",
+      "selection_reason": "new",
+      "sha256": "11d5f95a8bb0813a6bb0ef65e3f3ab7b609c2538ea2468f933a448c43d8ab6b3",
+      "size_bytes": 1592769,
+      "version": "1.0.12"
+    },
+    "buildwire": {
+      "downloaded_at": "2026-12-21T00:58:35.588466+00:00",
+      "filename": "buildwire.1.3.1.zip",
+      "last_updated": "2026-12-20 9:03pm GMT",
+      "selection_reason": "new",
+      "sha256": "ac6e19c7235c5412f9434573df1e87f8865d9b3479159f1be1bcaa6a9735f003",
+      "size_bytes": 391160,
+      "version": "1.3.1"
+    },
+    "cartbond": {
+      "downloaded_at": "2026-12-21T00:58:35.588466+00:00",
+      "filename": "cartbond.1.0.0.zip",
+      "last_updated": "2026-12-20 8:58pm GMT",
+      "selection_reason": "new",
+      "sha256": "c9456ec36dd0e31ef855a3751ae0a508ae4c120fe3b3f87b413888fecd34af55",
+      "size_bytes": 90512,
+      "version": "1.0.0"
+    },
+    "cartbrim": {
+      "downloaded_at": "2026-12-21T00:58:35.588466+00:00",
+      "filename": "cartbrim.1.0.3.zip",
+      "last_updated": "2026-12-20 9:31pm GMT",
+      "selection_reason": "new",
+      "sha256": "3fbe0d554c4345c0e7f69ac6acbbf1d7e4538d794460b8a40fe633ac6edda9c8",
+      "size_bytes": 90441,
+      "version": "1.0.3"
+    },
+    "cartfence": {
+      "downloaded_at": "2026-12-21T00:58:35.588466+00:00",
+      "filename": "cartfence.1.0.1.zip",
+      "last_updated": "2026-12-20 9:35pm GMT",
+      "selection_reason": "new",
+      "sha256": "1e52f4afe17fcbdb75989cfc52199d2b5512a2be6d868894579f8176187581e1",
+      "size_bytes": 98117,
+      "version": "1.0.1"
+    },
+    "cartknock": {
+      "downloaded_at": "2026-12-21T00:58:35.588466+00:00",
+      "filename": "cartknock.1.0.2.zip",
+      "last_updated": "2026-12-20 9:33pm GMT",
+      "selection_reason": "new",
+      "sha256": "a4b648b7f2254521564bed249361bebe97e8ce9f7626da6095b54d08aa989cd3",
+      "size_bytes": 95278,
+      "version": "1.0.2"
+    },
+    "cartmeter": {
+      "downloaded_at": "2026-12-21T00:58:35.588466+00:00",
+      "filename": "cartmeter.1.0.5.zip",
+      "last_updated": "2026-12-20 9:31pm GMT",
+      "selection_reason": "new",
+      "sha256": "7acf4ea4ce1a54cd79b3caad2e8790080e612259284d302a613e6f3ea874c834",
+      "size_bytes": 88024,
+      "version": "1.0.5"
+    },
+    "cartpin": {
+      "downloaded_at": "2026-12-21T00:58:35.588466+00:00",
+      "filename": "cartpin.1.0.7.zip",
+      "last_updated": "2026-12-20 9:30pm GMT",
+      "selection_reason": "new",
+      "sha256": "c4f304dc0e18f6d527549007cf328ce42ca841d981548a9abc14c523c41131bc",
+      "size_bytes": 83467,
+      "version": "1.0.7"
+    },
+    "codexa-blocks": {
+      "downloaded_at": "2026-12-21T00:58:35.588466+00:00",
+      "filename": "codexa-blocks.1.1.0.zip",
+      "last_updated": "2026-12-20 11:02pm GMT",
+      "selection_reason": "new",
+      "sha256": "320bb24fc2fd6a05157751bc203ff2d4a097928beee674528d2ea652248d03aa",
+      "size_bytes": 356664,
+      "version": "1.1.0"
+    },
+    "commerceping": {
+      "downloaded_at": "2026-12-21T00:58:35.588466+00:00",
+      "filename": "commerceping.0.5.9.zip",
+      "last_updated": "2026-12-21 12:31am GMT",
+      "selection_reason": "new",
+      "sha256": "fb1718f60cc485bb3f5d42707dc8542b1f2e39053e6fb2e774661ce43e53be95",
+      "size_bytes": 94742,
+      "version": "0.5.9"
+    },
+    "communiqate": {
+      "downloaded_at": "2026-12-21T00:58:35.588466+00:00",
+      "filename": "communiqate.1.3.1.zip",
+      "last_updated": "2026-12-20 9:59pm GMT",
+      "selection_reason": "new",
+      "sha256": "6ced34c3f1f83b2122f54b98d4aab293fd2c01ee1095d55c24e547e60ff77390",
+      "size_bytes": 135498,
+      "version": "1.3.1"
+    },
+    "crisconnect-car-rental-booking": {
+      "downloaded_at": "2026-12-21T00:58:35.588466+00:00",
+      "filename": "crisconnect-car-rental-booking.0.2.57.zip",
+      "last_updated": "2026-12-20 11:50pm GMT",
+      "selection_reason": "new",
+      "sha256": "e1b30a66a38b0ee14dfd697cf6d00e4bc260b10ad646f327ff30de3e93e08833",
+      "size_bytes": 222185,
+      "version": "0.2.57"
+    },
+    "delivery-drivers-for-vendors": {
+      "downloaded_at": "2026-12-21T00:58:35.588466+00:00",
+      "filename": "delivery-drivers-for-vendors.1.1.6.zip",
+      "last_updated": "2026-12-20 9:28pm GMT",
+      "selection_reason": "new",
+      "sha256": "61b2413b4f2bd6a5b61ea661feaab4cc161dafe2ec4c2157162f3a7cb1514ba5",
+      "size_bytes": 1591466,
+      "version": "1.1.6"
+    },
+    "delivery-drivers-manager": {
+      "downloaded_at": "2026-12-21T00:58:35.588466+00:00",
+      "filename": "delivery-drivers-manager.1.2.7.zip",
+      "last_updated": "2026-12-20 9:28pm GMT",
+      "selection_reason": "new",
+      "sha256": "d0952dc49ff540fc90c71bd00e00cc8f96e2b3ab49b0852e64bb12f69cd8e408",
+      "size_bytes": 2429843,
+      "version": "1.2.7"
+    },
+    "devdome-analytics": {
+      "downloaded_at": "2026-12-21T00:58:35.588466+00:00",
+      "filename": "devdome-analytics.1.2.3.zip",
+      "last_updated": "2026-12-21 12:10am GMT",
+      "selection_reason": "new",
+      "sha256": "93e6b0b13ae09fc71f0719d87de005e6159192ab18a7160d0b2d147826205eb3",
+      "size_bytes": 235306,
+      "version": "1.2.3"
+    },
+    "devdome-bot-protection": {
+      "downloaded_at": "2026-12-21T00:58:35.588466+00:00",
+      "filename": "devdome-bot-protection.1.1.2.zip",
+      "last_updated": "2026-12-21 12:10am GMT",
+      "selection_reason": "new",
+      "sha256": "cc86ac4c378c10ed9c15384af796f42489f7d7c9218a7c4a9a75a0aec0f9eaef",
+      "size_bytes": 528016,
+      "version": "1.1.2"
+    },
+    "devdome-country-blocker": {
+      "downloaded_at": "2026-12-21T00:58:35.588466+00:00",
+      "filename": "devdome-country-blocker.1.1.2.zip",
+      "last_updated": "2026-12-21 12:11am GMT",
+      "selection_reason": "new",
+      "sha256": "46f1684f4c4c47954e96aa641b30bffe4d19ef9e6ffd8170b92cdf5d964b65be",
+      "size_bytes": 208888,
+      "version": "1.1.2"
+    },
+    "devdome-malware-scanner": {
+      "downloaded_at": "2026-12-21T00:58:35.588466+00:00",
+      "filename": "devdome-malware-scanner.2.1.3.zip",
+      "last_updated": "2026-12-21 12:11am GMT",
+      "selection_reason": "new",
+      "sha256": "6fc16427e3ad2286dbfdb8affb3382d25b4feca92b176f13ab68d63f0d96602b",
+      "size_bytes": 609062,
+      "version": "2.1.3"
+    },
+    "devdome-redirect-manager": {
+      "downloaded_at": "2026-12-21T00:58:35.588466+00:00",
+      "filename": "devdome-redirect-manager.1.6.2.zip",
+      "last_updated": "2026-12-21 12:11am GMT",
+      "selection_reason": "new",
+      "sha256": "411ba474208739d121c40423e24b81967e467e732156831db0363d17afebba37",
+      "size_bytes": 311931,
+      "version": "1.6.2"
+    },
+    "devvn-float-left-right-ads": {
+      "downloaded_at": "2026-12-21T00:58:35.588466+00:00",
+      "filename": "devvn-float-left-right-ads.1.0.10.zip",
+      "last_updated": "2026-12-21 12:28am GMT",
+      "selection_reason": "new",
+      "sha256": "73a02d71fb8806fd7b61825589d0079b4498038b49c5ca3925c6dde812b319a9",
+      "size_bytes": 493544,
+      "version": "1.0.10"
+    },
+    "dynamic-elementor-acf-repeater": {
+      "downloaded_at": "2026-12-21T00:58:35.588466+00:00",
+      "filename": "dynamic-elementor-acf-repeater.2.7.0.zip",
+      "last_updated": "2026-12-20 10:20pm GMT",
+      "selection_reason": "new",
+      "sha256": "9dfcdae58886f3fb3ff04ea418d32c4e8a2db0230e67aa81a4239714c831c7f9",
+      "size_bytes": 1097942,
+      "version": "2.7.0"
+    },
+    "emcp-lite": {
+      "downloaded_at": "2026-12-21T00:58:35.588466+00:00",
+      "filename": "emcp-lite.1.0.21.zip",
+      "last_updated": "2026-12-20 11:40pm GMT",
+      "selection_reason": "new",
+      "sha256": "79b7d22a5121dd36587159ace0b4031289a74cb85800b7e6371ffea98e309ca8",
+      "size_bytes": 2514570,
+      "version": "1.0.21"
+    },
+    "feedivo": {
+      "downloaded_at": "2026-12-21T00:58:35.588466+00:00",
+      "filename": "feedivo.1.19.5.zip",
+      "last_updated": "2026-12-20 11:44pm GMT",
+      "selection_reason": "new",
+      "sha256": "cd06b83eb62886ca7b6ffa50485f926a0411dfa43b7f9ce9f78e5cf1996aedeb",
+      "size_bytes": 64411,
+      "version": "1.19.5"
+    },
+    "fiscocheckout": {
+      "downloaded_at": "2026-12-21T00:58:35.588466+00:00",
+      "filename": "fiscocheckout.1.0.3.zip",
+      "last_updated": "2026-12-21 12:28am GMT",
+      "selection_reason": "new",
+      "sha256": "417c5a17c078d6b29b2e33cfad43c035bf04d7b98869ba031559c70c55b5faee",
+      "size_bytes": 1072781,
+      "version": "1.0.3"
+    },
+    "freelancebo-sentra-control": {
+      "downloaded_at": "2026-12-21T00:58:35.588466+00:00",
+      "filename": "freelancebo-sentra-control.2.9.4.zip",
+      "last_updated": "2026-12-20 9:51pm GMT",
+      "selection_reason": "new",
+      "sha256": "717d4d46d9036e8a09b524586452820b57acbcd35dcf2db3f7739a1ecb353bae",
+      "size_bytes": 101377,
+      "version": "2.9.4"
+    },
+    "general-spirit-age-gate": {
+      "downloaded_at": "2026-12-21T00:58:35.588466+00:00",
+      "filename": "general-spirit-age-gate.1.0.0.zip",
+      "last_updated": "2026-12-21 12:18am GMT",
+      "selection_reason": "new",
+      "sha256": "44bdae254fce1c902482e51328c04f68af7d5e88a939e84a3d67e155c23a0696",
+      "size_bytes": 38430,
+      "version": "1.0.0"
+    },
+    "goose-tools": {
+      "downloaded_at": "2026-12-21T00:58:35.588466+00:00",
+      "filename": "goose-tools.1.0.1.zip",
+      "last_updated": "2026-12-20 10:43pm GMT",
+      "selection_reason": "new",
+      "sha256": "fb881aa8b0b17f3fc6ae874c637e638d48e2b58c29a0401dba6d282eed6a2ab0",
+      "size_bytes": 872503,
+      "version": "1.0.1"
+    },
+    "gtg-appearancecommander": {
+      "downloaded_at": "2026-12-21T00:58:35.588466+00:00",
+      "filename": "gtg-appearancecommander.1.0.0.zip",
+      "last_updated": "2026-12-20 11:50pm GMT",
+      "selection_reason": "new",
+      "sha256": "12c39bf227db148db1b696519a770a7b302b191db1d05234b113c59866deaee5",
+      "size_bytes": 42748,
+      "version": "1.0.0"
+    },
+    "hiperlink-hub3-barcode": {
+      "downloaded_at": "2026-12-21T00:58:35.588466+00:00",
+      "filename": "hiperlink-hub3-barcode.1.1.5.zip",
+      "last_updated": "2026-12-20 11:08pm GMT",
+      "selection_reason": "new",
+      "sha256": "ea6a968d1bbf1003a500352d9d76360424a15a685f2b382d106b9217e3b308e5",
+      "size_bytes": 51987,
+      "version": "1.1.5"
+    },
+    "hiperlink-security": {
+      "downloaded_at": "2026-12-21T00:58:35.588466+00:00",
+      "filename": "hiperlink-security.1.1.34.zip",
+      "last_updated": "2026-12-20 11:34pm GMT",
+      "selection_reason": "new",
+      "sha256": "f6b0dc1ab8dd81c19c4066e1779bde59530ec77bef774963e2975292b9ffa87f",
+      "size_bytes": 210775,
+      "version": "1.1.34"
+    },
+    "htl-database-cleaner": {
+      "downloaded_at": "2026-12-21T00:58:35.588466+00:00",
+      "filename": "htl-database-cleaner.1.2.0.zip",
+      "last_updated": "2026-12-20 9:55pm GMT",
+      "selection_reason": "new",
+      "sha256": "c73e15fbfa3be8c43cfa53c611f7d55f3a9ca9a49f042c6ec3af654533df8956",
+      "size_bytes": 149137,
+      "version": "1.2.0"
+    },
+    "joroli-tournament-organizer": {
+      "downloaded_at": "2026-12-21T00:58:35.588466+00:00",
+      "filename": "joroli-tournament-organizer.1.5.56.zip",
+      "last_updated": "2026-12-20 8:56pm GMT",
+      "selection_reason": "new",
+      "sha256": "3c4d79403af952245639970549444631f4154b50d44e99bcd78a4ecfa1723e2c",
+      "size_bytes": 2791283,
+      "version": "1.5.56"
+    },
+    "kashida-color-library": {
+      "downloaded_at": "2026-12-21T00:58:35.588466+00:00",
+      "filename": "kashida-color-library.2.8.0.zip",
+      "last_updated": "2026-12-20 10:27pm GMT",
+      "selection_reason": "new",
+      "sha256": "53a88ec1a56dac4c9ff38ac31c6e2e02ea78567b5a99ed13f42577505aa4d568",
+      "size_bytes": 241123,
+      "version": "2.8.0"
+    },
+    "kashida-image-optimizer": {
+      "downloaded_at": "2026-12-21T00:58:35.588466+00:00",
+      "filename": "kashida-image-optimizer.5.1.36.zip",
+      "last_updated": "2026-12-20 10:27pm GMT",
+      "selection_reason": "new",
+      "sha256": "6d74b83069bf496b66287fab8368cd6adbed456f60098fbee8f65784c86e61a8",
+      "size_bytes": 169842,
+      "version": "5.1.36"
+    },
+    "kashida-slider": {
+      "downloaded_at": "2026-12-21T00:58:35.588466+00:00",
+      "filename": "kashida-slider.1.5.0.zip",
+      "last_updated": "2026-12-20 10:18pm GMT",
+      "selection_reason": "new",
+      "sha256": "0570f14be680353a5ee5218f4570b5888ffbe370d2095d0b62d374af8760a892",
+      "size_bytes": 141556,
+      "version": "1.5.0"
+    },
+    "koalab-sync": {
+      "downloaded_at": "2026-12-21T00:58:35.588466+00:00",
+      "filename": "koalab-sync.1.3.3.zip",
+      "last_updated": "2026-12-21 12:34am GMT",
+      "selection_reason": "new",
+      "sha256": "a959e9d35b41c8aeb7f86f99349bb5a6efea9d8169a99eb1f940026dcf944500",
+      "size_bytes": 37642,
+      "version": "1.3.3"
+    },
+    "langrelay": {
+      "downloaded_at": "2026-12-21T00:58:35.588466+00:00",
+      "filename": "langrelay.2.23.20.zip",
+      "last_updated": "2026-12-20 10:05pm GMT",
+      "selection_reason": "new",
+      "sha256": "dc85ec2dc05daa3a5516a1d817b34ddf74905635c3145b8486471830343a0d1e",
+      "size_bytes": 1826787,
+      "version": "2.23.20"
+    },
+    "lanternmote-change-log": {
+      "downloaded_at": "2026-12-21T00:58:35.588466+00:00",
+      "filename": "lanternmote-change-log.1.2.6.zip",
+      "last_updated": "2026-12-20 9:48pm GMT",
+      "selection_reason": "new",
+      "sha256": "0d5a770730c706780963ab3cbc64b1064a22639af02faae67806098475cd395d",
+      "size_bytes": 599287,
+      "version": "1.2.6"
+    },
+    "light-dark-mode-switcher": {
+      "downloaded_at": "2026-12-21T00:58:35.588466+00:00",
+      "filename": "light-dark-mode-switcher.1.1.0.zip",
+      "last_updated": "2026-12-21 12:54am GMT",
+      "selection_reason": "new",
+      "sha256": "559ddde6a2b15c7785a0c00a998d6754cf91c542e6b70f0bdcf23c37e2c0f3ae",
+      "size_bytes": 28037,
+      "version": "1.1.0"
+    },
+    "linktender": {
+      "downloaded_at": "2026-12-21T00:58:35.588466+00:00",
+      "filename": "linktender.1.2.2.zip",
+      "last_updated": "2026-12-20 10:09pm GMT",
+      "selection_reason": "new",
+      "sha256": "8c67d58517806182f58415eb9cf4b006e77963cef6bc8344c77e823582f54395",
+      "size_bytes": 103170,
+      "version": "1.2.2"
+    },
+    "lirascope": {
+      "downloaded_at": "2026-12-21T00:58:35.588466+00:00",
+      "filename": "lirascope.1.1.0.zip",
+      "last_updated": "2026-12-20 9:19pm GMT",
+      "selection_reason": "new",
+      "sha256": "15702e54d04a443925228f5ac10dc09fa71de8387fc6697a5892076a2d40e33e",
+      "size_bytes": 728797,
+      "version": "1.1.0"
+    },
+    "lobyto-booking": {
+      "downloaded_at": "2026-12-21T00:58:35.588466+00:00",
+      "filename": "lobyto-booking.0.1.41.zip",
+      "last_updated": "2026-12-21 12:07am GMT",
+      "selection_reason": "new",
+      "sha256": "3f2694815155a1378bba870ce65be9e85f97b285a8d4827c04a23de94a00e41f",
+      "size_bytes": 2068885,
+      "version": "0.1.41"
+    },
+    "locfinder": {
+      "downloaded_at": "2026-12-21T00:58:35.588466+00:00",
+      "filename": "locfinder.1.7.0.zip",
+      "last_updated": "2026-12-20 11:03pm GMT",
+      "selection_reason": "new",
+      "sha256": "89f0d1fbf8c585ca3a5a624aad1bc21693f39b858c40e3983ed5142f00c24f6a",
+      "size_bytes": 230525,
+      "version": "1.7.0"
+    },
+    "mapfolk": {
+      "downloaded_at": "2026-12-21T00:58:35.588466+00:00",
+      "filename": "mapfolk.1.3.6.zip",
+      "last_updated": "2026-12-20 11:01pm GMT",
+      "selection_reason": "new",
+      "sha256": "24ee327fd32493cbe03fe421c167beb6c17175598a6504855f1b5583b80f7c25",
+      "size_bytes": 812460,
+      "version": "1.3.6"
+    },
+    "merck-del-moro-scene-slider": {
+      "downloaded_at": "2026-12-21T00:58:35.588466+00:00",
+      "filename": "merck-del-moro-scene-slider.1.1.0.zip",
+      "last_updated": "2026-12-20 10:06pm GMT",
+      "selection_reason": "new",
+      "sha256": "91d0239950d1f02e118404fc20da292c9432886f6ff04be6c95ccce5bdd02bb5",
+      "size_bytes": 482438,
+      "version": "1.1.0"
+    },
+    "migud-media-manager": {
+      "downloaded_at": "2026-12-21T00:58:35.588466+00:00",
+      "filename": "migud-media-manager.1.2.1.zip",
+      "last_updated": "2026-12-20 10:44pm GMT",
+      "selection_reason": "new",
+      "sha256": "af3faa54f76d6fe7c1ffa82340db44727e5f25d4fe4336d00c4ef1261e1168b1",
+      "size_bytes": 2216706,
+      "version": "1.2.1"
+    },
+    "moksa-points-for-woocommerce": {
+      "downloaded_at": "2026-12-21T00:58:35.588466+00:00",
+      "filename": "moksa-points-for-woocommerce.1.5.3.zip",
+      "last_updated": "2026-12-20 9:43pm GMT",
+      "selection_reason": "new",
+      "sha256": "d249244deeac7eb5fda0b3e6375c495f9c0090ee17c9c7e8295eb0b72baa3ea5",
+      "size_bytes": 827623,
+      "version": "1.5.3"
+    },
+    "mudrava-acf-lucide-field": {
+      "downloaded_at": "2026-12-21T00:58:35.588466+00:00",
+      "filename": "mudrava-acf-lucide-field.1.11.1.zip",
+      "last_updated": "2026-12-20 10:30pm GMT",
+      "selection_reason": "new",
+      "sha256": "0bdb702a7bfa0c5086a13b56d770dfeff40e429fb2bedea61e73ae15f7e553fa",
+      "size_bytes": 3089322,
+      "version": "1.11.1"
+    },
+    "muslimsalat-masjid-timetables-events": {
+      "downloaded_at": "2026-12-21T00:58:35.588466+00:00",
+      "filename": "muslimsalat-masjid-timetables-events.1.0.0.zip",
+      "last_updated": "2026-12-20 11:59pm GMT",
+      "selection_reason": "new",
+      "sha256": "998d9fa9772865d47a2ac91205ab52c21449eaaf8a9da0c998b10bb2451d62fe",
+      "size_bytes": 57721,
+      "version": "1.0.0"
+    },
+    "omnibus-by-ilabs": {
+      "downloaded_at": "2026-12-21T00:58:35.588466+00:00",
+      "filename": "omnibus-by-ilabs.2.2.0.zip",
+      "last_updated": "2026-12-20 11:54pm GMT",
+      "selection_reason": "new",
+      "sha256": "9509b5672f874c31455cbad85b4691df071437b06f69222638f02724117563f7",
+      "size_bytes": 410432,
+      "version": "2.2.0"
+    },
+    "one-click-order": {
+      "downloaded_at": "2026-12-21T00:58:35.588466+00:00",
+      "filename": "one-click-order.2.0.8.zip",
+      "last_updated": "2026-12-20 9:29pm GMT",
+      "selection_reason": "new",
+      "sha256": "f844aa33ec5ecc8fda6cb382112889d2d9ffe5296faab5ce651493c5d6220abf",
+      "size_bytes": 132099,
+      "version": "2.0.8"
+    },
+    "opsetu-cod-confirm": {
+      "downloaded_at": "2026-12-21T00:58:35.588466+00:00",
+      "filename": "opsetu-cod-confirm.1.1.0.zip",
+      "last_updated": "2026-12-20 9:20pm GMT",
+      "selection_reason": "new",
+      "sha256": "5c438d7704d1b55ecd0c97451b3c13eb5900e7b2031c66f89e19cd1181e7bef3",
+      "size_bytes": 26564,
+      "version": "1.1.0"
+    },
+    "orphaned-block-cleaner": {
+      "downloaded_at": "2026-12-21T00:58:35.588466+00:00",
+      "filename": "orphaned-block-cleaner.1.0.0.zip",
+      "last_updated": "2026-12-20 9:27pm GMT",
+      "selection_reason": "new",
+      "sha256": "d9af177879087792fde217b1c07cadf785364e1c17be9a96c8187803f5abc02d",
+      "size_bytes": 23579,
+      "version": "1.0.0"
+    },
+    "paco-live-search": {
+      "downloaded_at": "2026-12-21T00:58:35.588466+00:00",
+      "filename": "paco-live-search.1.5.1.zip",
+      "last_updated": "2026-12-20 10:00pm GMT",
+      "selection_reason": "new",
+      "sha256": "463626d37bc117a357251288d5d49ca0685948e6ed825dfdd14c3ae205cd94d7",
+      "size_bytes": 82811,
+      "version": "1.5.1"
+    },
+    "pijalance-visual-desk": {
+      "downloaded_at": "2026-12-21T00:58:35.588466+00:00",
+      "filename": "pijalance-visual-desk.1.4.8.zip",
+      "last_updated": "2026-12-20 11:19pm GMT",
+      "selection_reason": "new",
+      "sha256": "1dfb0a0db9a7697354a1d610c1f1f916d226ddbdcf97aa33cc303d3797579c95",
+      "size_bytes": 1353763,
+      "version": "1.4.8"
+    },
+    "pw-black-friday": {
+      "downloaded_at": "2026-12-21T00:58:35.588466+00:00",
+      "filename": "pw-black-friday.2.15.zip",
+      "last_updated": "2026-12-21 12:06am GMT",
+      "selection_reason": "new",
+      "sha256": "bae7ec5aade7a400e7f43dd298651fbcdc28c2977cdaf41025727165712efdb5",
+      "size_bytes": 1122252,
+      "version": "2.15"
+    },
+    "pw-woocommerce-affiliates": {
+      "downloaded_at": "2026-12-21T00:58:35.588466+00:00",
+      "filename": "pw-woocommerce-affiliates.2.16.zip",
+      "last_updated": "2026-12-21 12:04am GMT",
+      "selection_reason": "new",
+      "sha256": "6b1cb838f3ebae4ceecae440347ef3cf1244a263d446e0a22c51cc65eb7f9fc7",
+      "size_bytes": 301086,
+      "version": "2.16"
+    },
+    "pw-woocommerce-bogo-free": {
+      "downloaded_at": "2026-12-21T00:58:35.588466+00:00",
+      "filename": "pw-woocommerce-bogo-free.3.14.zip",
+      "last_updated": "2026-12-21 12:05am GMT",
+      "selection_reason": "new",
+      "sha256": "59138a727e0c65c85cf74347817abcd7bcc07b1e92941a140f71422670868de3",
+      "size_bytes": 207454,
+      "version": "3.14"
+    },
+    "querylinkhealth": {
+      "downloaded_at": "2026-12-21T00:58:35.588466+00:00",
+      "filename": "querylinkhealth.1.0.0.zip",
+      "last_updated": "2026-12-20 9:35pm GMT",
+      "selection_reason": "new",
+      "sha256": "97be14ee07d80e405b2bafb504b7978a95878f126811f218966e9458d22bcd28",
+      "size_bytes": 36530,
+      "version": "1.0.0"
+    },
+    "rampex-io-payment-gateway": {
+      "downloaded_at": "2026-12-21T00:58:35.588466+00:00",
+      "filename": "rampex-io-payment-gateway.3.4.11.zip",
+      "last_updated": "2026-12-20 9:30pm GMT",
+      "selection_reason": "new",
+      "sha256": "5a1adf0fdfbe43c689a895d738344ddc5ecb5e2a6d8b302732237313e9dc1f24",
+      "size_bytes": 247781,
+      "version": "3.4.11"
+    },
+    "reportedip-hive": {
+      "downloaded_at": "2026-12-21T00:58:35.588466+00:00",
+      "filename": "reportedip-hive.3.0.19.zip",
+      "last_updated": "2026-12-21 12:36am GMT",
+      "selection_reason": "new",
+      "sha256": "6080b88caa139c70db9474175a86c20046b2b69bf179d3192107b362686ec883",
+      "size_bytes": 2574946,
+      "version": "3.0.19"
+    },
+    "saai-knowledge": {
+      "downloaded_at": "2026-12-21T00:58:35.588466+00:00",
+      "filename": "saai-knowledge.1.0.5.zip",
+      "last_updated": "2026-12-21 12:13am GMT",
+      "selection_reason": "new",
+      "sha256": "9c3ea0328cc0728b12f8a0ff140b73468ed0a3efbab33824f75963e150116fea",
+      "size_bytes": 234132,
+      "version": "1.0.5"
+    },
+    "seeonwall-for-woocommerce": {
+      "downloaded_at": "2026-12-21T00:58:35.588466+00:00",
+      "filename": "seeonwall-for-woocommerce.3.16.1.zip",
+      "last_updated": "2026-12-20 10:43pm GMT",
+      "selection_reason": "new",
+      "sha256": "313f2698ff1e354703f03f747fc78c0521a45d453d0be3e87ccf7c3890297163",
+      "size_bytes": 1487380,
+      "version": "3.16.1"
+    },
+    "self-custody-donations-for-bitcoin": {
+      "downloaded_at": "2026-12-21T00:58:35.588466+00:00",
+      "filename": "self-custody-donations-for-bitcoin.1.0.0.zip",
+      "last_updated": "2026-12-20 10:56pm GMT",
+      "selection_reason": "new",
+      "sha256": "870842a1faac200d943bda937496b84f09e408d5c0c9d6a5f3eee7bd1808c65f",
+      "size_bytes": 670118,
+      "version": "1.0.0"
+    },
+    "seraphinite-accelerator": {
+      "downloaded_at": "2026-12-21T00:58:35.588466+00:00",
+      "filename": "seraphinite-accelerator.2.32.2.zip",
+      "last_updated": "2026-12-20 9:21pm GMT",
+      "selection_reason": "new",
+      "sha256": "697d8b31301f3df9eb089d63a8de63011289b6ed6066e3f9791ae050ac7837d4",
+      "size_bytes": 535438,
+      "version": "2.32.2"
+    },
+    "seraphinite-post-docx-source": {
+      "downloaded_at": "2026-12-21T00:58:35.588466+00:00",
+      "filename": "seraphinite-post-docx-source.2.16.18.zip",
+      "last_updated": "2026-12-20 9:34pm GMT",
+      "selection_reason": "new",
+      "sha256": "755ccf4d6cc9a4ccff09810a370b4bdea17f3eaa76b07eabfd34696f620f8548",
+      "size_bytes": 683976,
+      "version": "2.16.18"
+    },
+    "sidcraft-page-builder": {
+      "downloaded_at": "2026-12-21T00:58:35.588466+00:00",
+      "filename": "sidcraft-page-builder.2.4.7.zip",
+      "last_updated": "2026-12-20 11:24pm GMT",
+      "selection_reason": "new",
+      "sha256": "6c48cd142febe9a26ec719e89a0b2559e559e20bb7e4173d3621502c599bcecf",
+      "size_bytes": 1717421,
+      "version": "2.4.7"
+    },
+    "sim0-product-safety-info-for-woocommerce": {
+      "downloaded_at": "2026-12-21T00:58:35.588466+00:00",
+      "filename": "sim0-product-safety-info-for-woocommerce.1.0.8.zip",
+      "last_updated": "2026-12-20 9:16pm GMT",
+      "selection_reason": "new",
+      "sha256": "ec9b9bca2b04e691d2c5031da19925fbc64c6fe3f7a2fd18ee476869c0563b40",
+      "size_bytes": 22552,
+      "version": "1.0.8"
+    },
+    "sitecarry": {
+      "downloaded_at": "2026-12-21T00:58:35.588466+00:00",
+      "filename": "sitecarry.1.42.1.zip",
+      "last_updated": "2026-12-20 9:58pm GMT",
+      "selection_reason": "new",
+      "sha256": "906930659ea04d03cd0ab8b5189f965e7ac1415ce46f8058814803372824b1ab",
+      "size_bytes": 349056,
+      "version": "1.42.1"
+    },
+    "sitevari": {
+      "downloaded_at": "2026-12-21T00:58:35.588466+00:00",
+      "filename": "sitevari.1.0.11.zip",
+      "last_updated": "2026-12-20 10:17pm GMT",
+      "selection_reason": "new",
+      "sha256": "abfc38c78130a8fb41e8f2b1856c71cb77bbbebec1f935031af8c825004cb834",
+      "size_bytes": 10295569,
+      "version": "1.0.11"
+    },
+    "slotly-booking": {
+      "downloaded_at": "2026-12-21T00:58:35.588466+00:00",
+      "filename": "slotly-booking.1.0.0.zip",
+      "last_updated": "2026-12-20 10:06pm GMT",
+      "selection_reason": "new",
+      "sha256": "e1d01e674a54be296abadd7d6e851feba410d9f3e20309719e05f13eff1ddee3",
+      "size_bytes": 410827,
+      "version": "1.0.0"
+    },
+    "smartwidget-flooring-box-calculator": {
+      "downloaded_at": "2026-12-21T00:58:35.588466+00:00",
+      "filename": "smartwidget-flooring-box-calculator.0.2.2.zip",
+      "last_updated": "2026-12-20 11:32pm GMT",
+      "selection_reason": "new",
+      "sha256": "4a129b260bf6a526b8233f9856cbbe114d5552059e4169b78df61690efcf9dcc",
+      "size_bytes": 18367,
+      "version": "0.2.2"
+    },
+    "smtp": {
+      "downloaded_at": "2026-12-21T00:58:35.588466+00:00",
+      "filename": "smtp.1.3.0.zip",
+      "last_updated": "2026-12-20 10:19pm GMT",
+      "selection_reason": "new",
+      "sha256": "ca7abacde51ede0bcf3277419abd18078cee35efcec4c11edc42905656ba94a9",
+      "size_bytes": 155973,
+      "version": "1.3.0"
+    },
+    "speak2web-ai-navigator": {
+      "downloaded_at": "2026-12-21T00:58:35.588466+00:00",
+      "filename": "speak2web-ai-navigator.1.3.0.zip",
+      "last_updated": "2026-12-20 9:12pm GMT",
+      "selection_reason": "new",
+      "sha256": "63c1a277244e918e69c1b98f4b61ae1f586d3c7e4dca9320b349826fee6b09bf",
+      "size_bytes": 115402,
+      "version": "1.3.0"
+    },
+    "stapleport-collect": {
+      "downloaded_at": "2026-12-21T00:58:35.588466+00:00",
+      "filename": "stapleport-collect.0.1.0.zip",
+      "last_updated": "2026-12-20 11:14pm GMT",
+      "selection_reason": "new",
+      "sha256": "91878ba4f5f423922b9118bac5748c4a57e0acb81dbda3a90449f1183548c0db",
+      "size_bytes": 33960,
+      "version": "0.1.0"
+    },
+    "structura": {
+      "downloaded_at": "2026-12-21T00:58:35.588466+00:00",
+      "filename": "structura.2.51.0.zip",
+      "last_updated": "2026-12-20 9:40pm GMT",
+      "selection_reason": "new",
+      "sha256": "256d57fa683b4636760365a37df00f1373953c54977c2740a03fdf1eb5604823",
+      "size_bytes": 1704717,
+      "version": "2.51.0"
+    },
+    "stubli": {
+      "downloaded_at": "2026-12-21T00:58:35.588466+00:00",
+      "filename": "stubli.0.79.0.zip",
+      "last_updated": "2026-12-20 10:09pm GMT",
+      "selection_reason": "new",
+      "sha256": "16f0b828ce552f9f6f0fd805b02948ec11655e63382054048d40b6e8680b95ce",
+      "size_bytes": 1110707,
+      "version": "0.79.0"
+    },
+    "supercharger": {
+      "downloaded_at": "2026-12-21T00:58:35.588466+00:00",
+      "filename": "supercharger.1.0.5.zip",
+      "last_updated": "2026-12-20 10:36pm GMT",
+      "selection_reason": "new",
+      "sha256": "4c9a4393fe1a1d4a11e0a3402dae743814b085e0f9bf8631554e11b2ef20df38",
+      "size_bytes": 1627669,
+      "version": "1.0.5"
+    },
+    "takeed-payment-monitor": {
+      "downloaded_at": "2026-12-21T00:58:35.588466+00:00",
+      "filename": "takeed-payment-monitor.1.0.0.zip",
+      "last_updated": "2026-12-20 10:25pm GMT",
+      "selection_reason": "new",
+      "sha256": "762a29db549bee2a65652e00c5008b848ed36800c1c91221e3150d0e3177bc50",
+      "size_bytes": 38497,
+      "version": "1.0.0"
+    },
+    "ten-address-suggest": {
+      "downloaded_at": "2026-12-21T00:58:35.588466+00:00",
+      "filename": "ten-address-suggest.1.0.1.zip",
+      "last_updated": "2026-12-20 9:22pm GMT",
+      "selection_reason": "new",
+      "sha256": "ab73ee67afe415351dfb5743ad1d1c5c3dae9c0928e3430f51c66dc2f1125ad9",
+      "size_bytes": 24588,
+      "version": "1.0.1"
+    },
+    "tfsupporthelpdesk": {
+      "downloaded_at": "2026-12-21T00:58:35.588466+00:00",
+      "filename": "tfsupporthelpdesk.1.1.0.zip",
+      "last_updated": "2026-12-20 10:05pm GMT",
+      "selection_reason": "new",
+      "sha256": "c7163e53a73c076ff69c7e41d3f621b9fa36a528452936a384d62d1502f909e1",
+      "size_bytes": 64750,
+      "version": "1.1.0"
+    },
+    "translate-rocket": {
+      "downloaded_at": "2026-12-21T00:58:35.588466+00:00",
+      "filename": "translate-rocket.1.8.96.zip",
+      "last_updated": "2026-12-20 10:00pm GMT",
+      "selection_reason": "new",
+      "sha256": "981d3c951a98336d2ba1b9805593226207f67efbdccd98cdfcdccfe75a98efc0",
+      "size_bytes": 5145251,
+      "version": "1.8.96"
+    },
+    "trendq-for-woocommerce": {
+      "downloaded_at": "2026-12-21T00:58:35.588466+00:00",
+      "filename": "trendq-for-woocommerce.1.4.7.zip",
+      "last_updated": "2026-12-20 11:02pm GMT",
+      "selection_reason": "new",
+      "sha256": "4c118af67f6a33988dc6cdc4465f8eaadf69c9c162555d39fff0d6cf415e6d76",
+      "size_bytes": 58911,
+      "version": "1.4.7"
+    },
+    "tso-link-inspector": {
+      "downloaded_at": "2026-12-21T00:58:35.588466+00:00",
+      "filename": "tso-link-inspector.2.7.8.zip",
+      "last_updated": "2026-12-20 10:32pm GMT",
+      "selection_reason": "new",
+      "sha256": "e82b34c713ccc62a5823490f8f3fc275067fb6e240dc13451a0691fbb8d7be70",
+      "size_bytes": 759678,
+      "version": "2.7.8"
+    },
+    "tso-stack-inspector": {
+      "downloaded_at": "2026-12-21T00:58:35.588466+00:00",
+      "filename": "tso-stack-inspector.1.1.3.zip",
+      "last_updated": "2026-12-20 10:17pm GMT",
+      "selection_reason": "new",
+      "sha256": "a39bb1c58810be693975d21252c0541259798fc6f0af96518331393d97e4aee6",
+      "size_bytes": 335886,
+      "version": "1.1.3"
+    },
+    "velirapay-for-woocommerce": {
+      "downloaded_at": "2026-12-21T00:58:35.588466+00:00",
+      "filename": "velirapay-for-woocommerce.0.4.14.zip",
+      "last_updated": "2026-12-21 12:17am GMT",
+      "selection_reason": "new",
+      "sha256": "a7f10c2d6a0127bca081bfdefae0f34cce6ab959719d4c982acb9fde92ab100b",
+      "size_bytes": 86881,
+      "version": "0.4.14"
+    },
+    "w3mypq": {
+      "downloaded_at": "2026-12-21T00:58:35.588466+00:00",
+      "filename": "w3mypq.3.2.6.5.zip",
+      "last_updated": "2026-12-20 11:14pm GMT",
+      "selection_reason": "new",
+      "sha256": "06e7ecaa1b1332389ca567043fa852f62e9f48575afab0279c7cfc7c8fc3105b",
+      "size_bytes": 261854,
+      "version": "3.2.6.5"
+    },
+    "woo-product-filter": {
+      "downloaded_at": "2026-12-21T00:58:35.588466+00:00",
+      "filename": "woo-product-filter.4.1.3.zip",
+      "last_updated": "2026-12-20 9:14pm GMT",
+      "selection_reason": "new",
+      "sha256": "cdb7a5056b58f9263facd01941a5e16a185ee300bd55e864e006b6c6c3916042",
+      "size_bytes": 4069201,
+      "version": "4.1.3"
+    },
+    "wp-easy-crm": {
+      "downloaded_at": "2026-12-21T00:58:35.588466+00:00",
+      "filename": "wp-easy-crm.1.3.1.zip",
+      "last_updated": "2026-12-20 10:04pm GMT",
+      "selection_reason": "new",
+      "sha256": "65c098a43cce849dff6e4407656f9b759b22a2b3abbcda52490c5cb4d67d9ecf",
+      "size_bytes": 1179101,
+      "version": "1.3.1"
+    },
+    "wpvivid-backuprestore": {
+      "downloaded_at": "2026-12-21T00:58:35.588466+00:00",
+      "filename": "wpvivid-backuprestore.0.9.141.zip",
+      "last_updated": "2026-12-21 12:17am GMT",
+      "selection_reason": "new",
+      "sha256": "34d46717ffaff4106fdf770c4f42ff3bb88b3b91e5b3d05d504b900fe30d728a",
+      "size_bytes": 3347183,
+      "version": "0.9.141"
+    },
+    "yaab-analytics": {
+      "downloaded_at": "2026-12-21T00:58:35.588466+00:00",
+      "filename": "yaab-analytics.1.3.1.zip",
+      "last_updated": "2026-12-20 8:55pm GMT",
+      "selection_reason": "new",
+      "sha256": "3638e2ed9102f24b7c99f4727fe4179bc051d9b0e69d180a0e87c529bf21dd4f",
+      "size_bytes": 109841,
+      "version": "1.3.1"
+    }
+  },
+  "updated_at": "2026-12-21T00:58:35.588760+00:00",
+  "version": 1
+}

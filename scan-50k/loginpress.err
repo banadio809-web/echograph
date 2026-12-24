@@ -1,0 +1,39 @@
+{
+  "candidates": 1,
+  "entrypoints": 16,
+  "handlers_resolved": 16,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 1,
+  "name_control_counts": {
+    "value_only": 1
+  },
+  "out_of_scope_actor": 0,
+  "php_files": 88,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 200000,
+      "actor": "subscriber",
+      "candidate_id": "cand-eb5be20dbd2cfaec",
+      "entrypoint": "LOGINPRESS_REST_NAMESPACE/settings",
+      "guards": [],
+      "name_control": null,
+      "name_expr": "'loginpress_pass_strength_legacy'",
+      "option_name": "loginpress_pass_strength_legacy",
+      "permission_callback": "array( $this, 'loginpress_rest_can_manage_options' )",
+      "permission_unresolved": false,
+      "plugin_slug": "loginpress",
+      "score": 119.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "loginpress/include/loginpress-utilities.php:2786",
+      "source_path": "rest_param",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    }
+  ],
+  "unique_sinks": 1,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

@@ -1,0 +1,43 @@
+{
+  "candidates": 1,
+  "entrypoints": 13,
+  "handlers_resolved": 13,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 1,
+  "name_control_counts": {
+    "value_only": 1
+  },
+  "out_of_scope_actor": 0,
+  "php_files": 62,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 60000,
+      "actor": "subscriber",
+      "candidate_id": "cand-d0e818bfab009860",
+      "entrypoint": "wp_ajax_buttonizer_dismiss_legacy_notice",
+      "guards": [
+        "nonce:buttonizer_dismiss_legacy_notice",
+        "capability:dynamic:is_multisite() ? 'manage_options' : 'act",
+        "capability:dynamic:$permission"
+      ],
+      "name_control": null,
+      "name_expr": "'buttonizer_legacy_notice_dismissed'",
+      "option_name": "buttonizer_legacy_notice_dismissed",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "buttonizer-multifunctional-button",
+      "score": 118.1,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "buttonizer-multifunctional-button/app/Legacy/Admin/Admin.php:189",
+      "source_path": "request",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    }
+  ],
+  "unique_sinks": 1,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

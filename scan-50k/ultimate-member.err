@@ -1,0 +1,202 @@
+{
+  "candidates": 8,
+  "entrypoints": 38,
+  "handlers_resolved": 38,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 2,
+  "name_control_counts": {
+    "prefixed": 2,
+    "value_only": 6
+  },
+  "out_of_scope_actor": 6,
+  "php_files": 368,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 200000,
+      "actor": "subscriber",
+      "candidate_id": "cand-9475fc5c236bca62",
+      "entrypoint": "wp_ajax_um_same_page_update",
+      "guards": [
+        "nonce:um_same_page_update*"
+      ],
+      "name_control": null,
+      "name_expr": "'um_usermeta_fields'",
+      "option_name": "um_usermeta_fields",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "ultimate-member",
+      "score": 119.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "ultimate-member/includes/admin/core/class-admin-settings.php:174",
+      "source_path": "cb_func",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 200000,
+      "actor": "subscriber",
+      "candidate_id": "cand-0939ae75ec736b91",
+      "entrypoint": "wp_ajax_um_same_page_update",
+      "guards": [
+        "nonce:um_same_page_update*"
+      ],
+      "name_control": null,
+      "name_expr": "'um_member_directory_update_meta'",
+      "option_name": "um_member_directory_update_meta",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "ultimate-member",
+      "score": 119.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "ultimate-member/includes/admin/core/class-admin-settings.php:176",
+      "source_path": "cb_func",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 200000,
+      "actor": "above_low",
+      "candidate_id": "cand-1f267e22e9297793",
+      "entrypoint": "wp_ajax_um_update_order",
+      "guards": [
+        "capability:manage_options",
+        "nonce:um_update_order_*"
+      ],
+      "name_control": "prefixed",
+      "name_expr": "'um_existing_rows_' . $form_id",
+      "option_name": null,
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "ultimate-member",
+      "score": 112.5,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "ultimate-member/includes/admin/core/class-admin-dragdrop.php:156",
+      "source_path": "form_id",
+      "strength": "prefixed",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 200000,
+      "actor": "above_low",
+      "candidate_id": "cand-32046b30e0c8fab0",
+      "entrypoint": "wp_ajax_um_update_order",
+      "guards": [
+        "capability:manage_options",
+        "nonce:um_update_order_*"
+      ],
+      "name_control": "prefixed",
+      "name_expr": "'um_form_rowdata_' . $form_id",
+      "option_name": null,
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "ultimate-member",
+      "score": 112.5,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "ultimate-member/includes/admin/core/class-admin-dragdrop.php:158",
+      "source_path": "form_id",
+      "strength": "prefixed",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 200000,
+      "actor": "above_low",
+      "candidate_id": "cand-bb425f1411413413",
+      "entrypoint": "wp_ajax_um_secure_scan_affected_users",
+      "guards": [
+        "capability:manage_options",
+        "nonce:um_secure_scan_content"
+      ],
+      "name_control": null,
+      "name_expr": "'um_secure_scan_status'",
+      "option_name": "um_secure_scan_status",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "ultimate-member",
+      "score": 109.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "ultimate-member/includes/ajax/class-secure.php:43",
+      "source_path": "last_scanned_capability",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 200000,
+      "actor": "above_low",
+      "candidate_id": "cand-d574a80e3c069bba",
+      "entrypoint": "wp_ajax_um_secure_scan_affected_users",
+      "guards": [
+        "capability:manage_options",
+        "nonce:um_secure_scan_content"
+      ],
+      "name_control": null,
+      "name_expr": "'um_secure_last_time_scanned'",
+      "option_name": "um_secure_last_time_scanned",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "ultimate-member",
+      "score": 109.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "ultimate-member/includes/ajax/class-secure.php:44",
+      "source_path": "last_scanned_capability",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 200000,
+      "actor": "above_low",
+      "candidate_id": "cand-b15796222be7ccc9",
+      "entrypoint": "wp_ajax_um_secure_scan_affected_users",
+      "guards": [
+        "capability:manage_options",
+        "nonce:um_secure_scan_content"
+      ],
+      "name_control": null,
+      "name_expr": "'um_secure_scan_status'",
+      "option_name": "um_secure_scan_status",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "ultimate-member",
+      "score": 109.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "ultimate-member/includes/ajax/class-secure.php:98",
+      "source_path": "last_scanned_capability",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 200000,
+      "actor": "above_low",
+      "candidate_id": "cand-528dab40254fa96e",
+      "entrypoint": "wp_ajax_um_secure_scan_affected_users",
+      "guards": [
+        "capability:manage_options",
+        "nonce:um_secure_scan_content"
+      ],
+      "name_control": null,
+      "name_expr": "'um_secure_scanned_details'",
+      "option_name": "um_secure_scanned_details",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "ultimate-member",
+      "score": 109.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "ultimate-member/includes/ajax/class-secure.php:127",
+      "source_path": "last_scanned_capability",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    }
+  ],
+  "unique_sinks": 8,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

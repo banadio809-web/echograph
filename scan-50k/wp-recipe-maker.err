@@ -1,0 +1,41 @@
+{
+  "candidates": 1,
+  "entrypoints": 163,
+  "handlers_resolved": 158,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 1,
+  "name_control_counts": {
+    "value_only": 1
+  },
+  "out_of_scope_actor": 0,
+  "php_files": 502,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 50000,
+      "actor": "subscriber",
+      "candidate_id": "cand-a7251b04c2f82146",
+      "entrypoint": "wp-recipe-maker/v1/custom-taxonomies",
+      "guards": [
+        "capability:dynamic:WPRM_Settings::get( 'features_manage_acc"
+      ],
+      "name_control": null,
+      "name_expr": "'wprm_custom_taxonomies'",
+      "option_name": "wprm_custom_taxonomies",
+      "permission_callback": "array( __CLASS__, 'api_required_permissions' )",
+      "permission_unresolved": false,
+      "plugin_slug": "wp-recipe-maker",
+      "score": 121.8,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "wp-recipe-maker/includes/public/api/class-wprm-api-custom-taxonomies.php:125",
+      "source_path": "rest_param",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    }
+  ],
+  "unique_sinks": 1,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

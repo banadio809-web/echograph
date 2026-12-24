@@ -1,0 +1,41 @@
+{
+  "candidates": 1,
+  "entrypoints": 5,
+  "handlers_resolved": 5,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 1,
+  "name_control_counts": {
+    "value_only": 1
+  },
+  "out_of_scope_actor": 0,
+  "php_files": 6,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 200000,
+      "actor": "subscriber",
+      "candidate_id": "cand-9bb68f9d251a5b4e",
+      "entrypoint": "admin_post_clear_redirects_log",
+      "guards": [
+        "nonce:clear_redirects_log"
+      ],
+      "name_control": null,
+      "name_expr": "P404_HITS_OFFSET_OPTION",
+      "option_name": "p404_hits_offset",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "all-404-redirect-to-homepage",
+      "score": 119.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "all-404-redirect-to-homepage/functions.php:374",
+      "source_path": "request",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    }
+  ],
+  "unique_sinks": 1,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

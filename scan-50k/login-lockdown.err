@@ -1,0 +1,65 @@
+{
+  "candidates": 2,
+  "entrypoints": 1,
+  "handlers_resolved": 1,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 2,
+  "name_control_counts": {
+    "value_only": 2
+  },
+  "out_of_scope_actor": 0,
+  "php_files": 17,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 100000,
+      "actor": "subscriber",
+      "candidate_id": "cand-c09de9a27b3b8fb2",
+      "entrypoint": "wp_ajax_loginlockdown_run_tool",
+      "guards": [
+        "capability:manage_options (non-dominating)",
+        "nonce:loginlockdown_run_tool"
+      ],
+      "name_control": null,
+      "name_expr": "LOGINLOCKDOWN_OPTIONS_KEY",
+      "option_name": "loginlockdown_options",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "login-lockdown",
+      "score": 119.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "login-lockdown/libs/ajax.php:36",
+      "source_path": "tool",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 100000,
+      "actor": "subscriber",
+      "candidate_id": "cand-a971729a9e00c89d",
+      "entrypoint": "wp_ajax_loginlockdown_run_tool",
+      "guards": [
+        "capability:manage_options (non-dominating)",
+        "nonce:loginlockdown_run_tool"
+      ],
+      "name_control": null,
+      "name_expr": "LOGINLOCKDOWN_OPTIONS_KEY",
+      "option_name": "loginlockdown_options",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "login-lockdown",
+      "score": 119.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "login-lockdown/libs/ajax.php:50",
+      "source_path": "tool",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    }
+  ],
+  "unique_sinks": 2,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

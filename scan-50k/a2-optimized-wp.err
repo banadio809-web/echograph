@@ -1,0 +1,65 @@
+{
+  "candidates": 2,
+  "entrypoints": 4,
+  "handlers_resolved": 4,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 0,
+  "name_control_counts": {
+    "value_only": 2
+  },
+  "out_of_scope_actor": 2,
+  "php_files": 55,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 50000,
+      "actor": "above_low",
+      "candidate_id": "cand-8b570cf33f4b207c",
+      "entrypoint": "wp_ajax_update_advanced_options",
+      "guards": [
+        "capability:manage_options",
+        "nonce:a2opt_ajax_nonce"
+      ],
+      "name_control": null,
+      "name_expr": "'a2opt-pagespeed'",
+      "option_name": "a2opt-pagespeed",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "a2-optimized-wp",
+      "score": 111.8,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "a2-optimized-wp/app/models/admin/class-admin-settings.php:172",
+      "source_path": "post",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 50000,
+      "actor": "above_low",
+      "candidate_id": "cand-cc16498987fd5485",
+      "entrypoint": "wp_ajax_add_notification",
+      "guards": [
+        "capability:manage_options",
+        "nonce:a2opt_ajax_nonce"
+      ],
+      "name_control": null,
+      "name_expr": "self::NOTIFICATIONS_KEY",
+      "option_name": "a2_opt_notifications",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "a2-optimized-wp",
+      "score": 111.8,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "a2-optimized-wp/app/models/admin/class-admin-settings.php:122",
+      "source_path": "a2_notification_text",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    }
+  ],
+  "unique_sinks": 2,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

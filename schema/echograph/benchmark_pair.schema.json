@@ -1,0 +1,63 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "EchoGraph Benchmark Pair",
+  "type": "object",
+  "required": [
+    "pair_id",
+    "plugin_slug",
+    "vulnerable_version",
+    "patched_version",
+    "vuln_class",
+    "actor",
+    "entrypoint",
+    "expected_outcome",
+    "label_source"
+  ],
+  "properties": {
+    "pair_id": {
+      "type": "string"
+    },
+    "plugin_slug": {
+      "type": "string"
+    },
+    "vulnerable_version": {
+      "type": "string"
+    },
+    "patched_version": {
+      "type": "string"
+    },
+    "vuln_class": {
+      "type": "string"
+    },
+    "actor": {
+      "type": "string"
+    },
+    "entrypoint": {
+      "type": "string"
+    },
+    "expected_outcome": {
+      "enum": [
+        "proven",
+        "refuted",
+        "unreached",
+        "blocked"
+      ]
+    },
+    "label_source": {
+      "type": "string"
+    },
+    "label_confidence": {
+      "type": "number"
+    },
+    "split": {
+      "enum": [
+        "calibration",
+        "evaluation"
+      ]
+    },
+    "notes": {
+      "type": "string"
+    }
+  },
+  "additionalProperties": true
+}

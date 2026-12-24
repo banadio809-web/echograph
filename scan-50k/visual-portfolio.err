@@ -1,0 +1,86 @@
+{
+  "candidates": 3,
+  "entrypoints": 18,
+  "handlers_resolved": 18,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 0,
+  "name_control_counts": {
+    "value_only": 3
+  },
+  "out_of_scope_actor": 3,
+  "php_files": 223,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 50000,
+      "actor": "above_low",
+      "candidate_id": "cand-c48e853f1f072121",
+      "entrypoint": "wp_ajax_vpf_dismiss_ask_review_notice",
+      "guards": [
+        "capability:manage_options"
+      ],
+      "name_control": null,
+      "name_expr": "$this->option_name . '_state'",
+      "option_name": "vpf_ask_review_notice_state",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "visual-portfolio",
+      "score": 111.8,
+      "sink": "update_site_option",
+      "sink_entrypoints": 1,
+      "site": "visual-portfolio/classes/class-ask-review.php:142",
+      "source_path": "type",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 50000,
+      "actor": "above_low",
+      "candidate_id": "cand-e221316b1f6f5cde",
+      "entrypoint": "visual-portfolio/v/update_gallery_items_count_notice_state/",
+      "guards": [
+        "capability:manage_options",
+        "capability:edit_post"
+      ],
+      "name_control": null,
+      "name_expr": "'visual_portfolio_items_count_notice_state'",
+      "option_name": "visual_portfolio_items_count_notice_state",
+      "permission_callback": "array( $this, 'update_gallery_items_count_notice_state_permission' )",
+      "permission_unresolved": false,
+      "plugin_slug": "visual-portfolio",
+      "score": 111.8,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "visual-portfolio/classes/class-rest.php:813",
+      "source_path": "notice_state",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 50000,
+      "actor": "above_low",
+      "candidate_id": "cand-958e5038d2645366",
+      "entrypoint": "wp_ajax_vpf_dismiss_ask_review_notice",
+      "guards": [
+        "capability:manage_options"
+      ],
+      "name_control": null,
+      "name_expr": "$this->option_name . '_time'",
+      "option_name": "vpf_ask_review_notice_time",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "visual-portfolio",
+      "score": 107.8,
+      "sink": "update_site_option",
+      "sink_entrypoints": 1,
+      "site": "visual-portfolio/classes/class-ask-review.php:147",
+      "source_path": "type",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    }
+  ],
+  "unique_sinks": 3,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

@@ -1,0 +1,78 @@
+{
+  "policy": "sinks",
+  "version": "0.1.0",
+  "sinks": [
+    {
+      "target": "wpdb::query",
+      "arg": 0,
+      "kind": "sql",
+      "oracle": "sql",
+      "contexts": [
+        "sql_literal",
+        "sql_identifier",
+        "sql_keyword",
+        "sql_like",
+        "sql_in_list"
+      ]
+    },
+    {
+      "target": "wpdb::get_results",
+      "arg": 0,
+      "kind": "sql",
+      "oracle": "sql",
+      "contexts": [
+        "sql_literal",
+        "sql_identifier"
+      ]
+    },
+    {
+      "target": "echo",
+      "arg": 0,
+      "kind": "html",
+      "oracle": "dom",
+      "contexts": [
+        "html_text",
+        "html_attribute",
+        "html_url",
+        "html_script"
+      ]
+    },
+    {
+      "target": "update_option",
+      "arg": 1,
+      "kind": "state_write",
+      "oracle": "state",
+      "contexts": [
+        "option_value"
+      ]
+    },
+    {
+      "target": "update_user_meta",
+      "arg": 2,
+      "kind": "state_write",
+      "oracle": "state",
+      "contexts": [
+        "usermeta_value"
+      ]
+    },
+    {
+      "target": "wp_remote_get",
+      "arg": 0,
+      "kind": "ssrf",
+      "oracle": "ssrf",
+      "contexts": [
+        "url_host",
+        "url_scheme"
+      ]
+    },
+    {
+      "target": "unserialize",
+      "arg": 0,
+      "kind": "deserialization",
+      "oracle": "code",
+      "contexts": [
+        "object_graph"
+      ]
+    }
+  ]
+}

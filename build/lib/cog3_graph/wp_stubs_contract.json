@@ -1,0 +1,205 @@
+{
+  "contract_source": "php-stubs/wordpress-stubs",
+  "contract_version": "6.x-defensive-surface-v2",
+  "categories": {
+    "escaping": {
+      "role_tag": "sanitizer",
+      "functions": [
+        "esc_html",
+        "esc_attr",
+        "esc_url",
+        "esc_url_raw",
+        "esc_js",
+        "esc_textarea",
+        "esc_html__",
+        "esc_html_e",
+        "esc_attr__",
+        "esc_attr_e",
+        "wp_kses",
+        "wp_kses_post",
+        "wp_kses_data"
+      ]
+    },
+    "sanitization": {
+      "role_tag": "sanitizer",
+      "functions": [
+        "sanitize_text_field",
+        "sanitize_textarea_field",
+        "sanitize_email",
+        "sanitize_key",
+        "sanitize_title",
+        "sanitize_file_name",
+        "sanitize_user",
+        "sanitize_sql_orderby",
+        "absint",
+        "intval",
+        "floatval",
+        "wp_unslash"
+      ]
+    },
+    "auth_guard": {
+      "role_tag": "guard",
+      "functions": [
+        "current_user_can",
+        "user_can",
+        "is_user_logged_in",
+        "is_super_admin",
+        "current_user_can_for_blog"
+      ]
+    },
+    "csrf_nonce": {
+      "role_tag": "guard",
+      "functions": [
+        "wp_verify_nonce",
+        "check_ajax_referer",
+        "check_admin_referer"
+      ]
+    },
+    "db_prepare": {
+      "role_tag": "sanitizer",
+      "methods": [
+        "wpdb::prepare",
+        "wpdb::esc_like"
+      ],
+      "functions": [
+        "esc_sql"
+      ]
+    },
+    "sinks": {
+      "role_tag": "sink",
+      "methods": [
+        "wpdb::query",
+        "wpdb::get_results",
+        "wpdb::get_row",
+        "wpdb::get_var",
+        "wpdb::get_col"
+      ],
+      "functions": [
+        "eval",
+        "exec",
+        "shell_exec",
+        "system",
+        "passthru",
+        "proc_open",
+        "unserialize",
+        "include",
+        "include_once",
+        "require",
+        "require_once",
+        "file_put_contents",
+        "file_get_contents",
+        "fopen",
+        "unlink",
+        "move_uploaded_file",
+        "wp_handle_upload",
+        "wp_upload_bits",
+        "media_handle_upload",
+        "unzip_file",
+        "wp_remote_get",
+        "wp_remote_post",
+        "wp_redirect"
+      ]
+    },
+    "request_sources": {
+      "superglobals": [
+        "$_GET",
+        "$_POST",
+        "$_REQUEST",
+        "$_FILES"
+      ],
+      "rest_classes": [
+        "WP_REST_Request"
+      ],
+      "methods": [
+        "WP_REST_Request::get_param",
+        "WP_REST_Request::get_query_params",
+        "WP_REST_Request::get_body_params",
+        "WP_REST_Request::get_json_params",
+        "WP_REST_Request::get_file_params"
+      ]
+    },
+    "wordpress_filesystem": {
+      "role_tag": "sink",
+      "methods": [
+        "WP_Filesystem_Direct::put_contents",
+        "WP_Filesystem_Direct::move",
+        "WP_Filesystem_Direct::copy"
+      ]
+    },
+    "archive_extractors": {
+      "role_tag": "sink",
+      "methods": [
+        "ZipArchive::extractTo",
+        "PharData::extractTo"
+      ],
+      "functions": [
+        "unzip_file"
+      ],
+      "required_evidence": [
+        "member_path_validated_before_write",
+        "destination_containment_proven"
+      ]
+    },
+    "stream_wrappers": [
+      "phar://"
+    ],
+    "upload_hooks_filters": {
+      "hooks": [
+        "wp_handle_upload_prefilter",
+        "wp_handle_upload",
+        "rest_pre_dispatch"
+      ],
+      "filters": [
+        "upload_mimes",
+        "wp_check_filetype_and_ext"
+      ]
+    },
+    "deserialization": {
+      "functions": [
+        "unserialize"
+      ],
+      "magic_methods": [
+        "__wakeup",
+        "__unserialize",
+        "__destruct",
+        "__toString"
+      ],
+      "allowed_classes_false_is_sufficient": false
+    },
+    "storage": {
+      "writers": {
+        "update_option": {"key_arg": 0, "value_arg": 1},
+        "update_site_option": {"key_arg": 0, "value_arg": 1},
+        "update_post_meta": {"object_arg": 0, "key_arg": 1, "value_arg": 2},
+        "update_user_meta": {"object_arg": 0, "key_arg": 1, "value_arg": 2},
+        "update_term_meta": {"object_arg": 0, "key_arg": 1, "value_arg": 2},
+        "set_transient": {"key_arg": 0, "value_arg": 1}
+      },
+      "readers": {
+        "get_option": {"key_arg": 0},
+        "get_site_option": {"key_arg": 0},
+        "get_post_meta": {"object_arg": 0, "key_arg": 1},
+        "get_user_meta": {"object_arg": 0, "key_arg": 1},
+        "get_term_meta": {"object_arg": 0, "key_arg": 1},
+        "get_transient": {"key_arg": 0}
+      }
+    },
+    "reversible_transforms": {
+      "pairs": [
+        ["base64_encode", "base64_decode"],
+        ["rawurlencode", "rawurldecode"],
+        ["urlencode", "urldecode"],
+        ["gzencode", "gzdecode"],
+        ["gzcompress", "gzuncompress"]
+      ],
+      "evidence_is_non_authoritative": true
+    },
+    "analyzer_witness_policy": {
+      "psalm_major": 7,
+      "psalm_features_require_canaries": true,
+      "phpstan_is_type_witness_only": true,
+      "quiet_or_absent_tools_imply_safety": false,
+      "external_witnesses_can_kill": false
+    }
+  }
+}

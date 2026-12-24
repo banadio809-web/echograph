@@ -1,0 +1,65 @@
+{
+  "candidates": 2,
+  "entrypoints": 8,
+  "handlers_resolved": 8,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 0,
+  "name_control_counts": {
+    "value_only": 2
+  },
+  "out_of_scope_actor": 2,
+  "php_files": 7,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 60000,
+      "actor": "above_low",
+      "candidate_id": "cand-2124337c8d64301e",
+      "entrypoint": "wp_ajax_sis_add_size",
+      "guards": [
+        "capability:manage_options",
+        "nonce:add_size"
+      ],
+      "name_control": null,
+      "name_expr": "'custom_image_sizes'",
+      "option_name": "custom_image_sizes",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "simple-image-sizes",
+      "score": 112.1,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "simple-image-sizes/classes/Admin/Media.php:488",
+      "source_path": "width",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 60000,
+      "actor": "above_low",
+      "candidate_id": "cand-b606ba59f105e9b9",
+      "entrypoint": "wp_ajax_sis_remove_size",
+      "guards": [
+        "capability:manage_options",
+        "nonce:delete_*"
+      ],
+      "name_control": null,
+      "name_expr": "SIS_OPTION",
+      "option_name": "custom_image_sizes",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "simple-image-sizes",
+      "score": 108.1,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "simple-image-sizes/classes/Admin/Media.php:518",
+      "source_path": "nonce",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    }
+  ],
+  "unique_sinks": 2,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

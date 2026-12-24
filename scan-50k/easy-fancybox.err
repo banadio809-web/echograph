@@ -1,0 +1,111 @@
+{
+  "candidates": 4,
+  "entrypoints": 2,
+  "handlers_resolved": 2,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 0,
+  "name_control_counts": {
+    "value_only": 4
+  },
+  "out_of_scope_actor": 4,
+  "php_files": 16,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 200000,
+      "actor": "above_low",
+      "candidate_id": "cand-b075e55eb2bbe352",
+      "entrypoint": "wp_ajax_efb-review-action",
+      "guards": [
+        "capability:manage_options",
+        "nonce:efb_review_action_nonce"
+      ],
+      "name_control": null,
+      "name_expr": "'efb_last_review_interaction'",
+      "option_name": "efb_last_review_interaction",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "easy-fancybox",
+      "score": 109.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "easy-fancybox/inc/class-easyfancybox-admin.php:357",
+      "source_path": "rate_action",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 200000,
+      "actor": "above_low",
+      "candidate_id": "cand-76285a748bb80d4f",
+      "entrypoint": "wp_ajax_efb-review-action",
+      "guards": [
+        "capability:manage_options",
+        "nonce:efb_review_action_nonce"
+      ],
+      "name_control": null,
+      "name_expr": "'efb_plugin_rated'",
+      "option_name": "efb_plugin_rated",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "easy-fancybox",
+      "score": 109.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "easy-fancybox/inc/class-easyfancybox-admin.php:360",
+      "source_path": "rate_action",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 200000,
+      "actor": "above_low",
+      "candidate_id": "cand-beb651870c3c0ca2",
+      "entrypoint": "wp_ajax_efb-optin-action",
+      "guards": [
+        "capability:manage_options",
+        "nonce:efb_optin_action_nonce"
+      ],
+      "name_control": null,
+      "name_expr": "'efb_last_optin_interaction'",
+      "option_name": "efb_last_optin_interaction",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "easy-fancybox",
+      "score": 109.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "easy-fancybox/inc/class-easyfancybox-admin.php:1046",
+      "source_path": "optin_action",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 200000,
+      "actor": "above_low",
+      "candidate_id": "cand-911b69abecad7b59",
+      "entrypoint": "wp_ajax_efb-optin-action",
+      "guards": [
+        "capability:manage_options",
+        "nonce:efb_optin_action_nonce"
+      ],
+      "name_control": null,
+      "name_expr": "'efb_opted_in'",
+      "option_name": "efb_opted_in",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "easy-fancybox",
+      "score": 109.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "easy-fancybox/inc/class-easyfancybox-admin.php:1049",
+      "source_path": "optin_action",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    }
+  ],
+  "unique_sinks": 4,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

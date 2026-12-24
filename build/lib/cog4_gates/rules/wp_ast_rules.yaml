@@ -1,0 +1,82 @@
+# Bundled Cog 4 WordPress AST rulepack for Opengrep / Semgrep.
+# Structural AST patterns only (never raw regex matching variable names like $include).
+# Strictly defensive static-analysis detection.
+
+rules:
+  - id: wp-arbitrary-options-update
+    languages: [php]
+    severity: WARNING
+    message: Potential tainted option name passed to update_option/update_site_option
+    metadata:
+      cog4_class: arbitrary_options_update
+    pattern-either:
+      - pattern: update_option($NAME, ...)
+      - pattern: update_site_option($NAME, ...)
+
+  - id: wp-lfi-dynamic-include
+    languages: [php]
+    severity: WARNING
+    message: Dynamic PHP file inclusion statement
+    metadata:
+      cog4_class: local_file_inclusion
+    pattern-either:
+      - pattern: include $PATH;
+      - pattern: include_once $PATH;
+      - pattern: require $PATH;
+      - pattern: require_once $PATH;
+
+  - id: wp-ajax-privesc-sink
+    languages: [php]
+    severity: WARNING
+    message: Potential privilege escalation user/role/session sink
+    metadata:
+      cog4_class: privilege_escalation
+    pattern-either:
+      - pattern: $USER->set_role(...)
+      - pattern: $USER->add_role(...)
+      - pattern: wp_insert_user(...)
+      - pattern: wp_update_user(...)
+      - pattern: wp_set_auth_cookie(...)
+      - pattern: wp_set_current_user(...)
+
+  - id: wp-sqli-query-sink
+    languages: [php]
+    severity: WARNING
+    message: Potential SQL query sink
+    metadata:
+      cog4_class: sql_injection
+    pattern-either:
+      - pattern: $wpdb->query($SQL, ...)
+      - pattern: $wpdb->get_results($SQL, ...)
+      - pattern: $wpdb->get_var($SQL, ...)
+      - pattern: $wpdb->get_row($SQL, ...)
+
+  - id: wp-xss-echo-sink
+    languages: [php]
+    severity: WARNING
+    message: Potential unescaped output sink
+    metadata:
+      cog4_class: xss
+    pattern-either:
+      - pattern: echo $VAL;
+      - pattern: print $VAL;
+
+  - id: wp-unserialize-sink
+    languages: [php]
+    severity: WARNING
+    message: Potential unsafe unserialize invocation
+    metadata:
+      cog4_class: unserialize
+    pattern: unserialize(...)
+
+  - id: wp-exec-sink
+    languages: [php]
+    severity: WARNING
+    message: Potential OS command execution sink
+    metadata:
+      cog4_class: exec
+    pattern-either:
+      - pattern: exec(...)
+      - pattern: shell_exec(...)
+      - pattern: system(...)
+      - pattern: passthru(...)

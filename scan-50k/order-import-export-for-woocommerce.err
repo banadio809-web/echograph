@@ -1,0 +1,156 @@
+{
+  "candidates": 6,
+  "entrypoints": 17,
+  "handlers_resolved": 14,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 2,
+  "name_control_counts": {
+    "allowlisted": 1,
+    "value_only": 5
+  },
+  "out_of_scope_actor": 4,
+  "php_files": 106,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 50000,
+      "actor": "subscriber",
+      "candidate_id": "cand-99b9a5171d2f15aa",
+      "entrypoint": "wp_ajax_wbte_sc_hide_promotion_banner",
+      "guards": [
+        "nonce:wt_iew_bfcm_twenty_twenty_six_banner_nonce"
+      ],
+      "name_control": null,
+      "name_expr": "'wbte_sc_hidden_promotion_banners'",
+      "option_name": "wbte_sc_hidden_promotion_banners",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "order-import-export-for-woocommerce",
+      "score": 121.8,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "order-import-export-for-woocommerce/admin/banner/class-wt-bfcm-twenty-twenty-six.php:312",
+      "source_path": "banner_id",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 50000,
+      "actor": "subscriber",
+      "candidate_id": "cand-b3e876cf98f5ccfe",
+      "entrypoint": "wp_ajax_wt_iew_dismiss_wc_pages_banner",
+      "guards": [
+        "nonce:wt_iew_wc_pages_banner"
+      ],
+      "name_control": "allowlisted",
+      "name_expr": "$option_name",
+      "option_name": null,
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "order-import-export-for-woocommerce",
+      "score": 117.3,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "order-import-export-for-woocommerce/class-wt-order-review-request.php:1576",
+      "source_path": "option_name",
+      "strength": "allowlisted",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 50000,
+      "actor": "above_low",
+      "candidate_id": "cand-ed49c705b5f5e490",
+      "entrypoint": "wp_ajax_wt_p_iew_dismiss_cta_banner_default_page",
+      "guards": [
+        "capability:manage_options",
+        "nonce:wt_p_iew_dismiss_cta_banner_default_page"
+      ],
+      "name_control": null,
+      "name_expr": "'wt_p_iew_product_cta_banner_default_page_dismissed'",
+      "option_name": "wt_p_iew_product_cta_banner_default_page_dismissed",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "order-import-export-for-woocommerce",
+      "score": 107.8,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "order-import-export-for-woocommerce/admin/banner/class-wt-p-iew-cta-banner-default-page.php:185",
+      "source_path": "request",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 50000,
+      "actor": "above_low",
+      "candidate_id": "cand-3d2467b8f872b625",
+      "entrypoint": "wp_ajax_wt_dismiss_product_ie_cta_banner",
+      "guards": [
+        "capability:manage_options",
+        "nonce:wt_dismiss_product_ie_cta_banner_nonce"
+      ],
+      "name_control": null,
+      "name_expr": "'wt_hide_product_ie_cta_banner'",
+      "option_name": "wt_hide_product_ie_cta_banner",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "order-import-export-for-woocommerce",
+      "score": 107.8,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "order-import-export-for-woocommerce/admin/cross-promotion-banners/class-wt-p-iew-cta-banner.php:184",
+      "source_path": "nonce",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 50000,
+      "actor": "above_low",
+      "candidate_id": "cand-a1ae337f349ee913",
+      "entrypoint": "wp_ajax_wt_dismiss_invoice_cta_banner",
+      "guards": [
+        "capability:manage_options",
+        "nonce:wt_dismiss_invoice_cta_banner_nonce"
+      ],
+      "name_control": null,
+      "name_expr": "'wt_hide_invoice_cta_banner'",
+      "option_name": "wt_hide_invoice_cta_banner",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "order-import-export-for-woocommerce",
+      "score": 107.8,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "order-import-export-for-woocommerce/admin/cross-promotion-banners/class-wt-pklist-cta-banner.php:174",
+      "source_path": "nonce",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 50000,
+      "actor": "above_low",
+      "candidate_id": "cand-881851e979ebef25",
+      "entrypoint": "wp_ajax_wt_dismiss_smart_coupon_cta_banner",
+      "guards": [
+        "capability:manage_options",
+        "nonce:wt_dismiss_smart_coupon_cta_banner_nonce"
+      ],
+      "name_control": null,
+      "name_expr": "'wt_hide_smart_coupon_cta_banner'",
+      "option_name": "wt_hide_smart_coupon_cta_banner",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "order-import-export-for-woocommerce",
+      "score": 107.8,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "order-import-export-for-woocommerce/admin/cross-promotion-banners/class-wt-smart-coupon-cta-banner.php:179",
+      "source_path": "nonce",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    }
+  ],
+  "unique_sinks": 6,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

@@ -1,0 +1,129 @@
+{
+  "candidates": 5,
+  "entrypoints": 9,
+  "handlers_resolved": 9,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 5,
+  "name_control_counts": {
+    "value_only": 5
+  },
+  "out_of_scope_actor": 0,
+  "php_files": 70,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 50000,
+      "actor": "subscriber",
+      "candidate_id": "cand-dcf28bf1a159ffbe",
+      "entrypoint": "wp_ajax_exad_ajax_save_elements_setting",
+      "guards": [
+        "nonce:exad_settings_nonce_action"
+      ],
+      "name_control": null,
+      "name_expr": "'exad_save_settings'",
+      "option_name": "exad_save_settings",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "exclusive-addons-for-elementor",
+      "score": 117.8,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "exclusive-addons-for-elementor/admin/dashboard-settings.php:247",
+      "source_path": "request",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 50000,
+      "actor": "subscriber",
+      "candidate_id": "cand-b1aa67e4b514e336",
+      "entrypoint": "wp_ajax_exad_ajax_save_elements_setting",
+      "guards": [
+        "nonce:exad_settings_nonce_action"
+      ],
+      "name_control": null,
+      "name_expr": "'exad_google_map_api_option'",
+      "option_name": "exad_google_map_api_option",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "exclusive-addons-for-elementor",
+      "score": 117.8,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "exclusive-addons-for-elementor/admin/dashboard-settings.php:248",
+      "source_path": "request",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 50000,
+      "actor": "subscriber",
+      "candidate_id": "cand-ef251ed4897b3557",
+      "entrypoint": "wp_ajax_exad_ajax_save_elements_setting",
+      "guards": [
+        "nonce:exad_settings_nonce_action"
+      ],
+      "name_control": null,
+      "name_expr": "'exad_save_mailchimp_api'",
+      "option_name": "exad_save_mailchimp_api",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "exclusive-addons-for-elementor",
+      "score": 117.8,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "exclusive-addons-for-elementor/admin/dashboard-settings.php:249",
+      "source_path": "request",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 50000,
+      "actor": "subscriber",
+      "candidate_id": "cand-11b7a7d1a9f843d0",
+      "entrypoint": "wp_ajax_exad_ajax_save_elements_setting",
+      "guards": [
+        "nonce:exad_settings_nonce_action"
+      ],
+      "name_control": null,
+      "name_expr": "'exad_primary_color_option'",
+      "option_name": "exad_primary_color_option",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "exclusive-addons-for-elementor",
+      "score": 117.8,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "exclusive-addons-for-elementor/admin/dashboard-settings.php:250",
+      "source_path": "request",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 50000,
+      "actor": "subscriber",
+      "candidate_id": "cand-2fdfc04eb281cc4b",
+      "entrypoint": "wp_ajax_exad_ajax_save_elements_setting",
+      "guards": [
+        "nonce:exad_settings_nonce_action"
+      ],
+      "name_control": null,
+      "name_expr": "'exad_secondary_color_option'",
+      "option_name": "exad_secondary_color_option",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "exclusive-addons-for-elementor",
+      "score": 117.8,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "exclusive-addons-for-elementor/admin/dashboard-settings.php:251",
+      "source_path": "request",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    }
+  ],
+  "unique_sinks": 5,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

@@ -1,0 +1,17 @@
+{
+  "policy_id": "patchstack-npm-scope-v2-stub",
+  "version": "2026-12-01-stub",
+  "enabled": false,
+  "phase": 2,
+  "ecosystem": "npm",
+  "description": "WP pipeline does not route npm; exact 110 list lives in patchstack-npm-packages-2026-12-01.json, gated by npm_leg. Disabled in WP eligibility.",
+  "discrepancy": {
+    "exact_listed_packages": 110,
+    "rules_page_stated_count": 122,
+    "delta": 12,
+    "status": "resolved_for_gating",
+    "action": "Gate on the exact 110 form list only (npm_leg); the 12 rules-page-only packages are unverified in the form and OUT."
+  },
+  "packages": [],
+  "exact_policy": "patchstack-npm-packages-2026-12-01.json"
+}

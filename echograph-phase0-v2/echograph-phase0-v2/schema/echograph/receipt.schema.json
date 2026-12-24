@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "EchoGraph Adapter Receipt",
+  "type": "object",
+  "required": [
+    "receipt_id",
+    "adapter",
+    "adapter_version",
+    "input_hash",
+    "started_at",
+    "duration_ms",
+    "status",
+    "artifacts",
+    "errors",
+    "evidence_refs",
+    "policy_versions"
+  ],
+  "properties": {
+    "receipt_id": {
+      "type": "string"
+    },
+    "adapter": {
+      "type": "string"
+    },
+    "adapter_version": {
+      "type": "string"
+    },
+    "input_hash": {
+      "type": "string"
+    },
+    "started_at": {
+      "type": "string"
+    },
+    "duration_ms": {
+      "type": "integer"
+    },
+    "status": {
+      "enum": [
+        "ok",
+        "degraded",
+        "failed",
+        "skipped"
+      ]
+    },
+    "artifacts": {
+      "type": "array"
+    },
+    "errors": {
+      "type": "array"
+    },
+    "evidence_refs": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "policy_versions": {
+      "type": "object"
+    }
+  },
+  "additionalProperties": true
+}

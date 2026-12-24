@@ -1,0 +1,9 @@
+# Mount eg-fixture-authz-safe alongside the base fixture.
+# Only one fixture variant may be active at a time.
+services:
+  wordpress:
+    environment:
+      EG_PLUGIN_PATH: /var/www/html/wp-content/plugins/eg-fixture-authz-safe
+      EG_ACTOR: subscriber
+    volumes:
+      - ../../tests/fixtures/echograph/eg-fixture-authz-safe:/var/www/html/wp-content/plugins/eg-fixture-authz-safe:ro

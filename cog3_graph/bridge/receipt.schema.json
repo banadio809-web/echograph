@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wp-audit-harness.invalid/php-bridge/receipt-1.0.0.json",
+  "title": "Cog 3 PHP bridge receipt",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version", "request_id", "plugin_slug", "plugin_version", "path", "source_sha256",
+    "status", "error_code", "attempts", "exit_status", "parser_version", "protocol_version", "previous_hash",
+    "timing_ms", "soft_timeout", "memory_usage_bytes", "memory_peak_bytes", "stderr_summary", "receipt_hash"
+  ],
+  "properties": {
+    "schema_version": {"const": "1.0.0"},
+    "request_id": {"type": ["string", "null"]},
+    "plugin_slug": {"type": "string", "maxLength": 128},
+    "plugin_version": {"type": "string", "maxLength": 128},
+    "path": {"type": "string", "maxLength": 1024},
+    "source_sha256": {"type": "string", "pattern": "^(?:[a-f0-9]{64})?$"},
+    "status": {"enum": ["ok", "partial", "error", "fallback", "unavailable", "skipped_content", "quarantined"]},
+    "error_code": {"type": ["string", "null"]},
+    "attempts": {"type": "integer", "minimum": 1},
+    "exit_status": {"type": ["integer", "null"]},
+    "parser_version": {"type": "string", "maxLength": 100},
+    "protocol_version": {"type": "string", "maxLength": 32},
+    "previous_hash": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "timing_ms": {"type": "integer", "minimum": 0},
+    "soft_timeout": {"type": "boolean"},
+    "memory_usage_bytes": {"type": "integer", "minimum": 0},
+    "memory_peak_bytes": {"type": "integer", "minimum": 0},
+    "stderr_summary": {"type": "string", "maxLength": 1024},
+    "receipt_hash": {"type": "string", "pattern": "^[a-f0-9]{64}$"}
+  },
+  "x-hash-includes": [
+    "schema_version", "request_id", "plugin_slug", "plugin_version", "path", "source_sha256",
+    "status", "error_code", "attempts", "exit_status", "parser_version", "protocol_version", "previous_hash"
+  ],
+  "x-hash-excludes": ["timing_ms", "soft_timeout", "memory_usage_bytes", "memory_peak_bytes", "stderr_summary"]
+}

@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wp-audit-harness.invalid/php-worker/response-1.0.0.json",
+  "title": "wp-audit PHP worker response",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version", "worker_version", "dependency_version", "status",
+    "capabilities", "coverage", "findings", "hook_registrations",
+    "filter_edges", "parse_errors", "warnings"
+  ],
+  "properties": {
+    "schema_version": {"const": "1.0.0"},
+    "worker_version": {"type": "string"},
+    "dependency_version": {"type": ["string", "null"]},
+    "status": {"enum": ["complete", "incomplete", "error"]},
+    "capabilities": {"type": "array", "items": {"type": "string"}},
+    "coverage": {"type": "object"},
+    "findings": {"type": "array", "items": {"type": "object"}},
+    "hook_registrations": {"type": "array", "items": {"type": "object"}},
+    "filter_edges": {"type": "array", "items": {"type": "object"}},
+    "parse_errors": {"type": "array", "items": {"type": "object"}},
+    "warnings": {"type": "array", "items": {"type": "string"}}
+  }
+}

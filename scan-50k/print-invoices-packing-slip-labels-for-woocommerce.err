@@ -1,0 +1,111 @@
+{
+  "candidates": 4,
+  "entrypoints": 24,
+  "handlers_resolved": 13,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 0,
+  "name_control_counts": {
+    "value_only": 4
+  },
+  "out_of_scope_actor": 4,
+  "php_files": 133,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 50000,
+      "actor": "above_low",
+      "candidate_id": "cand-20ff15a01ebf22a6",
+      "entrypoint": "wp_ajax_wt_dismiss_gdpr_cta_banner",
+      "guards": [
+        "capability:manage_options",
+        "nonce:wt_dismiss_gdpr_cta_banner_nonce"
+      ],
+      "name_control": null,
+      "name_expr": "'wt_hide_gdpr_cta_banner'",
+      "option_name": "wt_hide_gdpr_cta_banner",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "print-invoices-packing-slip-labels-for-woocommerce",
+      "score": 107.8,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "print-invoices-packing-slip-labels-for-woocommerce/admin/modules/banner/class-wt-gdpr-cta-banner.php:339",
+      "source_path": "request",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 50000,
+      "actor": "above_low",
+      "candidate_id": "cand-b4b2b2119943f087",
+      "entrypoint": "wp_ajax_wt_dismiss_invoice_cta_banner",
+      "guards": [
+        "capability:manage_options",
+        "nonce:wt_dismiss_invoice_cta_banner_nonce"
+      ],
+      "name_control": null,
+      "name_expr": "'wt_hide_invoice_cta_banner'",
+      "option_name": "wt_hide_invoice_cta_banner",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "print-invoices-packing-slip-labels-for-woocommerce",
+      "score": 107.8,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "print-invoices-packing-slip-labels-for-woocommerce/admin/modules/cross-promotion-banners/class-wt-invoice-cta-banner.php:148",
+      "source_path": "request",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 50000,
+      "actor": "above_low",
+      "candidate_id": "cand-0fab816bcdf0244e",
+      "entrypoint": "wp_ajax_wt_dismiss_product_ie_cta_banner",
+      "guards": [
+        "capability:manage_options",
+        "nonce:wt_dismiss_product_ie_cta_banner_nonce"
+      ],
+      "name_control": null,
+      "name_expr": "'wt_hide_product_ie_cta_banner'",
+      "option_name": "wt_hide_product_ie_cta_banner",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "print-invoices-packing-slip-labels-for-woocommerce",
+      "score": 107.8,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "print-invoices-packing-slip-labels-for-woocommerce/admin/modules/cross-promotion-banners/class-wt-p-iew-cta-banner.php:160",
+      "source_path": "request",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 50000,
+      "actor": "above_low",
+      "candidate_id": "cand-75f39bf09ab835e5",
+      "entrypoint": "wp_ajax_wt_dismiss_smart_coupon_cta_banner",
+      "guards": [
+        "capability:manage_options",
+        "nonce:wt_dismiss_smart_coupon_cta_banner_nonce"
+      ],
+      "name_control": null,
+      "name_expr": "'wt_hide_smart_coupon_cta_banner'",
+      "option_name": "wt_hide_smart_coupon_cta_banner",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "print-invoices-packing-slip-labels-for-woocommerce",
+      "score": 107.8,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "print-invoices-packing-slip-labels-for-woocommerce/admin/modules/cross-promotion-banners/class-wt-smart-coupon-cta-banner.php:147",
+      "source_path": "request",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    }
+  ],
+  "unique_sinks": 4,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

@@ -1,0 +1,89 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "wp-audit-harness"
+version = "1.0.0"
+description = "Unified defensive WordPress plugin source-code auditing harness (Cogs 1-6)."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = []
+
+[project.optional-dependencies]
+schema = ["jsonschema>=4.18"]
+bridge-receipts = ["duckdb>=1.2"]
+tree-sitter-php = ["tree-sitter==0.25.2", "tree-sitter-php==0.23.11"]
+
+[project.scripts]
+wp-audit = "wp_audit_harness.__main__:main"
+wp-audit-batch = "wp_audit_harness.batch:main"
+cog1-intake = "cog1_intake.cli:main"
+cog2-eligibility = "cog2_eligibility.__main__:main"
+cog3-graph = "cog3_graph.__main__:main"
+cog4-gates = "cog4_gates.cli:main"
+cog5-agent = "cog5_agent.cli:main"
+cog6-export = "cog6_export.__main__:main"
+npm-leg = "npm_leg.__main__:main"
+
+[tool.setuptools]
+include-package-data = false
+
+[tool.setuptools.packages.find]
+namespaces = false
+include = [
+    "wp_audit_harness*",
+    "cog1_intake*",
+    "cog2_eligibility*",
+    "cog3_graph*",
+    "cog4_gates*",
+    "cog5_agent*",
+    "cog6_export*",
+    "npm_leg*",
+    "php_worker",
+    "runtime_lab",
+]
+exclude = [
+    "tests",
+    "tests.*",
+    "php_worker.tests",
+    "php_worker.tests.*",
+    "runtime_lab.tests",
+    "runtime_lab.tests.*",
+]
+
+[tool.setuptools.package-data]
+cog3_graph = [
+    "schema.sql",
+    "wp_stubs_contract.json",
+    "php_bridge/*",
+    "php_bridge/fixtures/*",
+    "bridge/*.json",
+    "bridge/fixtures/*",
+]
+cog4_gates = ["rules/*.yaml", "gate_receipt.schema.json"]
+cog5_agent = ["wp_helper_contracts.json"]
+php_worker = [
+    "composer.json",
+    "composer.lock",
+    "manifest.json",
+    "worker.php",
+    "README.md",
+    "contract/*.json",
+    "src/Slicing/*.php",
+]
+runtime_lab = [
+    "runner.py",
+    "compose.yaml",
+    "php.ini",
+    "run.sh",
+    "README.md",
+    "mu-plugin/*.php",
+]
+
+[tool.setuptools.exclude-package-data]
+php_worker = ["tests/*.py"]
+runtime_lab = ["tests/*.py"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests", "php_worker/tests", "runtime_lab/tests"]

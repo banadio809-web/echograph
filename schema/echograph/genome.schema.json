@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "EchoGraph Genome",
+  "type": "object",
+  "required": [
+    "genome_id",
+    "hypothesis_id",
+    "seed",
+    "sequence"
+  ],
+  "properties": {
+    "genome_id": {
+      "type": "string"
+    },
+    "hypothesis_id": {
+      "type": "string"
+    },
+    "seed": {
+      "type": "integer"
+    },
+    "sequence": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": [
+          "step",
+          "actor",
+          "request"
+        ],
+        "properties": {
+          "step": {
+            "type": "integer"
+          },
+          "actor": {
+            "type": "string"
+          },
+          "nonce": {
+            "type": "object"
+          },
+          "request": {
+            "type": "object"
+          },
+          "state_seed": {
+            "type": "object"
+          }
+        }
+      }
+    }
+  },
+  "additionalProperties": true
+}

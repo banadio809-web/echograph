@@ -1,0 +1,134 @@
+{
+  "candidates": 7,
+  "entrypoints": 50,
+  "handlers_resolved": 48,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 0,
+  "name_control_counts": {
+    "full": 2,
+    "unknown": 2,
+    "value_only": 3
+  },
+  "out_of_scope_actor": 7,
+  "php_files": 394,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 200000,
+      "actor": "above_low",
+      "candidate_id": "cand-de68557a58f58e3e",
+      "entrypoint": "burst/v1/fields/set",
+      "guards": [
+        "capability:manage_burst_statistics"
+      ],
+      "name_control": "full",
+      "name_expr": "$option_id",
+      "option_name": null,
+      "permission_callback": "function () {\n\t\t\t\t\treturn $this->user_can_manage();\n\t\t\t\t}",
+      "permission_unresolved": false,
+      "plugin_slug": "burst-statistics",
+      "score": 128.5,
+      "sink": "update_option",
+      "sink_entrypoints": 2,
+      "site": "burst-statistics/includes/Admin/App/class-app.php:1653",
+      "source_path": "rest_param",
+      "strength": "arbitrary",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 200000,
+      "actor": "above_low",
+      "candidate_id": "cand-0233e7f3246a3c8b",
+      "entrypoint": "burst/v1/fields/set",
+      "guards": [
+        "capability:manage_burst_statistics"
+      ],
+      "name_control": "unknown",
+      "name_expr": "$burst_option_id",
+      "option_name": null,
+      "permission_callback": "function () {\n\t\t\t\t\treturn $this->user_can_manage();\n\t\t\t\t}",
+      "permission_unresolved": false,
+      "plugin_slug": "burst-statistics",
+      "score": 116.0,
+      "sink": "update_option",
+      "sink_entrypoints": 2,
+      "site": "burst-statistics/includes/Admin/App/class-app.php:1651",
+      "source_path": "rest_param",
+      "strength": "potential",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 200000,
+      "actor": "above_low",
+      "candidate_id": "cand-06cfadafece1c138",
+      "entrypoint": "burst/v1/fields/set",
+      "guards": [
+        "capability:manage_burst_statistics"
+      ],
+      "name_control": null,
+      "name_expr": "'burst_options_settings'",
+      "option_name": "burst_options_settings",
+      "permission_callback": "function () {\n\t\t\t\t\treturn $this->user_can_manage();\n\t\t\t\t}",
+      "permission_unresolved": false,
+      "plugin_slug": "burst-statistics",
+      "score": 113.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "burst-statistics/includes/Admin/App/class-app.php:2866",
+      "source_path": "rest_param",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 200000,
+      "actor": "above_low",
+      "candidate_id": "cand-3a43fe0e39ee2f60",
+      "entrypoint": "burst/v1/auto_installer/activate_license",
+      "guards": [
+        "capability:manage_network_plugins",
+        "capability:activate_plugins",
+        "nonce:burst_autoinstaller_nonce"
+      ],
+      "name_control": null,
+      "name_expr": "$this->prefix . 'auto_installed_license'",
+      "option_name": "burst_auto_installed_license",
+      "permission_callback": "[ $this, 'has_permission' ]",
+      "permission_unresolved": false,
+      "plugin_slug": "burst-statistics",
+      "score": 113.0,
+      "sink": "update_site_option",
+      "sink_entrypoints": 1,
+      "site": "burst-statistics/includes/Admin/AutoInstaller/class-auto-installer.php:701",
+      "source_path": "rest_param",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 200000,
+      "actor": "above_low",
+      "candidate_id": "cand-01a963dc8e5d2047",
+      "entrypoint": "wp_ajax_burst_toggle_low_traffic_auto_update",
+      "guards": [
+        "capability:update_plugins",
+        "nonce:burst_toggle_low_traffic_auto_update"
+      ],
+      "name_control": null,
+      "name_expr": "self::MANAGED_PLUGINS_OPTION",
+      "option_name": "burst_low_traffic_auto_update_plugins",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "burst-statistics",
+      "score": 113.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "burst-statistics/includes/Admin/Plugins/class-plugin-updates.php:965",
+      "source_path": "plugin",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    }
+  ],
+  "unique_sinks": 5,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

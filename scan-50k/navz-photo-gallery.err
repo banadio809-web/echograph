@@ -1,0 +1,41 @@
+{
+  "candidates": 1,
+  "entrypoints": 4,
+  "handlers_resolved": 4,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 1,
+  "name_control_counts": {
+    "value_only": 1
+  },
+  "out_of_scope_actor": 0,
+  "php_files": 25,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 50000,
+      "actor": "subscriber",
+      "candidate_id": "cand-a1981b35a38b6481",
+      "entrypoint": "wp_ajax_apgf_update_donation",
+      "guards": [
+        "nonce:acf-photo-gallery-field\\navz-photo-gallery-nonce"
+      ],
+      "name_control": null,
+      "name_expr": "\"apgf_donation\"",
+      "option_name": "apgf_donation",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "navz-photo-gallery",
+      "score": 121.8,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "navz-photo-gallery/includes/acf_photo_gallery.php:67",
+      "source_path": "option",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    }
+  ],
+  "unique_sinks": 1,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

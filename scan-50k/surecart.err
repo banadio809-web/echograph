@@ -1,0 +1,42 @@
+{
+  "candidates": 1,
+  "entrypoints": 136,
+  "handlers_resolved": 23,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 0,
+  "name_control_counts": {
+    "value_only": 1
+  },
+  "out_of_scope_actor": 1,
+  "php_files": 2330,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 70000,
+      "actor": "above_low",
+      "candidate_id": "cand-9b47a6640a397ecb",
+      "entrypoint": "admin_post_sc_set_enhanced_admin_views",
+      "guards": [
+        "capability:manage_options",
+        "nonce:sc_set_enhanced_admin_views"
+      ],
+      "name_control": null,
+      "name_expr": "'surecart_enhanced_admin_views'",
+      "option_name": "surecart_enhanced_admin_views",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "surecart",
+      "score": 112.4,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "surecart/app/src/Settings/SettingService.php:43",
+      "source_path": "value",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    }
+  ],
+  "unique_sinks": 1,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

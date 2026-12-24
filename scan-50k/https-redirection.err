@@ -1,0 +1,42 @@
+{
+  "candidates": 1,
+  "entrypoints": 6,
+  "handlers_resolved": 6,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 0,
+  "name_control_counts": {
+    "value_only": 1
+  },
+  "out_of_scope_actor": 1,
+  "php_files": 28,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 100000,
+      "actor": "above_low",
+      "candidate_id": "cand-1d4c1f10647677be",
+      "entrypoint": "wp_ajax_ehssl_save_dashboard_order",
+      "guards": [
+        "capability:manage_options",
+        "nonce:ehssl_save_dashboard_order"
+      ],
+      "name_control": null,
+      "name_expr": "'httpsrdrctn_options'",
+      "option_name": "httpsrdrctn_options",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "https-redirection",
+      "score": 113.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "https-redirection/admin/ehssl-admin-init.php:242",
+      "source_path": "ehssl_sort_order",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    }
+  ],
+  "unique_sinks": 1,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

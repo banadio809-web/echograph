@@ -1,0 +1,88 @@
+{
+  "candidates": 3,
+  "entrypoints": 32,
+  "handlers_resolved": 32,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 0,
+  "name_control_counts": {
+    "value_only": 3
+  },
+  "out_of_scope_actor": 3,
+  "php_files": 166,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 70000,
+      "actor": "above_low",
+      "candidate_id": "cand-139b90ec4ceb7803",
+      "entrypoint": "wp_ajax_acui_refresh_enable_email_templates",
+      "guards": [
+        "capability:edit_others_posts",
+        "nonce:codection-security"
+      ],
+      "name_control": null,
+      "name_expr": "'acui_enable_email_templates'",
+      "option_name": "acui_enable_email_templates",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "import-users-from-csv-with-meta",
+      "score": 112.4,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "import-users-from-csv-with-meta/classes/email-templates.php:96",
+      "source_path": "enable",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 70000,
+      "actor": "above_low",
+      "candidate_id": "cand-cd0259c8d50845ac",
+      "entrypoint": "wp_ajax_acui_wizard_analyze",
+      "guards": [
+        "capability:create_users",
+        "nonce:codection-security"
+      ],
+      "name_control": null,
+      "name_expr": "self::state_key()",
+      "option_name": null,
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "import-users-from-csv-with-meta",
+      "score": 110.9,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "import-users-from-csv-with-meta/classes/wizard.php:548",
+      "source_path": "uploadfile",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 70000,
+      "actor": "above_low",
+      "candidate_id": "cand-773a9ee12cbe31bd",
+      "entrypoint": "wp_ajax_acui_import_users_batch",
+      "guards": [
+        "capability:create_users",
+        "nonce:codection-security"
+      ],
+      "name_control": null,
+      "name_expr": "'acui_last_import_log'",
+      "option_name": "acui_last_import_log",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "import-users-from-csv-with-meta",
+      "score": 108.4,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "import-users-from-csv-with-meta/classes/import.php:1537",
+      "source_path": "step",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    }
+  ],
+  "unique_sinks": 3,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

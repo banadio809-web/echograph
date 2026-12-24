@@ -1,0 +1,42 @@
+{
+  "candidates": 1,
+  "entrypoints": 10,
+  "handlers_resolved": 10,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 0,
+  "name_control_counts": {
+    "value_only": 1
+  },
+  "out_of_scope_actor": 1,
+  "php_files": 200,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 50000,
+      "actor": "above_low",
+      "candidate_id": "cand-fc1a98ccaf9342b5",
+      "entrypoint": "admin_post_wpf_usage_choice",
+      "guards": [
+        "capability:manage_options",
+        "nonce:wpf_usage_choice"
+      ],
+      "name_control": null,
+      "name_expr": "self::OPTION",
+      "option_name": "wpf_usage_share",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "woo-product-filter",
+      "score": 111.8,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "woo-product-filter/modules/usage/class-woobewoo-pf-usage.php:86",
+      "source_path": "choice",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    }
+  ],
+  "unique_sinks": 1,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

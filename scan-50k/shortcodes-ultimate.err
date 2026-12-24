@@ -1,0 +1,63 @@
+{
+  "candidates": 2,
+  "entrypoints": 15,
+  "handlers_resolved": 15,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 2,
+  "name_control_counts": {
+    "prefixed": 2
+  },
+  "out_of_scope_actor": 0,
+  "php_files": 273,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 400000,
+      "actor": "subscriber",
+      "candidate_id": "cand-fa0f594de05590ae",
+      "entrypoint": "wp_ajax_su_generator_add_preset",
+      "guards": [
+        "nonce:su_generator_preset"
+      ],
+      "name_control": "prefixed",
+      "name_expr": "$option",
+      "option_name": null,
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "shortcodes-ultimate",
+      "score": 122.5,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "shortcodes-ultimate/inc/core/generator.php:940",
+      "source_path": "shortcode",
+      "strength": "prefixed",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 400000,
+      "actor": "subscriber",
+      "candidate_id": "cand-c79080a42a4aaa43",
+      "entrypoint": "wp_ajax_su_generator_remove_preset",
+      "guards": [
+        "nonce:su_generator_preset"
+      ],
+      "name_control": "prefixed",
+      "name_expr": "$option",
+      "option_name": null,
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "shortcodes-ultimate",
+      "score": 122.5,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "shortcodes-ultimate/inc/core/generator.php:974",
+      "source_path": "shortcode",
+      "strength": "prefixed",
+      "verdict": "in_scope_weak"
+    }
+  ],
+  "unique_sinks": 2,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

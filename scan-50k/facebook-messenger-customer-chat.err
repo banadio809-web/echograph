@@ -1,0 +1,111 @@
+{
+  "candidates": 4,
+  "entrypoints": 1,
+  "handlers_resolved": 1,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 4,
+  "name_control_counts": {
+    "value_only": 4
+  },
+  "out_of_scope_actor": 0,
+  "php_files": 3,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 60000,
+      "actor": "subscriber",
+      "candidate_id": "cand-20efc64378d9c9fe",
+      "entrypoint": "wp_ajax_fbmcc_update_options",
+      "guards": [
+        "capability:dynamic:$capability",
+        "nonce:update_fbmcc_code"
+      ],
+      "name_control": null,
+      "name_expr": "'fbmcc_page_types'",
+      "option_name": "fbmcc_page_types",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "facebook-messenger-customer-chat",
+      "score": 122.1,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "facebook-messenger-customer-chat/options.php:113",
+      "source_path": "pageTypes",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 60000,
+      "actor": "subscriber",
+      "candidate_id": "cand-3f50fbcebce2240a",
+      "entrypoint": "wp_ajax_fbmcc_update_options",
+      "guards": [
+        "capability:dynamic:$capability",
+        "nonce:update_fbmcc_code"
+      ],
+      "name_control": null,
+      "name_expr": "'fbmcc_pageID'",
+      "option_name": "fbmcc_pageID",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "facebook-messenger-customer-chat",
+      "score": 122.1,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "facebook-messenger-customer-chat/options.php:117",
+      "source_path": "pageID",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 60000,
+      "actor": "subscriber",
+      "candidate_id": "cand-4240ee3fcc302764",
+      "entrypoint": "wp_ajax_fbmcc_update_options",
+      "guards": [
+        "capability:dynamic:$capability",
+        "nonce:update_fbmcc_code"
+      ],
+      "name_control": null,
+      "name_expr": "'fbmcc_locale'",
+      "option_name": "fbmcc_locale",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "facebook-messenger-customer-chat",
+      "score": 122.1,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "facebook-messenger-customer-chat/options.php:121",
+      "source_path": "locale",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 60000,
+      "actor": "subscriber",
+      "candidate_id": "cand-3ccf43091eaaea24",
+      "entrypoint": "wp_ajax_fbmcc_update_options",
+      "guards": [
+        "capability:dynamic:$capability",
+        "nonce:update_fbmcc_code"
+      ],
+      "name_control": null,
+      "name_expr": "'fbmcc_install_ts'",
+      "option_name": "fbmcc_install_ts",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "facebook-messenger-customer-chat",
+      "score": 118.1,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "facebook-messenger-customer-chat/options.php:124",
+      "source_path": "request",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    }
+  ],
+  "unique_sinks": 4,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

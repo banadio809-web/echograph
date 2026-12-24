@@ -1,0 +1,66 @@
+{
+  "candidates": 2,
+  "entrypoints": 6,
+  "handlers_resolved": 6,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 0,
+  "name_control_counts": {
+    "embedded": 1,
+    "value_only": 1
+  },
+  "out_of_scope_actor": 2,
+  "php_files": 26,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 60000,
+      "actor": "above_low",
+      "candidate_id": "cand-47dada02978306ac",
+      "entrypoint": "wp_ajax_atlt_toggle_provider",
+      "guards": [
+        "capability:manage_options",
+        "nonce:atlt_dashboard_nonce"
+      ],
+      "name_control": null,
+      "name_expr": "'atlt_dashboard_provider_toggles'",
+      "option_name": "atlt_dashboard_provider_toggles",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "automatic-translator-addon-for-loco-translate",
+      "score": 112.1,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "automatic-translator-addon-for-loco-translate/includes/class-atlt-provider-settings.php:70",
+      "source_path": "enabled",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 60000,
+      "actor": "above_low",
+      "candidate_id": "cand-de7d9e5ec6bf0386",
+      "entrypoint": "wp_ajax_cpfm_handle_opt_in",
+      "guards": [
+        "capability:manage_options",
+        "nonce:cpfm_dismiss_admin_notice"
+      ],
+      "name_control": "embedded",
+      "name_expr": "\"cpfm_opt_in_choice_{$category}\"",
+      "option_name": "cpfm_opt_in_choice_{$category}",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "automatic-translator-addon-for-loco-translate",
+      "score": 111.6,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "automatic-translator-addon-for-loco-translate/admin/cpfm-feedback/cpfm-feedback-notice.php:273",
+      "source_path": "category",
+      "strength": "prefixed",
+      "verdict": "out_of_scope_actor"
+    }
+  ],
+  "unique_sinks": 2,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

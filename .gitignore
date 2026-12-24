@@ -1,0 +1,8 @@
+﻿__pycache__/
+*.py[cod]
+*.egg-info/
+var/
+wp_audit_out/
+*.sqlite3
+*.sqlite3.gz
+*.db

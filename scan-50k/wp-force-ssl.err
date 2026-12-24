@@ -1,0 +1,65 @@
+{
+  "candidates": 2,
+  "entrypoints": 4,
+  "handlers_resolved": 4,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 1,
+  "name_control_counts": {
+    "value_only": 2
+  },
+  "out_of_scope_actor": 1,
+  "php_files": 11,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 80000,
+      "actor": "subscriber",
+      "candidate_id": "cand-4c58ca6f0cba841b",
+      "entrypoint": "wp_ajax_wpfs_save_settting",
+      "guards": [
+        "capability:manage_options (non-dominating)",
+        "nonce:save_settting_nonce_action"
+      ],
+      "name_control": null,
+      "name_expr": "WPFSSL_OPTIONS_KEY",
+      "option_name": "wpfssl_options",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "wp-force-ssl",
+      "score": 122.6,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "wp-force-ssl/wp-force-ssl.php:977",
+      "source_path": "wpfs_ssl",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 80000,
+      "actor": "above_low",
+      "candidate_id": "cand-7dc9012c819d26be",
+      "entrypoint": "wp_ajax_wpfs_dismiss_notice",
+      "guards": [
+        "capability:manage_options",
+        "nonce:wpfs_dismiss_notice"
+      ],
+      "name_control": null,
+      "name_expr": "WPFSSL_META_KEY",
+      "option_name": "wpfssl_meta",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "wp-force-ssl",
+      "score": 108.6,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "wp-force-ssl/wp-force-ssl.php:162",
+      "source_path": "notice_name",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    }
+  ],
+  "unique_sinks": 2,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

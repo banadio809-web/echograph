@@ -1,0 +1,33 @@
+{
+  "fixture_id": "eg-fixture-authz-safe",
+  "pair_id": "authz-notice-option",
+  "variant": "safe",
+  "plugin_slug": "eg-fixture-authz-safe",
+  "plugin_version": "1.0.1",
+  "vuln_class": "unauthorized_state_write",
+  "actor": "subscriber",
+  "entrypoint_kind": "ajax",
+  "entrypoint_id": "wp_ajax_eg_fixture_update_notice",
+  "source_path": "message",
+  "sink_kind": "state",
+  "sink_target": "update_option",
+  "context": "option_value",
+  "guard_expectation": "capability_and_nonce",
+  "expected_state": "refuted",
+  "expected_obligations": {
+    "O1": "discharged",
+    "O2": "discharged",
+    "O3": "discharged",
+    "O4": "refuted",
+    "O5": "discharged",
+    "O6": "discharged"
+  },
+  "oracle": "state",
+  "differentials": [
+    "benign_vs_probe",
+    "actor",
+    "nonce"
+  ],
+  "label_source": "synthetic_fixture",
+  "label_confidence": 1.0
+}

@@ -1,0 +1,54 @@
+{
+  "policy": "payload_families",
+  "version": "0.1.0",
+  "rule": "Refutation requires the full family for the context. One neutralized probe is not refutation.",
+  "families": [
+    {
+      "context": "sql_literal",
+      "min_variants": 4,
+      "probes": [
+        "quote_break",
+        "comment_sequence",
+        "boolean_pair",
+        "union_shape"
+      ]
+    },
+    {
+      "context": "sql_identifier",
+      "min_variants": 3,
+      "probes": [
+        "identifier_break",
+        "direction_keyword",
+        "expression_shape"
+      ]
+    },
+    {
+      "context": "html_text",
+      "min_variants": 4,
+      "probes": [
+        "tag_open",
+        "event_handler_shape",
+        "nested_tag",
+        "entity_variant"
+      ]
+    },
+    {
+      "context": "html_attribute",
+      "min_variants": 3,
+      "probes": [
+        "quote_break",
+        "event_handler_attr",
+        "url_scheme"
+      ]
+    },
+    {
+      "context": "state_write",
+      "min_variants": 3,
+      "probes": [
+        "lower_actor",
+        "nonce_absent",
+        "nonce_invalid"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,69 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://cog2.local/schemas/eligibility_decision.schema.json",
+  "title": "Cog 2 Stage 0 Eligibility Decision",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "phase",
+    "decision",
+    "eligible_classes",
+    "max_attacker_role",
+    "install_risk_flag",
+    "policy_version",
+    "mvdp_status",
+    "reasons"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "1.0.0"
+    },
+    "phase": {
+      "type": "string",
+      "enum": ["PHASE_A", "PHASE_B"]
+    },
+    "decision": {
+      "type": "string",
+      "enum": [
+        "AUDIT",
+        "PARK",
+        "ROUTE_PATCHSTACK",
+        "ROUTE_WORDFENCE",
+        "ROUTE_OWN_PROGRAM",
+        "ROUTE_HACKERONE"
+      ]
+    },
+    "eligible_classes": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "max_attacker_role": {
+      "type": "string",
+      "enum": [
+        "NONE",
+        "UNAUTH",
+        "SUBSCRIBER",
+        "CUSTOMER",
+        "CONTRIBUTOR"
+      ]
+    },
+    "install_risk_flag": {
+      "type": "string",
+      "enum": ["NONE", "INSTALL-ELIGIBILITY-RISK"]
+    },
+    "policy_version": {
+      "type": "string",
+      "minLength": 1
+    },
+    "mvdp_status": {
+      "type": "string",
+      "enum": ["LISTED", "UNLISTED", "STALE", "MISSING", "CORRUPT"]
+    },
+    "reasons": {
+      "type": "array",
+      "items": { "type": "string" }
+    }
+  }
+}

@@ -1,0 +1,66 @@
+{
+  "policy": "sanitizers",
+  "version": "0.1.0",
+  "rule": "A sanitizer updates only the contexts listed. Unlisted contexts stay unknown, never safe.",
+  "sanitizers": [
+    {
+      "fn": "esc_html",
+      "effects": {
+        "html_text": "escaped"
+      }
+    },
+    {
+      "fn": "esc_attr",
+      "effects": {
+        "html_attribute": "escaped"
+      }
+    },
+    {
+      "fn": "esc_url",
+      "effects": {
+        "html_url": "escaped",
+        "url_host": "unknown"
+      }
+    },
+    {
+      "fn": "absint",
+      "effects": {
+        "sql_literal": "cast",
+        "sql_identifier": "cast"
+      }
+    },
+    {
+      "fn": "intval",
+      "effects": {
+        "sql_literal": "cast"
+      }
+    },
+    {
+      "fn": "sanitize_text_field",
+      "effects": {}
+    },
+    {
+      "fn": "sanitize_textarea_field",
+      "effects": {}
+    },
+    {
+      "fn": "wpdb::prepare",
+      "effects": {
+        "sql_literal": "bound"
+      },
+      "note": "Binds placeholder arguments only. Concatenated fragments and identifiers are not bound."
+    },
+    {
+      "fn": "wpdb::esc_like",
+      "effects": {
+        "sql_like": "escaped"
+      }
+    },
+    {
+      "fn": "wp_kses_post",
+      "effects": {
+        "html_text": "escaped"
+      }
+    }
+  ]
+}

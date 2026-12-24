@@ -1,0 +1,41 @@
+{
+  "candidates": 1,
+  "entrypoints": 27,
+  "handlers_resolved": 27,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 0,
+  "name_control_counts": {
+    "allowlisted": 1
+  },
+  "out_of_scope_actor": 1,
+  "php_files": 294,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 70000,
+      "actor": "above_low",
+      "candidate_id": "cand-cf0eb9f2325e80e2",
+      "entrypoint": "ai/v1/settings/import",
+      "guards": [
+        "capability:manage_options"
+      ],
+      "name_control": "allowlisted",
+      "name_expr": "$option_name",
+      "option_name": null,
+      "permission_callback": "array( $this, 'check_permission' )",
+      "permission_unresolved": false,
+      "plugin_slug": "ai",
+      "score": 107.9,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "ai/includes/REST/Settings_IO_Controller.php:265",
+      "source_path": "settings",
+      "strength": "allowlisted",
+      "verdict": "out_of_scope_actor"
+    }
+  ],
+  "unique_sinks": 1,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

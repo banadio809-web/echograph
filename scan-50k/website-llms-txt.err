@@ -1,0 +1,88 @@
+{
+  "candidates": 3,
+  "entrypoints": 9,
+  "handlers_resolved": 9,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 0,
+  "name_control_counts": {
+    "value_only": 3
+  },
+  "out_of_scope_actor": 3,
+  "php_files": 18,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 50000,
+      "actor": "above_low",
+      "candidate_id": "cand-971c20a3a81fefb4",
+      "entrypoint": "wp_ajax_vk_connect",
+      "guards": [
+        "capability:manage_options",
+        "nonce:vk_connect_nonce"
+      ],
+      "name_control": null,
+      "name_expr": "'vk_embed_token'",
+      "option_name": "vk_embed_token",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "website-llms-txt",
+      "score": 111.8,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "website-llms-txt/includes/class-llms-visibilitykit.php:65",
+      "source_path": "email",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 50000,
+      "actor": "above_low",
+      "candidate_id": "cand-5fe07e6c49abae5b",
+      "entrypoint": "wp_ajax_vk_connect",
+      "guards": [
+        "capability:manage_options",
+        "nonce:vk_connect_nonce"
+      ],
+      "name_control": null,
+      "name_expr": "'vk_client_id'",
+      "option_name": "vk_client_id",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "website-llms-txt",
+      "score": 111.8,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "website-llms-txt/includes/class-llms-visibilitykit.php:66",
+      "source_path": "email",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 50000,
+      "actor": "above_low",
+      "candidate_id": "cand-04c9511106a23e93",
+      "entrypoint": "wp_ajax_vk_connect",
+      "guards": [
+        "capability:manage_options",
+        "nonce:vk_connect_nonce"
+      ],
+      "name_control": null,
+      "name_expr": "'vk_connected_email'",
+      "option_name": "vk_connected_email",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "website-llms-txt",
+      "score": 111.8,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "website-llms-txt/includes/class-llms-visibilitykit.php:67",
+      "source_path": "email",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    }
+  ],
+  "unique_sinks": 3,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

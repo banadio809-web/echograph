@@ -1,0 +1,86 @@
+services:
+  audit:
+    build:
+      context: .
+      args:
+        INSTALL_PSALM: "${INSTALL_PSALM:-0}"
+        INSTALL_OPENGREP: "${INSTALL_OPENGREP:-0}"
+    image: wp-audit-harness:local
+    network_mode: none
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 256
+    mem_limit: 2g
+    cpus: 2.0
+    tmpfs:
+      - /tmp
+    environment:
+      WP_AUDIT_REGISTRY_URL: "${WP_AUDIT_REGISTRY_URL:-/cache/registry.db}"
+      PSALM_CACHE_DIR: "${PSALM_CACHE_DIR:-/cache/psalm}"
+    volumes:
+      - ./plugins:/plugins:ro
+      - ./out:/out:rw
+      - ./cache:/cache:rw
+      - ./cache/psalm:/cache/psalm:rw
+    command:
+      - "--plugin-dir"
+      - "/plugins"
+      - "--out-dir"
+      - "/out"
+      - "--offline"
+      - "--triage-mode"
+      - "mock"
+
+  mcp:
+    build:
+      context: .
+      args:
+        INSTALL_PSALM: "${INSTALL_PSALM:-0}"
+        INSTALL_OPENGREP: "${INSTALL_OPENGREP:-0}"
+    image: wp-audit-harness:local
+    entrypoint: ["python3", "-m", "wp_audit_harness.mcp_server"]
+    command: []
+    stdin_open: true
+    tty: false
+    network_mode: none
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 256
+    mem_limit: 2g
+    cpus: 2.0
+    tmpfs:
+      - /tmp
+    environment:
+      WP_AUDIT_ALLOWED_ROOTS: "/plugins,/out,/cache,/app"
+      WP_AUDIT_REGISTRY_URL: "${WP_AUDIT_REGISTRY_URL:-/cache/registry.db}"
+      PSALM_CACHE_DIR: "${PSALM_CACHE_DIR:-/cache/psalm}"
+    volumes:
+      - ./plugins:/plugins:ro
+      - ./out:/out:rw
+      - ./cache:/cache:rw
+      - ./cache/psalm:/cache/psalm:rw
+
+  # Optional multi-worker registry DB: run with `docker compose --profile postgres up`
+  postgres:
+    image: postgres:16-alpine
+    profiles: ["postgres"]
+    environment:
+      POSTGRES_DB: wp_audit
+      POSTGRES_USER: wp_audit
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD before enabling the postgres profile}"
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U wp_audit"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+volumes:
+  pg_data:

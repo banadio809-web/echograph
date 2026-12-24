@@ -1,0 +1,177 @@
+{
+  "candidates": 9,
+  "entrypoints": 15,
+  "handlers_resolved": 15,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 6,
+  "name_control_counts": {
+    "unknown": 1,
+    "value_only": 8
+  },
+  "out_of_scope_actor": 3,
+  "php_files": 77,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 200000,
+      "actor": "anonymous",
+      "candidate_id": "cand-500ffa2d97eaa98e",
+      "entrypoint": "wp_ajax_nopriv_niteo_subscribe",
+      "guards": [
+        "nonce:cmp-subscribe-action"
+      ],
+      "name_control": null,
+      "name_expr": "'niteoCS_subscribers_list'",
+      "option_name": "niteoCS_subscribers_list",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "cmp-coming-soon-maintenance",
+      "score": 129.0,
+      "sink": "update_option",
+      "sink_entrypoints": 2,
+      "site": "cmp-coming-soon-maintenance/niteo-cmp.php:1790",
+      "source_path": "ajax",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 200000,
+      "actor": "anonymous",
+      "candidate_id": "cand-5f3df50411881d7d",
+      "entrypoint": "wp_ajax_nopriv_niteo_subscribe",
+      "guards": [
+        "nonce:cmp-subscribe-action"
+      ],
+      "name_control": null,
+      "name_expr": "'niteoCS_subscribers_list'",
+      "option_name": "niteoCS_subscribers_list",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "cmp-coming-soon-maintenance",
+      "score": 129.0,
+      "sink": "update_option",
+      "sink_entrypoints": 2,
+      "site": "cmp-coming-soon-maintenance/niteo-cmp.php:1798",
+      "source_path": "ajax",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 200000,
+      "actor": "subscriber",
+      "candidate_id": "cand-0e5a53f7b72eb27a",
+      "entrypoint": "wp_ajax_cmp_toggle_activation",
+      "guards": [
+        "nonce:cmp-coming-soon-ajax-secret"
+      ],
+      "name_control": null,
+      "name_expr": "'niteoCS_status'",
+      "option_name": "niteoCS_status",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "cmp-coming-soon-maintenance",
+      "score": 119.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "cmp-coming-soon-maintenance/niteo-cmp.php:1013",
+      "source_path": "request",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 200000,
+      "actor": "subscriber",
+      "candidate_id": "cand-0c6544998d2c3c84",
+      "entrypoint": "wp_ajax_cmp_toggle_activation",
+      "guards": [
+        "nonce:cmp-coming-soon-ajax-secret"
+      ],
+      "name_control": null,
+      "name_expr": "'niteoCS_status'",
+      "option_name": "niteoCS_status",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "cmp-coming-soon-maintenance",
+      "score": 119.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "cmp-coming-soon-maintenance/niteo-cmp.php:1016",
+      "source_path": "request",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 200000,
+      "actor": "above_low",
+      "candidate_id": "cand-61b5d43c5ad83389",
+      "entrypoint": "wp_ajax_cmp_ajax_import_settings",
+      "guards": [
+        "capability:manage_options",
+        "nonce:cmp-coming-soon-ajax-secret"
+      ],
+      "name_control": "unknown",
+      "name_expr": "$name",
+      "option_name": null,
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "cmp-coming-soon-maintenance",
+      "score": 116.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "cmp-coming-soon-maintenance/niteo-cmp.php:3208",
+      "source_path": "json",
+      "strength": "potential",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 200000,
+      "actor": "above_low",
+      "candidate_id": "cand-7b2f7e7107337872",
+      "entrypoint": "wp_ajax_cmp_mailchimp_list_ajax",
+      "guards": [
+        "capability:manage_options",
+        "nonce:cmp-coming-soon-ajax-secret"
+      ],
+      "name_control": null,
+      "name_expr": "'niteoCS_mailchimp_lists'",
+      "option_name": "niteoCS_mailchimp_lists",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "cmp-coming-soon-maintenance",
+      "score": 113.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "cmp-coming-soon-maintenance/niteo-cmp.php:2628",
+      "source_path": "params",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 200000,
+      "actor": "above_low",
+      "candidate_id": "cand-e4d7f221742181b1",
+      "entrypoint": "wp_ajax_cmp_ajax_upload_font",
+      "guards": [
+        "capability:manage_options",
+        "nonce:cmp-coming-soon-ajax-secret"
+      ],
+      "name_control": null,
+      "name_expr": "'niteoCS_custom_fonts'",
+      "option_name": "niteoCS_custom_fonts",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "cmp-coming-soon-maintenance",
+      "score": 113.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "cmp-coming-soon-maintenance/niteo-cmp.php:2993",
+      "source_path": "payload",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    }
+  ],
+  "unique_sinks": 7,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

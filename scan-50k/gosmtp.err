@@ -1,0 +1,65 @@
+{
+  "candidates": 2,
+  "entrypoints": 7,
+  "handlers_resolved": 7,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 0,
+  "name_control_counts": {
+    "value_only": 2
+  },
+  "out_of_scope_actor": 2,
+  "php_files": 19,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 400000,
+      "actor": "above_low",
+      "candidate_id": "cand-86b93fcb8d7a112f",
+      "entrypoint": "wp_ajax_gosmtp_close_update_notice",
+      "guards": [
+        "capability:manage_options",
+        "nonce:gosmtp_promo_nonce"
+      ],
+      "name_control": null,
+      "name_expr": "'softaculous_plugin_update_notice'",
+      "option_name": "softaculous_plugin_update_notice",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "gosmtp",
+      "score": 109.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "gosmtp/main/ajax.php:114",
+      "source_path": "request",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 400000,
+      "actor": "above_low",
+      "candidate_id": "cand-aafaaa161cf4c2ac",
+      "entrypoint": "wp_ajax_gosmtp_save_ai_abilities",
+      "guards": [
+        "capability:manage_options",
+        "nonce:gosmtp_ajax"
+      ],
+      "name_control": null,
+      "name_expr": "'gosmtp_options'",
+      "option_name": "gosmtp_options",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "gosmtp",
+      "score": 109.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "gosmtp/main/ajax.php:32",
+      "source_path": "request",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    }
+  ],
+  "unique_sinks": 2,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

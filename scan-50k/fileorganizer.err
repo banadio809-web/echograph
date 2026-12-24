@@ -1,0 +1,42 @@
+{
+  "candidates": 1,
+  "entrypoints": 4,
+  "handlers_resolved": 4,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 0,
+  "name_control_counts": {
+    "value_only": 1
+  },
+  "out_of_scope_actor": 1,
+  "php_files": 38,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 200000,
+      "actor": "above_low",
+      "candidate_id": "cand-afdeb1cd09bdb5ac",
+      "entrypoint": "wp_ajax_fileorganizer_close_update_notice",
+      "guards": [
+        "capability:manage_options",
+        "nonce:fileorganizer_promo_nonce"
+      ],
+      "name_control": null,
+      "name_expr": "'softaculous_plugin_update_notice'",
+      "option_name": "softaculous_plugin_update_notice",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "fileorganizer",
+      "score": 109.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "fileorganizer/main/ajax.php:416",
+      "source_path": "request",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    }
+  ],
+  "unique_sinks": 1,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

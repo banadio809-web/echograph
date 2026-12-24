@@ -1,0 +1,42 @@
+{
+  "candidates": 1,
+  "entrypoints": 8,
+  "handlers_resolved": 8,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 0,
+  "name_control_counts": {
+    "embedded": 1
+  },
+  "out_of_scope_actor": 1,
+  "php_files": 60,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 50000,
+      "actor": "above_low",
+      "candidate_id": "cand-3a2b6fc2fd3ca586",
+      "entrypoint": "wp_ajax_{$this->prefix}_dismiss_notice",
+      "guards": [
+        "capability:manage_options",
+        "nonce:{$this->prefix}_dismiss_notice"
+      ],
+      "name_control": "embedded",
+      "name_expr": "$key",
+      "option_name": "{$this->prefix}_notice_dismissed_{$notice_id}",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "contextual-related-posts",
+      "score": 111.3,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "contextual-related-posts/includes/admin/class-admin-notices-api.php:218",
+      "source_path": "notice_id",
+      "strength": "prefixed",
+      "verdict": "out_of_scope_actor"
+    }
+  ],
+  "unique_sinks": 1,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

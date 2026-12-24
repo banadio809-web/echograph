@@ -1,0 +1,55 @@
+{
+  "policy": "sources",
+  "version": "0.1.0",
+  "sources": [
+    {
+      "kind": "superglobal",
+      "names": [
+        "$_GET",
+        "$_POST",
+        "$_REQUEST",
+        "$_COOKIE",
+        "$_FILES"
+      ]
+    },
+    {
+      "kind": "rest_param",
+      "names": [
+        "WP_REST_Request::get_param"
+      ]
+    },
+    {
+      "kind": "header",
+      "names": [
+        "$_SERVER[HTTP_*]"
+      ]
+    },
+    {
+      "kind": "shortcode_attr",
+      "names": [
+        "shortcode_atts"
+      ]
+    },
+    {
+      "kind": "block_attr",
+      "names": [
+        "block attributes"
+      ]
+    },
+    {
+      "kind": "stored",
+      "names": [
+        "get_option",
+        "get_user_meta",
+        "get_post_meta",
+        "get_transient"
+      ]
+    },
+    {
+      "kind": "remote_response",
+      "names": [
+        "wp_remote_retrieve_body"
+      ]
+    }
+  ]
+}

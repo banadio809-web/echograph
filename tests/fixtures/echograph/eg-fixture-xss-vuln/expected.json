@@ -1,0 +1,32 @@
+{
+  "fixture_id": "eg-fixture-xss-vuln",
+  "pair_id": "xss-stored-bio",
+  "variant": "vulnerable",
+  "plugin_slug": "eg-fixture-xss-vuln",
+  "plugin_version": "1.0.0",
+  "vuln_class": "xss",
+  "actor": "subscriber",
+  "entrypoint_kind": "ajax",
+  "entrypoint_id": "wp_ajax_eg_fixture_save_bio",
+  "source_path": "bio",
+  "sink_kind": "dom",
+  "sink_target": "echo",
+  "context": "html_text",
+  "guard_expectation": "nonce_only",
+  "expected_state": "proven",
+  "expected_obligations": {
+    "O1": "discharged",
+    "O2": "discharged",
+    "O3": "discharged",
+    "O4": "discharged",
+    "O5": "discharged",
+    "O6": "discharged"
+  },
+  "oracle": "dom",
+  "differentials": [
+    "benign_vs_probe",
+    "writer_vs_reader"
+  ],
+  "label_source": "synthetic_fixture",
+  "label_confidence": 1.0
+}

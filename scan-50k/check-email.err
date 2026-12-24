@@ -1,0 +1,133 @@
+{
+  "candidates": 5,
+  "entrypoints": 22,
+  "handlers_resolved": 20,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 1,
+  "name_control_counts": {
+    "value_only": 5
+  },
+  "out_of_scope_actor": 4,
+  "php_files": 45,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 90000,
+      "actor": "subscriber",
+      "candidate_id": "cand-0b0aba75909553d4",
+      "entrypoint": "wp_ajax_checkmail_save_admin_fcm_token",
+      "guards": [
+        "nonce:ck_mail_security_nonce"
+      ],
+      "name_control": null,
+      "name_expr": "'checkmail_admin_fcm_token'",
+      "option_name": "checkmail_admin_fcm_token",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "check-email",
+      "score": 122.8,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "check-email/include/helper-function.php:842",
+      "source_path": "token",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 90000,
+      "actor": "above_low",
+      "candidate_id": "cand-32e72d30fb517c30",
+      "entrypoint": "wp_ajax_check_mail_save_wizard_data",
+      "guards": [
+        "capability:manage_options",
+        "nonce:ck_mail_ajax_check_nonce"
+      ],
+      "name_control": null,
+      "name_expr": "'check-email-log-core'",
+      "option_name": "check-email-log-core",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "check-email",
+      "score": 112.8,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "check-email/include/Core/UI/Page/Check_Email_Wizard_Page.php:240",
+      "source_path": "default_format_for_message",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 90000,
+      "actor": "above_low",
+      "candidate_id": "cand-6331faa4d829492f",
+      "entrypoint": "wp_ajax_update_network_settings",
+      "guards": [
+        "capability:manage_check_email",
+        "nonce:ck_mail_ajax_check_nonce"
+      ],
+      "name_control": null,
+      "name_expr": "'check-email-log-global-smtp'",
+      "option_name": "check-email-log-global-smtp",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "check-email",
+      "score": 112.8,
+      "sink": "update_site_option",
+      "sink_entrypoints": 1,
+      "site": "check-email/include/helper-function.php:590",
+      "source_path": "check-email-log-global",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 90000,
+      "actor": "above_low",
+      "candidate_id": "cand-6a9215058f2ebd5a",
+      "entrypoint": "wp_ajax_epsilon_check-email_review",
+      "guards": [
+        "capability:manage_options",
+        "nonce:epsilon-check-email-review"
+      ],
+      "name_control": null,
+      "name_expr": "'check-email-rate-time'",
+      "option_name": "check-email-rate-time",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "check-email",
+      "score": 108.8,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "check-email/include/Core/Check_Email_Review.php:112",
+      "source_path": "request",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 90000,
+      "actor": "above_low",
+      "candidate_id": "cand-5d9a0616244fa957",
+      "entrypoint": "wp_ajax_check_email_analyze",
+      "guards": [
+        "capability:manage_check_email",
+        "nonce:ck_mail_security_nonce"
+      ],
+      "name_control": null,
+      "name_expr": "'check_email_spam_score_' . $current_user->user_email",
+      "option_name": null,
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "check-email",
+      "score": 108.8,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "check-email/include/helper-function.php:789",
+      "source_path": "request",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    }
+  ],
+  "unique_sinks": 5,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

@@ -1,0 +1,2 @@
+prune php_worker/tests
+prune runtime_lab/tests

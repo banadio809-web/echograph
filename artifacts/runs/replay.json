@@ -1,0 +1,43 @@
+{
+  "O6": {
+    "evidence": "benign contained and minimized probe \"eg_e253506f2e4833de'\" reproduced breakout quote_breakout",
+    "status": "supported"
+  },
+  "benign": {
+    "curl": "curl.exe -s -X POST http://127.0.0.1:8080/wp-admin/admin-ajax.php --data-urlencode action=eg_fixture_search --data-urlencode q=eg_738875f6326ce9f2",
+    "oracle_states": [
+      "contained_literal"
+    ],
+    "parameter": "q",
+    "value": "eg_738875f6326ce9f2"
+  },
+  "hypothesis_id": "H-1a4feb770025",
+  "minimized_probe": {
+    "curl": "curl.exe -s -X POST http://127.0.0.1:8080/wp-admin/admin-ajax.php --data-urlencode action=eg_fixture_search --data-urlencode 'q=eg_e253506f2e4833de'\"'\"''",
+    "oracle_states": [
+      "quote_breakout"
+    ],
+    "parameter": "q",
+    "token": "eg_e253506f2e4833de",
+    "trim_attempts": [
+      {
+        "accepted": false,
+        "oracle_states": [
+          "contained_literal"
+        ],
+        "value": "eg_e253506f2e4833de"
+      }
+    ],
+    "value": "eg_e253506f2e4833de'",
+    "variant": "quote"
+  },
+  "plugin_slug": "eg-fixture-sqli-vuln",
+  "template": {
+    "method": "POST",
+    "params": {
+      "action": "eg_fixture_search"
+    },
+    "path": "/wp-admin/admin-ajax.php"
+  },
+  "verdict": "confirmed"
+}

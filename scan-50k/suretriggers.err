@@ -1,0 +1,65 @@
+{
+  "candidates": 2,
+  "entrypoints": 17,
+  "handlers_resolved": 16,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 0,
+  "name_control_counts": {
+    "value_only": 2
+  },
+  "out_of_scope_actor": 2,
+  "php_files": 1533,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 80000,
+      "actor": "above_low",
+      "candidate_id": "cand-8ef437e7740a74d0",
+      "entrypoint": "wp_ajax_suretriggers_save_settings",
+      "guards": [
+        "capability:manage_options",
+        "nonce:suretriggers_settings_nonce_action"
+      ],
+      "name_control": null,
+      "name_expr": "'suretriggers_enabled_users'",
+      "option_name": "suretriggers_enabled_users",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "suretriggers",
+      "score": 112.6,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "suretriggers/src/Controllers/SettingsController.php:84",
+      "source_path": "st_selected_users",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 80000,
+      "actor": "above_low",
+      "candidate_id": "cand-6f8a1846a05d4899",
+      "entrypoint": "wp_ajax_suretriggers_save_settings",
+      "guards": [
+        "capability:manage_options",
+        "nonce:suretriggers_settings_nonce_action"
+      ],
+      "name_control": null,
+      "name_expr": "'suretriggers_enabled_user_roles'",
+      "option_name": "suretriggers_enabled_user_roles",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "suretriggers",
+      "score": 112.6,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "suretriggers/src/Controllers/SettingsController.php:85",
+      "source_path": "st_selected_user_roles",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    }
+  ],
+  "unique_sinks": 2,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

@@ -1,0 +1,134 @@
+{
+  "candidates": 5,
+  "entrypoints": 52,
+  "handlers_resolved": 52,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 0,
+  "name_control_counts": {
+    "value_only": 5
+  },
+  "out_of_scope_actor": 5,
+  "php_files": 576,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 100000,
+      "actor": "above_low",
+      "candidate_id": "cand-03bb55c3b3710b67",
+      "entrypoint": "wp_ajax_ppress_connect_url",
+      "guards": [
+        "capability:install_plugins",
+        "nonce:ppress-connect-url"
+      ],
+      "name_control": null,
+      "name_expr": "'ppress_license_key'",
+      "option_name": "ppress_license_key",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "wp-user-avatar",
+      "score": 113.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "wp-user-avatar/src/Admin/SettingsPages/LicenseUpgrader.php:293",
+      "source_path": "key",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 100000,
+      "actor": "above_low",
+      "candidate_id": "cand-b1e054eb71194549",
+      "entrypoint": "wp_ajax_ppress_connect_url",
+      "guards": [
+        "capability:install_plugins",
+        "nonce:ppress-connect-url"
+      ],
+      "name_control": null,
+      "name_expr": "'ppress_license_key'",
+      "option_name": "ppress_license_key",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "wp-user-avatar",
+      "score": 113.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "wp-user-avatar/src/Admin/SettingsPages/LicenseUpgrader.php:313",
+      "source_path": "key",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 100000,
+      "actor": "above_low",
+      "candidate_id": "cand-9b610172ac0b084f",
+      "entrypoint": "wp_ajax_ppress_payment_methods_sortable",
+      "guards": [
+        "capability:manage_options",
+        "nonce:ppress-admin-nonce"
+      ],
+      "name_control": null,
+      "name_expr": "PPRESS_PAYMENT_METHODS_OPTION_NAME",
+      "option_name": "ppress_payment_methods",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "wp-user-avatar",
+      "score": 113.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "wp-user-avatar/src/Functions/MSFunctions.php:656",
+      "source_path": "data",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 100000,
+      "actor": "above_low",
+      "candidate_id": "cand-a54d7c79d13de8cf",
+      "entrypoint": "wp_ajax_ppress_connect_url",
+      "guards": [
+        "capability:install_plugins",
+        "nonce:ppress-connect-url"
+      ],
+      "name_control": null,
+      "name_expr": "'ppress_connect_token'",
+      "option_name": "ppress_connect_token",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "wp-user-avatar",
+      "score": 109.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "wp-user-avatar/src/Admin/SettingsPages/LicenseUpgrader.php:309",
+      "source_path": "key",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 100000,
+      "actor": "above_low",
+      "candidate_id": "cand-d633883ff559037f",
+      "entrypoint": "wp_ajax_pp_contact_info_sortable",
+      "guards": [
+        "capability:manage_options",
+        "nonce:ppress-admin-nonce"
+      ],
+      "name_control": null,
+      "name_expr": "PPRESS_CONTACT_INFO_OPTION_NAME",
+      "option_name": "ppress_contact_info",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "wp-user-avatar",
+      "score": 109.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "wp-user-avatar/src/Classes/AjaxHandler.php:400",
+      "source_path": "data",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    }
+  ],
+  "unique_sinks": 5,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

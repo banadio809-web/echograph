@@ -1,0 +1,20 @@
+{
+  "policy": "guard_models",
+  "version": "0.1.0",
+  "capability_fns": [
+    "current_user_can",
+    "user_can"
+  ],
+  "nonce_fns": [
+    "wp_verify_nonce",
+    "check_admin_referer",
+    "check_ajax_referer"
+  ],
+  "permission_callback": {
+    "return_true": "none_observed",
+    "capability_check": "capability",
+    "missing": "none_observed",
+    "unresolved": "unknown"
+  },
+  "rule": "A guard counts only if it dominates the sink on the executed path."
+}

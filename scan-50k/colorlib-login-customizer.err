@@ -1,0 +1,65 @@
+{
+  "candidates": 2,
+  "entrypoints": 5,
+  "handlers_resolved": 5,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 0,
+  "name_control_counts": {
+    "value_only": 2
+  },
+  "out_of_scope_actor": 2,
+  "php_files": 15,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 50000,
+      "actor": "above_low",
+      "candidate_id": "cand-1ce9c66f7d38323a",
+      "entrypoint": "admin_post_clc_import_settings",
+      "guards": [
+        "capability:manage_options",
+        "nonce:clc_import_settings"
+      ],
+      "name_control": null,
+      "name_expr": "'clc-options'",
+      "option_name": "clc-options",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "colorlib-login-customizer",
+      "score": 111.8,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "colorlib-login-customizer/includes/lib/class-colorlib-login-customizer-settings.php:288",
+      "source_path": "clc_import_file",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 50000,
+      "actor": "above_low",
+      "candidate_id": "cand-39c59d76d29418a4",
+      "entrypoint": "admin_post_clc_save_display",
+      "guards": [
+        "capability:manage_options",
+        "nonce:clc_save_display"
+      ],
+      "name_control": null,
+      "name_expr": "'clc-admin-menu-location'",
+      "option_name": "clc-admin-menu-location",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "colorlib-login-customizer",
+      "score": 111.8,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "colorlib-login-customizer/includes/lib/class-colorlib-login-customizer-settings.php:329",
+      "source_path": "clc_menu_location",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    }
+  ],
+  "unique_sinks": 2,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

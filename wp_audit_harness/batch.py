@@ -1,0 +1,399 @@
+"""Batch driver: queue + WP.org metadata cache + checkpoint + cleanup.
+
+Turns the single-plugin pipeline into a catalogue-capable runner:
+
+- Queue: JSON list / JSONL / plain-text slugs, entries may carry a local
+  ``zip_path`` (offline) or just a slug (metadata + zip fetched).
+- Metadata: WP.org Plugin Info API via Cog 1 fetcher, cached on disk
+  with TTL (default 24h). Offline mode reads cache only and flags
+  stale entries; a cache miss offline is an explicit per-plugin error,
+  never a silent installs=0 PARK.
+- Checkpoint: atomic JSON state after every plugin; ``--resume``
+  skips slugs completed at the same version.
+- Cleanup: per-plugin Cog 1 extracted workspace removed after the run
+  unless ``--keep-workspaces``; summaries/receipts/DBs retained.
+- Triage hooks: open Cog 4 candidates exported ranked to
+  ``triage_queue.jsonl``; optional external command hook receives the
+  file path in ``$TRIAGE_QUEUE`` / argv[1]. In-process callers may pass
+  ``triage_hook`` callable and/or a Cog 5 ``triage_adapter``.
+
+No filing, disclosure, or live-site probing. Downloads are WP.org
+plugin zips + metadata only.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import shutil
+import sqlite3
+import subprocess
+import sys
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Callable
+
+from cog1_intake.fetcher import (
+    download_zip,
+    evict_cached_zip,
+    fetch_plugin_metadata,
+    is_valid_zip_archive,
+    make_writable_tree,
+)
+
+from .pipeline import PipelineConfig, run_pipeline
+
+_CLASS_WEIGHT = {
+    "privilege_escalation": 100,
+    "exec": 95,
+    "arbitrary_options_update": 90,
+    "sql_injection": 85,
+    "unserialize": 80,
+    "local_file_inclusion": 70,
+    "xss": 60,
+    "arbitrary_file_upload": 92,
+    "broken_access_control": 75,
+    "info_disclosure": 65,
+}
+
+
+@dataclass
+class BatchConfig:
+    out_dir: Path
+    cache_dir: Path
+    queue: list[dict[str, Any]]
+    offline: bool = False
+    metadata_ttl_hours: float = 24.0
+    stop_after: str = "cog4"
+    as_of: str | None = None
+    keep_workspaces: bool = False
+    resume: bool = True
+    max_open_per_plugin: int = 500
+    triage_cmd: str | None = None
+    triage_hook: Callable[[list[dict[str, Any]]], None] | None = None
+    triage_adapter: Any | None = None
+    timeout: int = 60
+    workers: int = 1
+    skip_parked: bool = False
+    registry_url: str | None = None
+    run_php_worker: bool = False
+    wpharness_home: Path | None = None
+
+
+@dataclass
+class BatchResult:
+    completed: list[dict[str, Any]] = field(default_factory=list)
+    skipped: list[str] = field(default_factory=list)
+    errors: list[dict[str, Any]] = field(default_factory=list)
+    triage_queue_path: str = ""
+
+
+class MetadataCache:
+    """Disk cache for WP.org metadata with TTL + stale flagging."""
+
+    def __init__(self, cache_dir: Path, ttl_hours: float = 24.0, offline: bool = False):
+        self.dir = cache_dir / "metadata"
+        self.dir.mkdir(parents=True, exist_ok=True)
+        self.ttl = ttl_hours * 3600
+        self.offline = offline
+
+    def _path(self, slug: str) -> Path:
+        return self.dir / f"{slug}.json"
+
+    def get(self, slug: str, *, timeout: int = 60) -> dict[str, Any]:
+        path = self._path(slug)
+        cached: dict[str, Any] | None = None
+        if path.is_file():
+            try:
+                cached = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                cached = None
+        if cached is not None:
+            age = time.time() - float(cached.get("fetched_at_epoch", 0))
+            if age <= self.ttl or self.offline:
+                cached["metadata_stale"] = age > self.ttl
+                return cached
+        if self.offline:
+            raise FileNotFoundError(
+                f"offline metadata cache miss for {slug!r} (no silent installs=0)"
+            )
+        meta = fetch_plugin_metadata(slug, timeout=timeout)
+        record = {
+            "slug": meta.slug,
+            "name": meta.name,
+            "version": meta.version,
+            "active_installs": meta.active_installs,
+            "active_installs_live": meta.active_installs,
+            "last_updated": meta.last_updated,
+            "download_link": meta.download_link,
+            "wp_org_listed": meta.wp_org_listed,
+            "fetched_at_epoch": time.time(),
+            "metadata_stale": False,
+        }
+        tmp = path.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
+        tmp.replace(path)
+        return record
+
+
+def load_queue(path: Path) -> list[dict[str, Any]]:
+    """Load queue from JSON list, JSONL, or one-slug-per-line text."""
+    text = path.read_text(encoding="utf-8").strip()
+    if not text:
+        return []
+    if text.startswith("["):
+        data = json.loads(text)
+        return [e if isinstance(e, dict) else {"slug": str(e)} for e in data]
+    entries: list[dict[str, Any]] = []
+    for line in text.splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("{"):
+            entries.append(json.loads(line))
+        else:
+            entries.append({"slug": line})
+    return entries
+
+
+def rank_open_candidates(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Deterministic triage ranking: class weight + taint/render signals."""
+
+    def score(row: dict[str, Any]) -> int:
+        s = _CLASS_WEIGHT.get(str(row.get("class_id", "")), 10)
+        src = str(row.get("source_node", ""))
+        if src.startswith("$_") or "get_param" in src:
+            s += 30
+        elif src.startswith("stored:"):
+            s += 20
+        inter = str(row.get("intermediates", ""))
+        if "return_sprintf" in inter or "return_html" in inter:
+            s += 15
+        if "nopriv" in str(row.get("hook", "")).lower():
+            s += 25
+        return s
+
+    ranked = [dict(r, triage_score=score(r)) for r in rows]
+    return sorted(ranked, key=lambda r: (-r["triage_score"], r.get("slug", ""), r.get("line", 0)))
+
+
+def _export_open_candidates(db_path: Path, slug: str, cap: int) -> list[dict[str, Any]]:
+    if not db_path.is_file():
+        return []
+    conn = sqlite3.connect(str(db_path))
+    conn.row_factory = sqlite3.Row
+    try:
+        rows = conn.execute(
+            "SELECT id,class_id,canonical_file,line,source_node,intermediates,"
+            "sink_node,snippet,hook FROM candidate_paths WHERE status='OPEN' "
+            "ORDER BY class_id,canonical_file,line LIMIT ?",
+            (cap,),
+        ).fetchall()
+    except sqlite3.Error:
+        return []
+    finally:
+        conn.close()
+    return [dict(r, slug=slug) for r in rows]
+
+
+def _atomic_write_json(path: Path, payload: Any) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    tmp.replace(path)
+
+
+def run_batch(config: BatchConfig) -> BatchResult:
+    out_dir = config.out_dir.resolve()
+    out_dir.mkdir(parents=True, exist_ok=True)
+    cache = MetadataCache(config.cache_dir, config.metadata_ttl_hours, config.offline)
+    zip_cache = config.cache_dir / "zips"
+    zip_cache.mkdir(parents=True, exist_ok=True)
+    state_path = out_dir / "batch_state.json"
+    state: dict[str, Any] = {"done": {}}
+    if config.resume and state_path.is_file():
+        try:
+            state = json.loads(state_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            state = {"done": {}}
+    result = BatchResult()
+    all_open: list[dict[str, Any]] = []
+
+    def _process_entry(entry: dict[str, Any]) -> tuple[str, str, Any, list[dict[str, Any]]]:
+        slug = str(entry.get("slug", "")).strip().lower()
+        if not slug:
+            return ("error", "", {"entry": entry, "error": "missing slug"}, [])
+        try:
+            metadata = None
+            if not entry.get("skip_metadata"):
+                metadata = cache.get(slug, timeout=config.timeout)
+            version = str(entry.get("version") or (metadata or {}).get("version") or "")
+            done = state.get("done", {}).get(slug)
+            if config.resume and done and done.get("version") == version and version:
+                return ("skipped", slug, None, [])
+
+            zip_path = entry.get("zip_path")
+            if zip_path:
+                zip_path = Path(str(zip_path))
+                if not is_valid_zip_archive(zip_path):
+                    raise FileNotFoundError(f"local zip_path is not a valid zip: {zip_path}")
+            else:
+                if metadata is None or not metadata.get("download_link"):
+                    raise FileNotFoundError(f"no zip_path or download_link for {slug}")
+                zip_path = zip_cache / f"{slug}.{version}.zip"
+                if zip_path.is_file() and not is_valid_zip_archive(zip_path):
+                    evict_cached_zip(zip_path)
+                if not zip_path.is_file():
+                    if config.offline:
+                        raise FileNotFoundError(f"offline zip cache miss for {slug}")
+                    download_zip(str(metadata["download_link"]), zip_path, timeout=config.timeout)
+
+            plugin_out = out_dir / slug
+            summary = run_pipeline(
+                PipelineConfig(
+                    out_dir=plugin_out,
+                    plugin_zip=Path(zip_path),
+                    slug=slug,
+                    expected_version=version or None,
+                    offline=True,  # metadata already resolved by driver
+                    triage_mode="adapter" if config.triage_adapter else "mock",
+                    triage_adapter=config.triage_adapter,
+                    stop_after=config.stop_after,
+                    as_of=config.as_of,
+                    metadata_override=metadata,
+                    skip_parked=config.skip_parked,
+                    registry_url=config.registry_url,
+                    skip_if_seen=config.resume,
+                    run_php_worker=config.run_php_worker,
+                    wpharness_home=config.wpharness_home,
+                )
+            )
+            open_rows = _export_open_candidates(
+                plugin_out / "cog4" / "gates.db", slug, config.max_open_per_plugin
+            )
+            record = {
+                "slug": slug,
+                "version": summary.plugin_version,
+                "decision": summary.counts.get("eligibility_verdict"),
+                "candidates": summary.counts.get("graph_paths"),
+                "open": summary.counts.get("open_paths_after_cog4"),
+                "chain": summary.receipt_chain.get("status"),
+                "metadata_stale": bool((metadata or {}).get("metadata_stale")),
+                "active_installs": (metadata or {}).get("active_installs"),
+                "php_worker_status": summary.stages.get("cog4", {}).get("engines", {}).get(
+                    "php_worker", "not_requested"
+                ),
+            }
+            if not config.keep_workspaces:
+                ws = summary.stages.get("cog1", {}).get("workspace_path")
+                if ws and Path(str(ws)).exists():
+                    make_writable_tree(Path(str(ws)))  # cog1 locks RO
+                    shutil.rmtree(str(ws), ignore_errors=True)
+            return ("completed", slug, record, open_rows)
+        except Exception as exc:  # per-plugin isolation; queue continues
+            return ("error", slug, {"slug": slug, "error": f"{type(exc).__name__}: {exc}"}, [])
+
+    def _apply_outcome(kind: str, slug: str, payload: Any, open_rows: list[dict[str, Any]]) -> None:
+        if kind == "skipped":
+            result.skipped.append(slug)
+        elif kind == "completed":
+            all_open.extend(open_rows)
+            result.completed.append(payload)
+            state.setdefault("done", {})[slug] = payload
+            _atomic_write_json(state_path, state)
+        else:
+            result.errors.append(payload)
+            _atomic_write_json(state_path, state)
+
+    if config.workers > 1 and len(config.queue) > 1:
+        from concurrent.futures import ThreadPoolExecutor, as_completed
+
+        with ThreadPoolExecutor(max_workers=config.workers) as pool:
+            futures = [pool.submit(_process_entry, entry) for entry in config.queue]
+            for fut in as_completed(futures):
+                _apply_outcome(*fut.result())
+    else:
+        for entry in config.queue:
+            _apply_outcome(*_process_entry(entry))
+
+    ranked = rank_open_candidates(all_open)
+    triage_path = out_dir / "triage_queue.jsonl"
+    with triage_path.open("w", encoding="utf-8") as fh:
+        for row in ranked:
+            fh.write(json.dumps(row, sort_keys=True) + "\n")
+    result.triage_queue_path = str(triage_path)
+    if config.triage_hook is not None:
+        config.triage_hook(ranked)
+    if config.triage_cmd:
+        env = dict(os.environ, TRIAGE_QUEUE=str(triage_path))
+        subprocess.run(
+            [config.triage_cmd, str(triage_path)],
+            env=env, timeout=600, check=False,
+        )
+    _atomic_write_json(
+        out_dir / "batch_summary.json",
+        {
+            "completed": result.completed,
+            "skipped": result.skipped,
+            "errors": result.errors,
+            "open_candidates": len(ranked),
+            "triage_queue": str(triage_path),
+        },
+    )
+    return result
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(prog="wp-audit-batch")
+    ap.add_argument("--queue", required=True, type=Path)
+    ap.add_argument("--out-dir", required=True, type=Path)
+    ap.add_argument("--wpharness-home", type=Path, default=None)
+    ap.add_argument("--cache-dir", type=Path, default=Path(".wp-audit-cache"))
+    ap.add_argument("--offline", action="store_true")
+    ap.add_argument("--metadata-ttl-hours", type=float, default=24.0)
+    ap.add_argument("--stop-after", default="cog4")
+    ap.add_argument("--as-of", default=None)
+    ap.add_argument("--keep-workspaces", action="store_true")
+    ap.add_argument("--no-resume", action="store_true")
+    ap.add_argument("--triage-cmd", default=None)
+    ap.add_argument("--workers", type=int, default=1)
+    ap.add_argument("--skip-parked", action="store_true")
+    ap.add_argument("--registry-url", default=None)
+    ap.add_argument(
+        "--run-php-worker",
+        action="store_true",
+        help="Run the optional static PHP AST worker for each plugin; incomplete coverage is reported.",
+    )
+    args = ap.parse_args(argv)
+    result = run_batch(
+        BatchConfig(
+            out_dir=args.out_dir,
+            cache_dir=args.cache_dir,
+            queue=load_queue(args.queue),
+            offline=args.offline,
+            metadata_ttl_hours=args.metadata_ttl_hours,
+            stop_after=args.stop_after,
+            as_of=args.as_of,
+            keep_workspaces=args.keep_workspaces,
+            resume=not args.no_resume,
+            triage_cmd=args.triage_cmd,
+            workers=max(1, args.workers),
+            skip_parked=args.skip_parked,
+            registry_url=args.registry_url,
+            run_php_worker=bool(args.run_php_worker),
+            wpharness_home=args.wpharness_home,
+        )
+    )
+    print(json.dumps({
+        "completed": len(result.completed),
+        "skipped": result.skipped,
+        "errors": result.errors,
+        "triage_queue": result.triage_queue_path,
+    }, indent=2))
+    return 1 if result.errors and not result.completed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

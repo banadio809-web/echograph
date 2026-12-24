@@ -1,0 +1,126 @@
+"""Cog 6 & npm_leg helpers implementing wp-audit-harness Improvement Log items #84-86, #88, #91, #101.
+
+Pure Python 3.11+ stdlib; strictly defensive export and prioritization utilities.
+"""
+
+from __future__ import annotations
+
+import math
+import re
+from typing import Any
+
+_CLASS_PRIORITY_WEIGHTS: dict[str, float] = {
+    "rce": 10.0,
+    "exec": 9.5,
+    "command_injection": 9.5,
+    "privilege_escalation": 9.5,
+    "priv_esc": 9.5,
+    "arbitrary_file_upload": 9.2,
+    "arbitrary_file_deletion": 9.0,
+    "arbitrary_file_read": 8.8,
+    "auth_bypass": 9.4,
+    "arbitrary_options_update": 8.6,
+    "unserialize": 8.5,
+    "sql_injection": 8.4,
+    "sqli": 8.4,
+    "local_file_inclusion": 8.0,
+    "lfi": 8.0,
+    "ssrf": 7.6,
+    "idor": 7.4,
+    "stored_xss": 6.8,
+    "reflected_xss": 6.2,
+    "xss": 6.2,
+    "csrf": 5.5,
+    "info_disclosure": 5.0,
+}
+
+_ROLE_MULTIPLIERS: dict[str, float] = {
+    "unauthenticated": 1.0,
+    "unauth": 1.0,
+    "subscriber": 0.9,
+    "customer": 0.9,
+    "contributor": 0.75,
+    "author": 0.6,
+    "editor": 0.45,
+    "administrator": 0.2,
+    "admin": 0.2,
+}
+
+
+def compute_composite_priority(
+    class_id: str,
+    *,
+    role: str = "unauthenticated",
+    active_installs: int = 0,
+    cvss: float | None = None,
+) -> float:
+    """Compute Patchstack-style composite priority score (0-100) alongside raw CVSS (Item #88)."""
+    base = float(cvss) if cvss is not None else _CLASS_PRIORITY_WEIGHTS.get(class_id.lower(), 5.0)
+    role_mult = _ROLE_MULTIPLIERS.get(role.lower().strip(), 0.7)
+    install_factor = min(1.0, math.log10(max(10, active_installs)) / 6.0)
+    score = (base * 10.0) * role_mult * (0.5 + 0.5 * install_factor)
+    return round(min(100.0, max(0.0, score)), 2)
+
+
+def enrich_sarif_result_rank(result: dict[str, Any], *, security_severity: float) -> dict[str, Any]:
+    """Attach SARIF 2.1.0 `rank` and `properties.security-severity` fields (Items #84, #101)."""
+    out = dict(result)
+    clamped = round(min(10.0, max(0.0, float(security_severity))), 1)
+    out["rank"] = round(clamped * 10.0, 1)
+    props = dict(out.get("properties") or {})
+    props["security-severity"] = f"{clamped:.1f}"
+    out["properties"] = props
+    return out
+
+
+def consolidate_duplicate_findings(findings: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Deduplicate findings by (plugin_slug, vuln_class, root_cause_fn) keeping highest score (Item #85)."""
+    by_key: dict[tuple[str, str, str], dict[str, Any]] = {}
+    for f in findings:
+        key = (
+            str(f.get("plugin_slug") or "").lower(),
+            str(f.get("vuln_class") or f.get("class_id") or "").lower(),
+            str(f.get("root_cause_fn") or f.get("file_path") or "").lower(),
+        )
+        prev = by_key.get(key)
+        if prev is None or float(f.get("priority_score", 0.0)) > float(prev.get("priority_score", 0.0)):
+            by_key[key] = f
+    return sorted(by_key.values(), key=lambda x: (-float(x.get("priority_score", 0.0)), str(x.get("plugin_slug", ""))))
+
+
+def check_packet_quality_gate(packet: dict[str, Any]) -> tuple[bool, list[str]]:
+    """Verify minimum required fields before disclosure-packet export (Item #86)."""
+    required = ("plugin_slug", "version", "vuln_class", "file_path", "remediation")
+    missing = [k for k in required if not str(packet.get(k) or "").strip()]
+    if not str(packet.get("dedupe_status") or "").strip():
+        missing.append("dedupe_status")
+    return (len(missing) == 0, missing)
+
+
+_JS_FETCH_RE = re.compile(r"""(?:wp-json/[^'"`\s]+|admin-ajax\.php[^'"`\s]*|action['"]?\s*[:=]\s*['"]([a-zA-Z0-9_-]+)['"])""")
+
+
+def cross_link_js_to_php_endpoints(
+    js_sources: dict[str, str],
+    php_endpoints: set[str],
+) -> list[dict[str, str]]:
+    """Cross-link npm_leg JS calls to PHP REST/AJAX endpoints (Item #91)."""
+    links: list[dict[str, str]] = []
+    norm_eps = {ep.lower().strip("/") for ep in php_endpoints}
+    for js_file, content in js_sources.items():
+        for m in _JS_FETCH_RE.finditer(content):
+            token = (m.group(1) or m.group(0)).lower().strip("/")
+            for ep in sorted(norm_eps):
+                if ep and (ep in token or token in ep):
+                    links.append({"js_file": js_file, "js_ref": m.group(0), "php_endpoint": ep})
+                    break
+    return links
+
+
+__all__ = [
+    "check_packet_quality_gate",
+    "compute_composite_priority",
+    "consolidate_duplicate_findings",
+    "cross_link_js_to_php_endpoints",
+    "enrich_sarif_result_rank",
+]

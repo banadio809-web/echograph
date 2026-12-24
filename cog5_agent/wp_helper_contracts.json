@@ -1,0 +1,173 @@
+{
+  "version": "1.0.0",
+  "source": "php-stubs/wordpress-stubs",
+  "invariants": [
+    "Nonce verification (wp_verify_nonce, check_ajax_referer, check_admin_referer) proves CSRF intent only and does NOT enforce authorization or capability checks.",
+    "admin_init fires on admin-ajax.php and admin-post.php requests, including unauthenticated nopriv handlers.",
+    "sanitize_* helpers clean input formatting for storage/text context; they are NOT substitutes for SQL parameterization ($wpdb->prepare) or HTML attribute/JS escaping.",
+    "esc_sql() alone does not quote identifiers or replace $wpdb->prepare() placeholders for SQL values.",
+    "REST routes require an explicit permission_callback; returning __return_true makes the endpoint publicly accessible."
+  ],
+  "helpers": {
+    "current_user_can": {
+      "category": "capability",
+      "provides_authz": true,
+      "prevents_csrf": false,
+      "prevents_sqli": false,
+      "prevents_xss": false,
+      "note": "Primary WordPress authorization gate; verify capability name is non-trivial."
+    },
+    "user_can": {
+      "category": "capability",
+      "provides_authz": true,
+      "prevents_csrf": false,
+      "prevents_sqli": false,
+      "prevents_xss": false,
+      "note": "Checks capability for an explicit user object or ID."
+    },
+    "is_super_admin": {
+      "category": "capability",
+      "provides_authz": true,
+      "prevents_csrf": false,
+      "prevents_sqli": false,
+      "prevents_xss": false,
+      "note": "True only for network super admins (or site admins on single-site)."
+    },
+    "check_ajax_referer": {
+      "category": "nonce",
+      "provides_authz": false,
+      "prevents_csrf": true,
+      "prevents_sqli": false,
+      "prevents_xss": false,
+      "note": "Nonce check only; must be paired with current_user_can() for privileged actions."
+    },
+    "check_admin_referer": {
+      "category": "nonce",
+      "provides_authz": false,
+      "prevents_csrf": true,
+      "prevents_sqli": false,
+      "prevents_xss": false,
+      "note": "Nonce/referer check only; does NOT verify user capabilities."
+    },
+    "wp_verify_nonce": {
+      "category": "nonce",
+      "provides_authz": false,
+      "prevents_csrf": true,
+      "prevents_sqli": false,
+      "prevents_xss": false,
+      "note": "Returns false/1/2. Proves request token validity only, NOT authorization."
+    },
+    "$wpdb->prepare": {
+      "category": "db_prepare",
+      "provides_authz": false,
+      "prevents_csrf": false,
+      "prevents_sqli": true,
+      "prevents_xss": false,
+      "note": "Parameterizes %s, %d, %f values safely when placeholders are properly used; does not protect unvalidated SQL identifiers/ORDER BY."
+    },
+    "esc_sql": {
+      "category": "db_escape",
+      "provides_authz": false,
+      "prevents_csrf": false,
+      "prevents_sqli": false,
+      "prevents_xss": false,
+      "note": "Partial string escaping only; unsafe without quotes and inferior to $wpdb->prepare()."
+    },
+    "esc_html": {
+      "category": "escaping",
+      "provides_authz": false,
+      "prevents_csrf": false,
+      "prevents_sqli": false,
+      "prevents_xss": true,
+      "note": "Escapes HTML body context only."
+    },
+    "esc_attr": {
+      "category": "escaping",
+      "provides_authz": false,
+      "prevents_csrf": false,
+      "prevents_sqli": false,
+      "prevents_xss": true,
+      "note": "Escapes quoted HTML attribute context."
+    },
+    "esc_url": {
+      "category": "escaping",
+      "provides_authz": false,
+      "prevents_csrf": false,
+      "prevents_sqli": false,
+      "prevents_xss": true,
+      "note": "Validates allowed protocols and escapes URLs for HTML output."
+    },
+    "esc_url_raw": {
+      "category": "sanitization",
+      "provides_authz": false,
+      "prevents_csrf": false,
+      "prevents_sqli": false,
+      "prevents_xss": false,
+      "note": "For DB/redirect storage; NOT HTML-entity escaped for direct attribute output."
+    },
+    "esc_js": {
+      "category": "escaping",
+      "provides_authz": false,
+      "prevents_csrf": false,
+      "prevents_sqli": false,
+      "prevents_xss": true,
+      "note": "Escapes inline JavaScript single-quoted strings."
+    },
+    "wp_kses": {
+      "category": "escaping",
+      "provides_authz": false,
+      "prevents_csrf": false,
+      "prevents_sqli": false,
+      "prevents_xss": true,
+      "note": "Allowlist HTML filtering when allowed tags/attributes are tightly restricted."
+    },
+    "wp_kses_post": {
+      "category": "escaping",
+      "provides_authz": false,
+      "prevents_csrf": false,
+      "prevents_sqli": false,
+      "prevents_xss": true,
+      "note": "Filters HTML to standard post-safe tags."
+    },
+    "sanitize_text_field": {
+      "category": "sanitization",
+      "provides_authz": false,
+      "prevents_csrf": false,
+      "prevents_sqli": false,
+      "prevents_xss": false,
+      "note": "Strips tags/newlines for text storage; NOT a replacement for $wpdb->prepare() or context escaping."
+    },
+    "sanitize_key": {
+      "category": "sanitization",
+      "provides_authz": false,
+      "prevents_csrf": false,
+      "prevents_sqli": true,
+      "prevents_xss": true,
+      "note": "Restricts to lowercase alphanumeric, dashes, and underscores."
+    },
+    "sanitize_file_name": {
+      "category": "sanitization",
+      "provides_authz": false,
+      "prevents_csrf": false,
+      "prevents_sqli": false,
+      "prevents_xss": false,
+      "note": "Removes special characters and path separators from filenames."
+    },
+    "absint": {
+      "category": "type_cast",
+      "provides_authz": false,
+      "prevents_csrf": false,
+      "prevents_sqli": true,
+      "prevents_xss": true,
+      "note": "Strict non-negative integer conversion; neutralizes string injection vectors."
+    },
+    "intval": {
+      "category": "type_cast",
+      "provides_authz": false,
+      "prevents_csrf": false,
+      "prevents_sqli": true,
+      "prevents_xss": true,
+      "note": "Strict integer conversion; neutralizes string injection vectors."
+    }
+  }
+}

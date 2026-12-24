@@ -1,0 +1,63 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wp-audit-harness.invalid/php-bridge/response-1.0.0.json",
+  "title": "Cog 3 PHP parser worker response",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "protocol_version", "request_id", "status", "parser", "error_code", "error",
+    "timing_ms", "analysis", "memory_usage_bytes", "memory_peak_bytes"
+  ],
+  "properties": {
+    "protocol_version": {"const": "1.0.0"},
+    "request_id": {"type": ["string", "null"]},
+    "status": {"enum": ["ok", "partial", "error"]},
+    "parser": {"type": "string", "minLength": 1},
+    "error_code": {
+      "type": ["string", "null"],
+      "enum": [null, "E_PARSE_SYNTAX", "E_PHP_FATAL", "E_MEMORY_EXHAUSTED", "E_TIMEOUT_FILE", "E_PLUGIN_BUDGET_EXCEEDED", "E_WORKER_EXITED", "E_FRAME_TOO_LARGE", "E_PROTOCOL_MISMATCH", "E_RECURSION_LIMIT", "E_BAD_REQUEST", "E_HASH_MISMATCH"]
+    },
+    "error": {"type": ["string", "null"], "maxLength": 500},
+    "timing_ms": {"type": "integer", "minimum": 0},
+    "analysis": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": [
+        "engine", "file", "content_hash", "ast_hash", "parse_errors", "parse_error_messages",
+        "symbols", "inheritance", "hooks", "calls", "includes", "superglobals"
+      ],
+      "properties": {
+        "engine": {"type": "string"},
+        "file": {"type": "string"},
+        "content_hash": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+        "ast_hash": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+        "parse_errors": {"type": "integer", "minimum": 0},
+        "parse_error_messages": {"type": "array", "items": {"type": "object"}},
+        "symbols": {"type": "array", "items": {"type": "object"}},
+        "inheritance": {"type": "array", "items": {"type": "object"}},
+        "hooks": {"type": "array", "items": {"type": "object"}},
+        "calls": {"type": "array", "items": {"type": "object"}},
+        "includes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["operation", "target_path", "raw_expression", "resolution_status", "is_dynamic_unresolved", "line", "source_hash"],
+            "properties": {
+              "operation": {"type": "string"},
+              "target_path": {"type": ["string", "null"]},
+              "raw_expression": {"type": "string", "maxLength": 1000},
+              "resolution_status": {"enum": ["resolved_plugin_relative", "constant_relative_base_unknown", "unsafe_or_out_of_root", "dynamic_unresolved"]},
+              "is_dynamic_unresolved": {"type": "boolean"},
+              "line": {"type": "integer", "minimum": 1},
+              "source_hash": {"type": "string", "pattern": "^[a-f0-9]{64}$"}
+            }
+          }
+        },
+        "superglobals": {"type": "array", "items": {"type": "object"}}
+      }
+    },
+    "memory_usage_bytes": {"type": "integer", "minimum": 0},
+    "memory_peak_bytes": {"type": "integer", "minimum": 0}
+  }
+}

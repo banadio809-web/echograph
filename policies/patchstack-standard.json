@@ -1,0 +1,89 @@
+{
+  "policy_id": "patchstack-standard",
+  "version": "2026-12-19-apex-port",
+  "program": "Patchstack Zero Day / Standard",
+  "description": "Standard Patchstack eligibility outside mVDP: >=1,000 installs (no CVSS min) or 100-999 with CVSS >= 8.5, updated within 3 years, near-default setup + AC:L, unauth/Subscriber/Customer only.",
+  "allowed_roles": [
+    "unauth",
+    "subscriber",
+    "customer"
+  ],
+  "excluded_roles": [
+    "contributor",
+    "author",
+    "editor",
+    "shop_manager",
+    "administrator",
+    "unfiltered_html"
+  ],
+  "install_rules": {
+    "standard_min_installs": 1000,
+    "low_install_band_min": 100,
+    "low_install_band_max": 999,
+    "low_install_band_min_cvss": 8.5
+  },
+  "max_staleness_days": 1095,
+  "near_default_required": true,
+  "max_attack_complexity": "L",
+  "accepted_classes": [
+    "sqli",
+    "stored_xss",
+    "reflected_xss",
+    "arbitrary_file_upload",
+    "arbitrary_file_read",
+    "arbitrary_file_deletion",
+    "arbitrary_option_update",
+    "rce",
+    "arbitrary_shortcode_execution",
+    "php_object_injection",
+    "priv_esc",
+    "priv_esc_non_admin",
+    "lfi",
+    "rfi",
+    "broken_access_control",
+    "idor",
+    "auth_bypass",
+    "csrf_to_high_impact",
+    "dos_unauth"
+  ],
+  "rejected_classes": [
+    "admin_notice_dismissal",
+    "arbitrary_registration",
+    "attachment_idor",
+    "blind_ssrf",
+    "business_logic_pricing",
+    "cache_clearing",
+    "click_required_xss",
+    "constrained_lfi",
+    "contributor_stored_xss",
+    "csv_injection",
+    "enumeration",
+    "full_path_disclosure",
+    "html_css_injection",
+    "limited_file_upload",
+    "low_priv_account_creation",
+    "minor_subscriber_write",
+    "missing_auth_state_change",
+    "open_redirect",
+    "private_content_disclosure",
+    "sensitive_data_exposure",
+    "ssrf",
+    "standalone_missing_auth",
+    "svg_upload_xss"
+  ],
+  "install_risk_rules": {
+    "nominal_threshold": 10000,
+    "floor_multiplier": 3.0,
+    "flag": "INSTALL-ELIGIBILITY-RISK"
+  },
+  "conditional_classes": {
+    "reflected_xss": "must run on page open, no click (finding flag xss_runs_on_open)",
+    "csrf_to_high_impact": "CSRF only leading to accepted write actions (finding flag csrf_accepted_write)",
+    "dos_unauth": "only whole-site crash/deface in any environment (finding flag dos_whole_site)",
+    "idor": "significant impact only, not PII alone, not attachments/tickets/events/orders/appointments (finding flag idor_significant)",
+    "broken_access_control": "significant objects only: API keys with impact demo, password hashes, backups (finding flag broken_access_significant)",
+    "arbitrary_shortcode_execution": "unauthenticated/Subscriber/Customer only, even in mVDP",
+    "lfi": "full path+extension control; constrained LFI rejected",
+    "arbitrary_option_update": "significant settings change only; minor fixed-option writes rejected"
+  }
+}

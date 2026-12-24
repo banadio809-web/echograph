@@ -1,0 +1,91 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/schemas/workspace_manifest.schema.json",
+  "title": "Cog 1 Workspace Manifest",
+  "description": "Immutable manifest emitted by Cog 1 (Intake, Canonicalizer & Noise Filter) for Cog 2 and Cog 3.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "slug",
+    "version",
+    "zip_sha256",
+    "main_plugin_file",
+    "plugin_name",
+    "active_installs_live",
+    "last_updated",
+    "wp_org_listed",
+    "workspace_path",
+    "included_php_files",
+    "excluded_paths",
+    "vendor_hashes",
+    "warnings"
+  ],
+  "properties": {
+    "schema_version": { "type": "string", "const": "1.0.0" },
+    "slug": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+      "not": {
+        "enum": ["admin", "views", "templates", "includes", "inc", "unauthenticated"]
+      }
+    },
+    "version": { "type": "string", "minLength": 1 },
+    "zip_sha256": {
+      "type": ["string", "null"],
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "main_plugin_file": { "type": "string", "minLength": 1 },
+    "plugin_name": { "type": "string", "minLength": 1 },
+    "active_installs_live": { "type": ["integer", "null"], "minimum": 0 },
+    "last_updated": { "type": ["string", "null"] },
+    "wp_org_listed": { "type": "boolean" },
+    "workspace_path": { "type": "string", "minLength": 1 },
+    "included_php_files": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["path", "size_bytes", "sha256"],
+        "properties": {
+          "path": { "type": "string", "minLength": 1 },
+          "size_bytes": { "type": "integer", "minimum": 0 },
+          "sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" }
+        }
+      }
+    },
+    "excluded_paths": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["path", "reason"],
+        "properties": {
+          "path": { "type": "string", "minLength": 1 },
+          "reason": {
+            "type": "string",
+            "enum": ["vendor", "sdk", "test", "non_php", "dotdir", "node_modules", "build"]
+          }
+        }
+      }
+    },
+    "vendor_hashes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["library", "version", "source", "sha256"],
+        "properties": {
+          "library": { "type": "string", "minLength": 1 },
+          "version": { "type": ["string", "null"] },
+          "source": { "type": "string", "minLength": 1 },
+          "sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" }
+        }
+      }
+    },
+    "warnings": {
+      "type": "array",
+      "items": { "type": "string" }
+    }
+  }
+}

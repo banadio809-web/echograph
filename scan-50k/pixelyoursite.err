@@ -1,0 +1,88 @@
+{
+  "candidates": 3,
+  "entrypoints": 24,
+  "handlers_resolved": 20,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 0,
+  "name_control_counts": {
+    "value_only": 3
+  },
+  "out_of_scope_actor": 3,
+  "php_files": 219,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 400000,
+      "actor": "above_low",
+      "candidate_id": "cand-10cd65e038a5baca",
+      "entrypoint": "wp_ajax_pys_fixed_notice_dismiss",
+      "guards": [
+        "capability:manage_pys",
+        "nonce:pys_fixed_notice_dismiss"
+      ],
+      "name_control": null,
+      "name_expr": "$this->dismissedKey",
+      "option_name": "pys_free_fixed_dismissed_notices",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "pixelyoursite",
+      "score": 113.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "pixelyoursite/includes/class-fixed-notices.php:108",
+      "source_path": "meta_key",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 400000,
+      "actor": "above_low",
+      "candidate_id": "cand-674b579a1f40e21e",
+      "entrypoint": "wp_ajax_pys_google_tag_injected",
+      "guards": [
+        "capability:manage_pys",
+        "nonce:pys_google_tag_injected"
+      ],
+      "name_control": null,
+      "name_expr": "self::GOOGLE_TAG_INJECTED_OPTION",
+      "option_name": "pys_google_tag_injected",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "pixelyoursite",
+      "score": 113.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "pixelyoursite/modules/google_tags/gatags.php:94",
+      "source_path": "tag",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 400000,
+      "actor": "above_low",
+      "candidate_id": "cand-e4942254a34f2cbe",
+      "entrypoint": "wp_ajax_pys_fixed_notice_opt_dismiss",
+      "guards": [
+        "capability:manage_pys",
+        "nonce:pys_fixed_notice_opt_dismiss"
+      ],
+      "name_control": null,
+      "name_expr": "$this->dismissedKey",
+      "option_name": "pys_free_fixed_dismissed_notices",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "pixelyoursite",
+      "score": 109.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "pixelyoursite/includes/class-fixed-notices.php:82",
+      "source_path": "request",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    }
+  ],
+  "unique_sinks": 3,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

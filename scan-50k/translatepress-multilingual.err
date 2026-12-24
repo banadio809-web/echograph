@@ -1,0 +1,65 @@
+{
+  "candidates": 2,
+  "entrypoints": 31,
+  "handlers_resolved": 10,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 0,
+  "name_control_counts": {
+    "value_only": 2
+  },
+  "out_of_scope_actor": 2,
+  "php_files": 154,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 400000,
+      "actor": "above_low",
+      "candidate_id": "cand-10439a7da9b27cc4",
+      "entrypoint": "wp_ajax_trp_language_switcher_save",
+      "guards": [
+        "capability:manage_options",
+        "nonce:trp_language_switcher_save"
+      ],
+      "name_control": null,
+      "name_expr": "'trp_language_switcher_settings'",
+      "option_name": "trp_language_switcher_settings",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "translatepress-multilingual",
+      "score": 113.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "translatepress-multilingual/includes/class-language-switcher-tab.php:195",
+      "source_path": "scope",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 400000,
+      "actor": "above_low",
+      "candidate_id": "cand-ccd51f17c7774e75",
+      "entrypoint": "wp_ajax_trp_disable_legacy_language_switcher",
+      "guards": [
+        "capability:manage_options",
+        "nonce:trp_disable_legacy"
+      ],
+      "name_control": null,
+      "name_expr": "'trp_advanced_settings'",
+      "option_name": "trp_advanced_settings",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "translatepress-multilingual",
+      "score": 109.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "translatepress-multilingual/includes/class-language-switcher-tab.php:231",
+      "source_path": "nonce",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    }
+  ],
+  "unique_sinks": 2,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

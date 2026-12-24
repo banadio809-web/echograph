@@ -1,0 +1,122 @@
+{
+  "actor": "subscriber",
+  "hypothesis_id": "H-82a17dbd61fa",
+  "logged_in": true,
+  "mode": "stored_cross_request",
+  "obligations": {
+    "O1": {
+      "evidence": "actor login and dispatch wp_ajax_eg_fixture_save_bio observed",
+      "status": "supported"
+    },
+    "O2": {
+      "evidence": "benign token written to storage and rendered",
+      "status": "supported"
+    },
+    "O3": {
+      "evidence": "storage write/read chain with echo provenance",
+      "status": "supported"
+    },
+    "O4": {
+      "evidence": "probe oracle states tag_breakout",
+      "status": "supported"
+    },
+    "O5": {
+      "evidence": "benign contained text_node versus probe breakout tag_breakout",
+      "status": "supported"
+    },
+    "O6": {
+      "evidence": "stored minimized replay pending",
+      "status": "pending"
+    }
+  },
+  "oracle": "html",
+  "plugin_slug": "eg-fixture-xss-vuln",
+  "reader_path": "/?pagename=eg-bio",
+  "runs": [
+    {
+      "dispatch": [
+        "wp_ajax_eg_fixture_save_bio"
+      ],
+      "elapsed_seconds": 1.451,
+      "nonce_harvested": true,
+      "observations": [
+        {
+          "oracle": {
+            "after": "</div></p>\n</div></main>",
+            "oracle": "html",
+            "state": "text_node",
+            "token_present": true
+          },
+          "seq": 3,
+          "site": {
+            "file": "output_buffer",
+            "line": 0
+          },
+          "site_scope": "unknown",
+          "target": "echo",
+          "transformation": "raw"
+        }
+      ],
+      "oracle_states": [
+        "text_node"
+      ],
+      "reader_body_sha256": "5d0029e54e30db92f819c52bf100f882d271d4d8e2371c67405075a9dc548c40",
+      "reader_status": 200,
+      "storage_read": true,
+      "storage_write": true,
+      "storage_write_token": true,
+      "token": "eg_0a8f9ee35a463f73",
+      "variant": "benign",
+      "writer_body_preview": "{\"success\":true,\"data\":{\"saved\":true}}0",
+      "writer_status": 200
+    },
+    {
+      "dispatch": [
+        "wp_ajax_eg_fixture_save_bio"
+      ],
+      "elapsed_seconds": 2.829,
+      "nonce_harvested": true,
+      "observations": [
+        {
+          "oracle": {
+            "after": "&#8243;><svg onload=aler",
+            "oracle": "html",
+            "state": "tag_breakout",
+            "token_present": true
+          },
+          "seq": 3,
+          "site": {
+            "file": "output_buffer",
+            "line": 0
+          },
+          "site_scope": "unknown",
+          "target": "echo",
+          "transformation": "wp_texturized"
+        }
+      ],
+      "oracle_states": [
+        "tag_breakout"
+      ],
+      "reader_body_sha256": "09b60f7ad5b63d13c37f323f1e7fd8dfb28b66fc60e47f73e26af2fc0a5a6e6e",
+      "reader_status": 200,
+      "storage_read": true,
+      "storage_write": true,
+      "storage_write_token": true,
+      "token": "eg_616ed8d79967f8c9",
+      "variant": "html",
+      "writer_body_preview": "{\"success\":true,\"data\":{\"saved\":true}}0",
+      "writer_status": 200
+    }
+  ],
+  "storage_chain": [
+    "usermeta:eg_fixture_bio"
+  ],
+  "template": {
+    "method": "POST",
+    "params": {
+      "action": "eg_fixture_save_bio"
+    },
+    "path": "/wp-admin/admin-ajax.php"
+  },
+  "verdict": "confirmed_candidate"
+}

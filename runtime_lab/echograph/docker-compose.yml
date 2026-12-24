@@ -1,0 +1,47 @@
+services:
+  db:
+    image: mariadb:11
+    environment:
+      MARIADB_DATABASE: wordpress
+      MARIADB_USER: wordpress
+      MARIADB_PASSWORD: eg-sandbox-only
+      MARIADB_ROOT_PASSWORD: eg-sandbox-root
+    volumes:
+      - db_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  wordpress:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8080:80"
+    environment:
+      WORDPRESS_DB_HOST: db
+      WORDPRESS_DB_USER: wordpress
+      WORDPRESS_DB_PASSWORD: eg-sandbox-only
+      WORDPRESS_DB_NAME: wordpress
+      EG_MANIFEST: /var/www/echograph/manifest.json
+      EG_EVENTS: /var/www/echograph/events.jsonl
+      EG_AGENT_PATH: /var/www/html/wp-content/mu-plugins/echograph/agent.php
+      EG_EXECUTION_ID: exe_smoke_1
+      EG_ACTOR: anonymous
+      EG_PLUGIN_PATH: /var/www/html/wp-content/plugins/eg-fixture-sqli-vuln
+    volumes:
+      - wp_data:/var/www/html
+      - ./agent.php:/var/www/html/wp-content/mu-plugins/echograph/agent.php:ro
+      - ./mu-plugin/echograph-agent.php:/var/www/html/wp-content/mu-plugins/echograph-agent.php:ro
+      - ./seed.sh:/usr/local/bin/eg-seed:ro
+      - ./data:/var/www/echograph
+      - ./state-hash.php:/var/www/echograph/state-hash.php:ro
+      # One fixture variant at a time. Change this mount per run.
+      - ../../tests/fixtures/echograph/eg-fixture-sqli-vuln:/var/www/html/wp-content/plugins/eg-fixture-sqli-vuln:ro
+
+volumes:
+  db_data:
+  wp_data:

@@ -1,0 +1,109 @@
+{
+  "candidates": 4,
+  "entrypoints": 16,
+  "handlers_resolved": 16,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 3,
+  "name_control_counts": {
+    "suffixed": 3,
+    "value_only": 1
+  },
+  "out_of_scope_actor": 1,
+  "php_files": 265,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 90000,
+      "actor": "subscriber",
+      "candidate_id": "cand-7a7df5a4e61cedc3",
+      "entrypoint": "wp_ajax_shopengine_rating_never_show_message",
+      "guards": [
+        "nonce:shopengine_rating"
+      ],
+      "name_control": "suffixed",
+      "name_expr": "$plugin_name . '_never_show'",
+      "option_name": null,
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "shopengine",
+      "score": 122.3,
+      "sink": "add_option",
+      "sink_entrypoints": 1,
+      "site": "shopengine/libs/rating/rating.php:250",
+      "source_path": "plugin_name",
+      "strength": "prefixed",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 90000,
+      "actor": "subscriber",
+      "candidate_id": "cand-9340f779787705e5",
+      "entrypoint": "wp_ajax_shopengine_rating_ask_me_later_message",
+      "guards": [
+        "nonce:shopengine_rating"
+      ],
+      "name_control": "suffixed",
+      "name_expr": "$plugin_name . '_ask_me_later'",
+      "option_name": null,
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "shopengine",
+      "score": 122.3,
+      "sink": "add_option",
+      "sink_entrypoints": 1,
+      "site": "shopengine/libs/rating/rating.php:353",
+      "source_path": "plugin_name",
+      "strength": "prefixed",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 90000,
+      "actor": "subscriber",
+      "candidate_id": "cand-0f9b96e7da191d8d",
+      "entrypoint": "wp_ajax_shopengine_rating_ask_me_later_message",
+      "guards": [
+        "nonce:shopengine_rating"
+      ],
+      "name_control": "suffixed",
+      "name_expr": "$plugin_name . '_never_show'",
+      "option_name": null,
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "shopengine",
+      "score": 122.3,
+      "sink": "add_option",
+      "sink_entrypoints": 1,
+      "site": "shopengine/libs/rating/rating.php:355",
+      "source_path": "plugin_name",
+      "strength": "prefixed",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 90000,
+      "actor": "above_low",
+      "candidate_id": "cand-608f2f84a1d85d6a",
+      "entrypoint": "wp_ajax_wpmet-notices",
+      "guards": [
+        "capability:manage_options",
+        "nonce:wpmet-notices"
+      ],
+      "name_control": null,
+      "name_expr": "'shopengine-edit_with_emailkit_banner_dismissed_'.get_current_user_id()",
+      "option_name": null,
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "shopengine",
+      "score": 108.8,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "shopengine/utils/notice/notice.php:474",
+      "source_path": "notice_id",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    }
+  ],
+  "unique_sinks": 4,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

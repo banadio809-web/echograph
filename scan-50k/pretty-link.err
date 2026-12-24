@@ -1,0 +1,108 @@
+{
+  "candidates": 4,
+  "entrypoints": 46,
+  "handlers_resolved": 46,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 4,
+  "name_control_counts": {
+    "value_only": 4
+  },
+  "out_of_scope_actor": 0,
+  "php_files": 180,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 200000,
+      "actor": "subscriber",
+      "candidate_id": "cand-ea8bec45b6ac00aa",
+      "entrypoint": "$this->namespace()/license/edge-updates",
+      "guards": [],
+      "name_control": null,
+      "name_expr": "LicenseManager::OPTION_EDGE_UPDATES",
+      "option_name": "plp_edge_updates",
+      "permission_callback": "$this->permission()",
+      "permission_unresolved": true,
+      "plugin_slug": "pretty-link",
+      "score": 121.4,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "pretty-link/src/Rest/Controllers/LicenseController.php:184",
+      "source_path": "rest_param",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 200000,
+      "actor": "subscriber",
+      "candidate_id": "cand-e4d65d42da7dfb33",
+      "entrypoint": "wp_ajax_prli_stripe_connect_update_creds",
+      "guards": [
+        "capability:dynamic:Page::capability()",
+        "nonce:stripe-update-creds"
+      ],
+      "name_control": null,
+      "name_expr": "'prli_options'",
+      "option_name": "prli_options",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "pretty-link",
+      "score": 119.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "pretty-link/src/Stripe/ConnectAjax.php:80",
+      "source_path": "stripe-action",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 200000,
+      "actor": "subscriber",
+      "candidate_id": "cand-94b13d669a37a0da",
+      "entrypoint": "wp_ajax_prli_stripe_connect_disconnect",
+      "guards": [
+        "capability:dynamic:Page::capability()",
+        "nonce:stripe-disconnect"
+      ],
+      "name_control": null,
+      "name_expr": "'prli_stripe_connect_status'",
+      "option_name": "prli_stripe_connect_status",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "pretty-link",
+      "score": 119.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "pretty-link/src/Stripe/ConnectAjax.php:142",
+      "source_path": "request",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 200000,
+      "actor": "subscriber",
+      "candidate_id": "cand-3b785740e5836708",
+      "entrypoint": "wp_ajax_prli_stripe_connect_disconnect",
+      "guards": [
+        "capability:dynamic:Page::capability()",
+        "nonce:stripe-disconnect"
+      ],
+      "name_control": null,
+      "name_expr": "'prli_stripe_status'",
+      "option_name": "prli_stripe_status",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "pretty-link",
+      "score": 119.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "pretty-link/src/Stripe/ConnectAjax.php:143",
+      "source_path": "request",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    }
+  ],
+  "unique_sinks": 4,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

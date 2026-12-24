@@ -1,0 +1,2058 @@
+==============================================================================
+TIER 0 post-smtp installs=300000 entry=psmwp/v1/activate-from-mainwp actor=anonymous class=no_guards conf=0.8
+storages=['option:post_smtp_parent_configured', 'option:post_smtp_use_from_main_site'] callback=activate_from_mainwp permission=__return_true version=4.0.4
+guards=[]
+
+[REG] post-smtp/Postman/Extensions/MainWP-Child/includes/rest-api/v1/class-psmwp-rest-api.php:28
+   12      */
+   13     public function __construct() {
+   14 
+   15         add_action( 'rest_api_init', array( $this, 'register_routes' ) );
+   16 
+   17     }
+   18 
+   19 
+   20     /**
+   21      * Register routes
+   22      *
+   23      * @since 2.6.0
+   24      * @version 1.0.0
+   25      */
+   26     public function register_routes() {
+   27 
+   28         register_rest_route( 'psmwp/v1', '/activate-from-mainwp', array(
+   29             'methods' => WP_REST_Server::CREATABLE,
+   30             'callback' => array( $this, 'activate_from_mainwp' ),
+   31             'permission_callback' => '__return_true',
+   32         ) );
+   33 
+   34     }
+   35 
+   36 
+   37     /**
+   38      * Activate from MainWP
+   39      *
+   40      * @since 2.6.0
+   41      * @version 1.0.0
+   42      */
+   43     public function activate_from_mainwp( WP_REST_Request $request ) {
+   44 
+
+[SINK] post-smtp/Postman/Extensions/MainWP-Child/includes/rest-api/v1/class-psmwp-rest-api.php:57
+   46 		$headers = $request->get_headers();
+   47 		$api_key = empty( $request->get_header( 'api_key' ) ) ? '' : sanitize_text_field( $request->get_header( 'api_key' ) );
+   48 		$action = $request->get_param( 'action' );
+   49 		$parent_configured = $request->get_param( 'parent_configured' );
+   50 
+   51         //Lets Validate :D
+   52 		if( $this->validate( $api_key ) ) {
+   53 
+   54             if( $action == 'enable_post_smtp' ) {
+   55 
+   56 				update_option( 'post_smtp_use_from_main_site', '1' );
+   57 				update_option( 'post_smtp_parent_configured', $parent_configured );
+   58 
+   59 			}
+   60 
+   61 			if( $action == 'disable_post_smtp' ) {
+   62 
+   63 				 delete_option( 'post_smtp_use_from_main_site' );
+   64 				 delete_option( 'post_smtp_parent_configured' );
+   65 
+   66 			}
+   67 
+   68 			wp_send_json_success(
+
+==============================================================================
+TIER 0 ultimate-social-media-icons installs=100000 entry=wp_ajax_nopriv_sfsi_default_hide_admin_notification actor=anonymous class=no_guards conf=0.8
+storages=['option:sfsi_show_admin_popup'] callback=sfsi_default_hide_admin_notification_callback permission=None version=3.0.2
+guards=[]
+
+[REG] ultimate-social-media-icons/libs/controllers/sfsi_forum_notification_popup.php:154
+  138 	$option_name = 'sfsi_hide_admin_forum_notification' ;
+  139 	$new_value = 'yes';
+  140 
+  141 	if ( get_option( $option_name ) !== false ) {
+  142 		update_option( $option_name, $new_value );
+  143 	} else {
+  144 		$deprecated = null;
+  145 		$autoload = 'no';
+  146 		add_option( $option_name, $new_value, $deprecated, $autoload );
+  147 	}
+  148 
+  149 	wp_send_json_success();
+  150 	die;
+  151 
+  152 }
+  153 
+  154 add_action( 'wp_ajax_nopriv_sfsi_default_hide_admin_notification', 'sfsi_default_hide_admin_notification_callback' );
+  155 add_action( 'wp_ajax_sfsi_default_hide_admin_notification', 'sfsi_default_hide_admin_notification_callback' );
+  156 
+  157 function sfsi_default_hide_admin_notification_callback() {
+  158 
+  159 	if ( !isset( $_POST['status'] ) ) {
+  160 		wp_send_json_error();
+  161 		die;
+  162 	}
+  163 
+  164 	$option_name = 'sfsi_default_hide_admin_notification' ;
+  165 	$new_value = sanitize_text_field($_POST['status']);
+  166 
+  167 	if ( get_option( $option_name ) !== false ) {
+  168 		update_option( $option_name, $new_value );
+  169 	} else {
+  170 		$deprecated = null;
+
+==============================================================================
+TIER 0 wp-live-chat-support installs=100000 entry=wp-live-chat-support/v1/autoconfigure actor=anonymous class=no_guards conf=0.8
+storages=['option:wplc_activated', 'option:wplc_callback_nonce', 'option:wplc_display_options'] callback=autoconfigure permission=__return_true version=10.0.19
+guards=[]
+
+[REG] wp-live-chat-support/public/class-wplc-plugin-public.php:131
+  115    *
+  116    * @since    10.0.0
+  117    */
+  118   public function defer_callus_js($url)
+  119   {
+  120     if (FALSE === strpos($url, 'callus.js')) return $url;
+  121     return str_replace(' src', ' defer src', $url);
+  122   }
+  123 
+  124   /**
+  125    * register REST endpoint for auto configuration
+  126    *
+  127    * @since    10.0.7
+  128    */
+  129   public function register_autoconfig_request()
+  130   {
+  131     register_rest_route('wp-live-chat-support/v1', '/autoconfigure', array(
+  132       'methods' => 'POST',
+  133       'callback' => [ $this, 'autoconfigure' ],
+  134       'show_in_index' => false,
+  135       'permission_callback' => '__return_true'
+  136     ));
+  137   }
+  138 
+  139   /**
+  140    * handle REST request auto configuration
+  141    *
+  142    * @since    10.0.7
+  143    */
+  144   public function autoconfigure($data) {
+  145     $results='';
+  146     $nonce=$data->get_param('nonce');
+  147     $chaturl=$data->get_param('chaturl');
+
+[SINK] wp-live-chat-support/public/class-wplc-plugin-public.php:165
+  154       return new WP_Error( 'invalid_nonce', 'Empty nonce', array( 'status' => 400 ) );
+  155     }
+  156     if ($nonce!==$stored_nonce) {
+  157       return new WP_Error( 'invalid_nonce', 'Nonce does not match', array( 'status' => 400 ) );
+  158     }
+  159     if (empty($chaturl) || !wplc_Admin_Settings::sanitize_callus_url($chaturl)){
+  160       return new WP_Error( 'invalid_chaturl', 'Chaturl is invalid', array( 'status' => 400 ) );
+  161     }
+  162     $options=$this->plugin_settings->read_config();
+  163     wplc_Admin_Settings::sanitize_callus_url($chaturl);
+  164     $options['callus_url']=$chaturl;
+  165     update_option('wplc_display_options', $options);
+  166     update_option('wplc_activated', 2);
+  167     update_option('wplc_callback_nonce', '');
+  168     return new WP_REST_Response();
+  169   }
+  170 }
+
+==============================================================================
+TIER 0 event-tickets installs=80000 entry=$namespace/$this->get_endpoint_path() actor=anonymous class=no_guards conf=0.8
+storages=['option:tickets_commerce_account_status', 'option:tickets_commerce_consent_status', 'option:tickets_commerce_permissions_granted'] callback=handle_signup_redirect permission=__return_true version=5.31.4
+guards=[]
+
+[REG] event-tickets/src/Tickets/Commerce/Gateways/PayPal/REST/On_Boarding_Endpoint.php:59
+   43 	 */
+   44 	public function register() {
+   45 		$namespace     = tribe( 'tickets.rest-v1.main' )->get_events_route_namespace();
+   46 		$documentation = tribe( 'tickets.rest-v1.endpoints.documentation' );
+   47 
+   48 		register_rest_route(
+   49 			$namespace,
+   50 			$this->get_endpoint_path(),
+   51 			[
+   52 				'methods'             => WP_REST_Server::CREATABLE,
+   53 				'args'                => $this->fetch_token_args(),
+   54 				'callback'            => [ $this, 'handle_fetch_token' ],
+   55 				'permission_callback' => fn( WP_REST_Request $request ): bool => $this->can_fetch_token( $request ),
+   56 			]
+   57 		);
+   58 
+   59 		register_rest_route(
+   60 			$namespace,
+   61 			$this->get_endpoint_path(),
+   62 			[
+   63 				'methods'             => WP_REST_Server::READABLE,
+   64 				'args'                => $this->signup_redirect_args(),
+   65 				'callback'            => [ $this, 'handle_signup_redirect' ],
+   66 				'permission_callback' => '__return_true',
+   67 			]
+   68 		);
+   69 
+   70 		$documentation->register_documentation_provider( $this->get_endpoint_path(), $this );
+   71 	}
+   72 
+   73 	/**
+   74 	 * Handles the request that happens in parallel to the User Signup on PayPal but before we redirect the user from
+   75 	 * the mini browser. So when passing error messages, they need to be registered to be fetched in the FE.
+
+[SINK] event-tickets/src/Tickets/Commerce/Gateways/PayPal/REST/On_Boarding_Endpoint.php:225
+  214 
+  215 		// Configures the Webhooks when setting up the new merchant.
+  216 		tribe( Webhooks::class )->create_or_update_existing();
+  217 
+  218 		// Force the recheck of if the merchant is active.
+  219 		// This will also check if the custom payments are active.
+  220 		$merchant->is_active( true );
+  221 
+  222 		/**
+  223 		 * @todo Need to figure out where this gets saved in the merchant API.
+  224 		 */
+  225 		update_option( 'tickets_commerce_permissions_granted', $permissions_granted );
+  226 		update_option( 'tickets_commerce_consent_status', $consent_status );
+  227 		update_option( 'tickets_commerce_account_status', $account_status );
+  228 
+  229 		tribe( Notice_Handler::class )->trigger_admin( 'tc-paypal-signup-complete' );
+  230 
+  231 		$this->redirect_with( 'paypal-signup-complete', $return_url );
+  232 	}
+  233 
+  234 	/**
+  235 	 * Using wp_safe_redirect sends the client back to a given URL after removing the Signup data acquired.
+  236 	 *
+
+[DEF handle_signup_redirect] event-tickets/src/Tickets/Commerce/Gateways/PayPal/REST/On_Boarding_Endpoint.php:137
+  124 	 * This request is ran when the user is redirected back from the PayPal miniBrowser, and will not respond with
+  125 	 * a JSON request, but with a redirect of the user with a success link or error link into the payments tab.
+  126 	 *
+  127 	 * @since 5.1.9
+  128 	 * @since 5.31.4 Left the account unconnected and showed an error when the seller credentials could not be fetched.
+  129 	 * @since 5.31.4 Keep the on boarding session when the returned hash does not match.
+  130 	 * @since 5.31.4 Showed the same error when the seller referral data could not be fetched, stored nothing from a
+  131 	 *            failed attempt, and replaced the attempt's access token.
+  132 	 *
+  133 	 * @param WP_REST_Request $request The request object.
+  134 	 *
+  135 	 * @return void This is strictly a redirect response.
+  136 	 */
+  137 	public function handle_signup_redirect( WP_REST_Request $request ) {
+  138 		$signup        = tribe( Signup::class );
+  139 		$existing_hash = $signup->get_transient_hash();
+  140 		$request_hash  = $request->get_param( 'hash' );
+  141 		$return_url    = tribe( Plugin_Settings::class )->get_url(
+  142 			[
+  143 				'tab' => Payments_Tab::$slug,
+  144 				tribe( Payments_Tab::class )::$key_current_section_get_var => tribe( Gateway::class )->get_key(),
+  145 			]
+  146 		);
+  147 
+  148 		if ( ! $existing_hash || ! hash_equals( $existing_hash, $request_hash ) ) {
+  149 			$this->redirect_to( 'invalid-paypal-signup-hash', $return_url );
+  150 		}
+
+==============================================================================
+TIER 0 siteground-migrator installs=70000 entry=wp_ajax_nopriv_siteground_migrator_update_transfer_status actor=anonymous class=no_guards conf=0.8
+storages=['option:siteground_migrator_current_step', 'option:siteground_migrator_transfer_status'] callback=update_transfer_status_endpoint permission=None version=2.1.2
+guards=[]
+
+[REG] siteground-migrator/core/Loader/Loader.php:181
+  165 	/**
+  166 	 * Add Files Service hooks.
+  167 	 *
+  168 	 * @since 1.0.0
+  169 	 */
+  170 	public function add_files_service_hooks() {
+  171 		add_action( 'wp_ajax_nopriv_siteground_migrator_download_file', array( $this->files_service, 'download_file_from_uploads' ) );
+  172 	}
+  173 
+  174 	/**
+  175 	 * Add Transfer service hooks.
+  176 	 *
+  177 	 * @since 1.0.0
+  178 	 */
+  179 	public function add_transfer_service_hooks() {
+  180 		// Handle all status updates from the remote api.
+  181 		add_action( 'wp_ajax_nopriv_siteground_migrator_update_transfer_status', array( $this->transfer_service, 'update_transfer_status_endpoint' ) );
+  182 		// Hide all annoying notices from our page.
+  183 		add_action( 'admin_init', array( $this->transfer_service, 'hide_errors_and_notices' ) );
+  184 	}
+  185 
+  186 	/**
+  187 	 * Handle all functions shutdown and check for fatal errors in plugin.
+  188 	 *
+  189 	 * @since  1.0.5
+  190 	 */
+  191 	public function siteground_migrator_shutdown_handler() {
+  192 		// Get the last error.
+  193 		$error = error_get_last();
+  194 
+  195 		// Bail if there is no error.
+  196 		if ( empty( $error ) ) {
+  197 			return;
+
+[SINK] siteground-migrator/core/Transfer_Service/Transfer_Service.php:521
+  510 
+  511 		// Very ugly way to prevent unwanted messages to be displayed.
+  512 		if (
+  513 			empty( $data['tot_files'] ) ||
+  514 			(
+  515 				isset( $data['tot_files'] ) &&
+  516 				$data['n_file'] > $current_step
+  517 			)
+  518 		) {
+  519 			// Update the current step only if the `n_file` param exists.
+  520 			if ( isset( $data['n_file'] ) ) {
+  521 				update_option( 'siteground_migrator_current_step', $data['n_file'] );
+  522 			}
+  523 
+  524 			// Update the progress bar.
+  525 			if ( isset( $data['tot_files'] ) ) {
+  526 				// Calculate the step to update the progress bar.
+  527 				$step            = 30 / ( $data['tot_files'] / 20 );
+  528 				// translators: %1$s is the URL of the home page.
+  529 				$data['message'] = sprintf( __( 'Downloaded %1$d out of %2$d files...', 'siteground-migrator' ), $data['n_file'], $data['tot_files'] );
+  530 			}
+  531 
+  532 			// Update the status of transfer.
+
+[SINK] siteground-migrator/core/Transfer_Service/Transfer_Service.php:533
+  522 			}
+  523 
+  524 			// Update the progress bar.
+  525 			if ( isset( $data['tot_files'] ) ) {
+  526 				// Calculate the step to update the progress bar.
+  527 				$step            = 30 / ( $data['tot_files'] / 20 );
+  528 				// translators: %1$s is the URL of the home page.
+  529 				$data['message'] = sprintf( __( 'Downloaded %1$d out of %2$d files...', 'siteground-migrator' ), $data['n_file'], $data['tot_files'] );
+  530 			}
+  531 
+  532 			// Update the status of transfer.
+  533 			update_option( 'siteground_migrator_transfer_status', $data );
+  534 			// Update the progress bar as well.
+  535 			$this->update_transfer_progress( $step );
+  536 		}
+  537 
+  538 		// Send notification to site admin when the transfer is completed or failed.
+  539 		$this->email_service->prepare_and_send_notification( $data );
+  540 
+  541 		$data['success'] = 1;
+  542 
+  543 		wp_send_json( $data, 1 );
+  544 	}
+
+[DEF update_transfer_status_endpoint] siteground-migrator/core/Transfer_Service/Transfer_Service.php:488
+  475 		// If progress is more than 100, do not update it.
+  476 		if ( 100 < $new_progress ) {
+  477 			return;
+  478 		}
+  479 		// Update the progress.
+  480 		update_option( 'siteground_migrator_progress', $new_progress );
+  481 	}
+  482 
+  483 	/**
+  484 	 * Handle transfer status updates from remote API.
+  485 	 *
+  486 	 * @since  1.0.0
+  487 	 */
+  488 	public function update_transfer_status_endpoint() {
+  489 		// Bail if the data parameter is not set.
+  490 		if ( empty( $_POST['data'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Missing
+  491 			$this->log_die( '`data` parameter is required.' );
+  492 		}
+  493 
+  494 		// Authenticate the request.
+  495 		$this->api_service->authenticate( stripcslashes( $_POST['data'] ) ); // phpcs:ignore WordPress.Security.NonceVerification.Missing
+  496 		// Convert the data to array.
+  497 		$data = json_decode( sanitize_text_field( wp_unslash( $_POST['data'] ) ), true ); // phpcs:ignore WordPress.Security.NonceVerification.Missing
+  498 
+  499 		$step = 5;
+  500 
+  501 		$current_step = get_option( 'siteground_migrator_current_step', 0 );
+
+==============================================================================
+TIER 0 tenweb-speed-optimizer installs=50000 entry=tenweb_so/v1/set_score actor=anonymous class=no_guards conf=0.8
+storages=['option:two-front-page-speed'] callback=set_score permission=[$this, 'check_authorization'] version=2.34.11
+guards=[]
+
+[REG] tenweb-speed-optimizer/OptimizerApi.php:36
+   20         $this->OptimizerDataRepository = new \TenWebOptimizer\OptimizerDataRepository();
+   21 
+   22         $this->modes = \TenWebOptimizer\OptimizerUtils::get_modes();
+   23         add_action('rest_api_init', [$this, 'two_rest']);
+   24     }
+   25 
+   26     private function clear_response()
+   27     {
+   28         // Clear all unexpected output. We don't want to see a warning in rest response.
+   29         while (ob_get_level() !== 0) {
+   30             ob_end_clean();
+   31         }
+   32     }
+   33 
+   34     public function two_rest()
+   35     {
+   36         register_rest_route(
+   37             'tenweb_so/v1',
+   38             'set_score',
+   39             [
+   40                 'methods' => 'POST',
+   41                 'callback' => [$this, 'set_score'],
+   42                 'permission_callback' => [$this, 'check_authorization'],
+   43                 'args' => [
+   44                     'score_data' => [
+   45                         'required' => true,
+   46                     ],
+   47                 ],
+   48             ]
+   49         );
+   50 
+   51         register_rest_route(
+   52             'tenweb_so/v1',
+
+[SINK] tenweb-speed-optimizer/OptimizerApi.php:1291
+ 1280 
+ 1281     public function set_score(WP_REST_Request $request)
+ 1282     {
+ 1283         $score_data = $request->get_param('score_data');
+ 1284         $two_front_page_speed = get_option('two-front-page-speed', []);
+ 1285 
+ 1286         if (isset($score_data['previous_score'])) {
+ 1287             $two_front_page_speed['previous_score'] = $score_data['previous_score'];
+ 1288         } elseif ($score_data['current_score']) {
+ 1289             $two_front_page_speed['current_score'] = $score_data['current_score'];
+ 1290         }
+ 1291         update_option('two-front-page-speed', $two_front_page_speed, false);
+ 1292     }
+ 1293 
+ 1294     public function check_critical_authorization(WP_REST_Request $request)
+ 1295     {
+ 1296         $token = $request->get_param('token');
+ 1297         $page_id = $request->get_param('page_id');
+ 1298 
+ 1299         // Token is verified again in OptimizerUtils::set_critical() and consumed only on success.
+ 1300         // Here we only gate the REST route without consuming the token.
+ 1301         if (!isset($token, $page_id) || !OptimizerUtils::is_valid_critical_page_id($page_id) || !is_string($token) || $token === '') {
+ 1302             return false;
+
+[DEF check_authorization] tenweb-speed-optimizer/OptimizerApi.php:1360
+ 1347     {
+ 1348         return $param === 'front_page' || $param === 'all' || (int) ($param) > 0 || (false !== strpos($param, 'term_') && (int) (ltrim($param, 'term_')) > 0) || (false !== strpos($param, 'user_') && (int) (ltrim($param, 'user_')) > 0);
+ 1349     }
+ 1350 
+ 1351     public function validate_cloudflare_status($param, $request, $key)
+ 1352     {
+ 1353         if ($param == 'on' || $param == 'off') {
+ 1354             return true;
+ 1355         }
+ 1356 
+ 1357         return false;
+ 1358     }
+ 1359 
+ 1360     public function check_authorization(WP_REST_Request $request)
+ 1361     {
+ 1362         if (!\Tenweb_Authorization\Login::get_instance()->check_logged_in()) {
+ 1363             $data_for_response = [
+ 1364                 'code' => 'unauthorized',
+ 1365                 'message' => 'unauthorized',
+ 1366                 'data' => [
+ 1367                     'status' => 401
+ 1368                 ]
+ 1369             ];
+ 1370 
+ 1371             return new WP_Error('rest_forbidden', $data_for_response, 401);
+ 1372         }
+ 1373         add_filter('http_request_args', [$this, 'add_booster_version'], 10, 2); // phpcs:ignore
+
+==============================================================================
+TIER 1 yith-woocommerce-wishlist installs=400000 entry=wp_ajax_yith_bh_onboarding actor=subscriber class=nonce_only conf=0.85
+storages=['None'] callback=save_options permission=None version=4.22.0
+guards=[{'detail': 'yith-bh-onboarding-save-options', 'dominates': True, 'kind': 'nonce'}]
+
+[REG] yith-woocommerce-wishlist/plugin-fw/includes/class-yith-bh-onboarding.php:37
+   21 		protected static $instance = null;
+   22 
+   23 		/**
+   24 		 * Get class instance.
+   25 		 *
+   26 		 * @return self
+   27 		 */
+   28 		public static function get_instance() {
+   29 			return ! is_null( static::$instance ) ? static::$instance : static::$instance = new static();
+   30 		}
+   31 
+   32 		/**
+   33 		 * Constructor
+   34 		 */
+   35 		protected function __construct() {
+   36 			add_action( 'yith_bh_onboarding', array( $this, 'show_onboarding_content' ), 10, 1 );
+   37 			add_action( 'wp_ajax_yith_bh_onboarding', array( $this, 'save_options' ) );
+   38 		}
+   39 
+   40 		/**
+   41 		 * Show onboarding content
+   42 		 *
+   43 		 * @param string $slug Slug of current plugin modal.
+   44 		 */
+   45 		public function show_onboarding_content( $slug ) {
+   46 
+   47 			$options = apply_filters( 'yith_bh_onboarding_' . $slug, array() );
+   48 
+   49 			if ( empty( $options ) || ! isset( $options['tabs'], $options['slug'] ) ) {
+   50 				return;
+   51 			}
+   52 
+   53 			define( 'DOING_YITH_BH_ONBOARDING', true );
+
+[SINK] yith-woocommerce-wishlist/plugin-fw/includes/class-yith-bh-onboarding.php:100
+   89 			$posted = $_REQUEST;
+   90 			// the options are filtered by each plugin.
+   91 			$options = apply_filters( 'yith_bh_onboarding_' . $slug, array() );
+   92 			$tab     = $posted['tab'];
+   93 
+   94 			if ( apply_filters( 'yith_bh_onboarding_save_options_' . $slug, isset( $options['tabs'][ $tab ]['options'] ), $posted ) ) {
+   95 				foreach ( $options['tabs'][ $tab ]['options'] as $single_option ) {
+   96 					if ( isset( $posted[ $single_option['id'] ] ) ) {
+   97 						$value = $posted[ $single_option['id'] ] ?? false;
+   98 						$value = YIT_Plugin_Panel_WooCommerce::sanitize_option( $value, $single_option, $value );
+   99 						$value = apply_filters( 'yith_bh_onboarding_save_option_value', $value, $single_option, $slug );
+  100 						update_option( $single_option['id'], $value );
+  101 					}
+  102 				}
+  103 			}
+  104 
+  105 			wp_send_json_success();
+  106 		}
+  107 	}
+  108 }
+  109 
+  110 YITH_BH_Onboarding::get_instance();
+
+[DEF save_options] yith-woocommerce-wishlist/plugin-fw/includes/class-yith-bh-onboarding.php:82
+   69 			}
+   70 
+   71 			wp_enqueue_script( 'yith-bh-onboarding' );
+   72 			wp_enqueue_style( 'yith-bh-onboarding' );
+   73 
+   74 			include YIT_CORE_PLUGIN_TEMPLATE_PATH . '/bh-onboarding/onboarding-tabs.php';
+   75 		}
+   76 
+   77 		/**
+   78 		 * Save options
+   79 		 *
+   80 		 * @return void
+   81 		 */
+   82 		public function save_options() {
+   83 			check_ajax_referer( 'yith-bh-onboarding-save-options' );
+   84 			if ( ! isset( $_REQUEST['yith-plugin'], $_REQUEST['tab'] ) ) {
+   85 				wp_send_json_error( __( 'It is not possible save the options', 'yith-plugin-fw' ) );
+   86 			}
+   87 
+   88 			$slug   = sanitize_text_field( wp_unslash( $_REQUEST['yith-plugin'] ) );
+   89 			$posted = $_REQUEST;
+   90 			// the options are filtered by each plugin.
+   91 			$options = apply_filters( 'yith_bh_onboarding_' . $slug, array() );
+   92 			$tab     = $posted['tab'];
+   93 
+   94 			if ( apply_filters( 'yith_bh_onboarding_save_options_' . $slug, isset( $options['tabs'][ $tab ]['options'] ), $posted ) ) {
+   95 				foreach ( $options['tabs'][ $tab ]['options'] as $single_option ) {
+
+==============================================================================
+TIER 1 disable-xml-rpc-api installs=100000 entry=wp_ajax_skelet-import actor=subscriber class=nonce_only conf=0.85
+storages=['None'] callback=skelet_import_ajax permission=None version=2.1.7
+guards=[{'detail': 'skelet_backup_nonce', 'dominates': True, 'kind': 'nonce'}]
+
+[REG] disable-xml-rpc-api/lib/skelet/functions/actions.php:123
+  107     }
+  108 
+  109     if ( empty( $unique ) ) {
+  110       wp_send_json_error( array( 'error' => esc_html__( 'Error: Invalid key.', 'skelet' ) ) );
+  111     }
+  112 
+  113     if ( empty( $data ) || ! is_array( $data ) ) {
+  114       wp_send_json_error( array( 'error' => esc_html__( 'Error: The response is not a valid JSON response.', 'skelet' ) ) );
+  115     }
+  116 
+  117     // Success
+  118     update_option( $unique, $data );
+  119 
+  120     wp_send_json_success();
+  121 
+  122   }
+  123   add_action( 'wp_ajax_skelet-import', 'skelet_import_ajax' );
+  124 }
+  125 
+  126 /**
+  127  *
+  128  * Reset Ajax
+  129  *
+  130  * @since 1.0.0
+  131  * @version 1.0.0
+  132  *
+  133  */
+  134 if ( ! function_exists( 'skelet_reset_ajax' ) ) {
+  135   function skelet_reset_ajax() {
+  136 
+  137     $nonce  = ( ! empty( $_POST[ 'nonce' ] ) ) ? sanitize_text_field( wp_unslash( $_POST[ 'nonce' ] ) ) : '';
+  138     $unique = ( ! empty( $_POST[ 'unique' ] ) ) ? sanitize_text_field( wp_unslash( $_POST[ 'unique' ] ) ) : '';
+  139 
+
+[DEF skelet_import_ajax] disable-xml-rpc-api/lib/skelet/functions/actions.php:99
+   86   }
+   87   add_action( 'wp_ajax_skelet-export', 'skelet_export' );
+   88 }
+   89 
+   90 /**
+   91  *
+   92  * Import Ajax
+   93  *
+   94  * @since 1.0.0
+   95  * @version 1.0.0
+   96  *
+   97  */
+   98 if ( ! function_exists( 'skelet_import_ajax' ) ) {
+   99   function skelet_import_ajax() {
+  100 
+  101     $nonce  = ( ! empty( $_POST[ 'nonce' ] ) ) ? sanitize_text_field( wp_unslash( $_POST[ 'nonce' ] ) ) : '';
+  102     $unique = ( ! empty( $_POST[ 'unique' ] ) ) ? sanitize_text_field( wp_unslash( $_POST[ 'unique' ] ) ) : '';
+  103     $data   = ( ! empty( $_POST[ 'data' ] ) ) ? wp_kses_post_deep( json_decode( wp_unslash( trim( $_POST[ 'data' ] ) ), true ) ) : array();
+  104 
+  105     if ( ! wp_verify_nonce( $nonce, 'skelet_backup_nonce' ) ) {
+  106       wp_send_json_error( array( 'error' => esc_html__( 'Error: Invalid nonce verification.', 'skelet' ) ) );
+  107     }
+  108 
+  109     if ( empty( $unique ) ) {
+  110       wp_send_json_error( array( 'error' => esc_html__( 'Error: Invalid key.', 'skelet' ) ) );
+  111     }
+  112 
+
+==============================================================================
+TIER 1 yith-woocommerce-compare installs=100000 entry=wp_ajax_yith_bh_onboarding actor=subscriber class=nonce_only conf=0.85
+storages=['None'] callback=save_options permission=None version=3.17.0
+guards=[{'detail': 'yith-bh-onboarding-save-options', 'dominates': True, 'kind': 'nonce'}]
+
+[REG] yith-woocommerce-compare/plugin-fw/includes/class-yith-bh-onboarding.php:37
+   21 		protected static $instance = null;
+   22 
+   23 		/**
+   24 		 * Get class instance.
+   25 		 *
+   26 		 * @return self
+   27 		 */
+   28 		public static function get_instance() {
+   29 			return ! is_null( static::$instance ) ? static::$instance : static::$instance = new static();
+   30 		}
+   31 
+   32 		/**
+   33 		 * Constructor
+   34 		 */
+   35 		protected function __construct() {
+   36 			add_action( 'yith_bh_onboarding', array( $this, 'show_onboarding_content' ), 10, 1 );
+   37 			add_action( 'wp_ajax_yith_bh_onboarding', array( $this, 'save_options' ) );
+   38 		}
+   39 
+   40 		/**
+   41 		 * Show onboarding content
+   42 		 *
+   43 		 * @param string $slug Slug of current plugin modal.
+   44 		 */
+   45 		public function show_onboarding_content( $slug ) {
+   46 
+   47 			$options = apply_filters( 'yith_bh_onboarding_' . $slug, array() );
+   48 
+   49 			if ( empty( $options ) || ! isset( $options['tabs'], $options['slug'] ) ) {
+   50 				return;
+   51 			}
+   52 
+   53 			define( 'DOING_YITH_BH_ONBOARDING', true );
+
+[SINK] yith-woocommerce-compare/plugin-fw/includes/class-yith-bh-onboarding.php:100
+   89 			$posted = $_REQUEST;
+   90 			// the options are filtered by each plugin.
+   91 			$options = apply_filters( 'yith_bh_onboarding_' . $slug, array() );
+   92 			$tab     = $posted['tab'];
+   93 
+   94 			if ( apply_filters( 'yith_bh_onboarding_save_options_' . $slug, isset( $options['tabs'][ $tab ]['options'] ), $posted ) ) {
+   95 				foreach ( $options['tabs'][ $tab ]['options'] as $single_option ) {
+   96 					if ( isset( $posted[ $single_option['id'] ] ) ) {
+   97 						$value = $posted[ $single_option['id'] ] ?? false;
+   98 						$value = YIT_Plugin_Panel_WooCommerce::sanitize_option( $value, $single_option, $value );
+   99 						$value = apply_filters( 'yith_bh_onboarding_save_option_value', $value, $single_option, $slug );
+  100 						update_option( $single_option['id'], $value );
+  101 					}
+  102 				}
+  103 			}
+  104 
+  105 			wp_send_json_success();
+  106 		}
+  107 	}
+  108 }
+  109 
+  110 YITH_BH_Onboarding::get_instance();
+
+[DEF save_options] yith-woocommerce-compare/plugin-fw/includes/class-yith-bh-onboarding.php:82
+   69 			}
+   70 
+   71 			wp_enqueue_script( 'yith-bh-onboarding' );
+   72 			wp_enqueue_style( 'yith-bh-onboarding' );
+   73 
+   74 			include YIT_CORE_PLUGIN_TEMPLATE_PATH . '/bh-onboarding/onboarding-tabs.php';
+   75 		}
+   76 
+   77 		/**
+   78 		 * Save options
+   79 		 *
+   80 		 * @return void
+   81 		 */
+   82 		public function save_options() {
+   83 			check_ajax_referer( 'yith-bh-onboarding-save-options' );
+   84 			if ( ! isset( $_REQUEST['yith-plugin'], $_REQUEST['tab'] ) ) {
+   85 				wp_send_json_error( __( 'It is not possible save the options', 'yith-plugin-fw' ) );
+   86 			}
+   87 
+   88 			$slug   = sanitize_text_field( wp_unslash( $_REQUEST['yith-plugin'] ) );
+   89 			$posted = $_REQUEST;
+   90 			// the options are filtered by each plugin.
+   91 			$options = apply_filters( 'yith_bh_onboarding_' . $slug, array() );
+   92 			$tab     = $posted['tab'];
+   93 
+   94 			if ( apply_filters( 'yith_bh_onboarding_save_options_' . $slug, isset( $options['tabs'][ $tab ]['options'] ), $posted ) ) {
+   95 				foreach ( $options['tabs'][ $tab ]['options'] as $single_option ) {
+
+==============================================================================
+TIER 1 woolentor-addons installs=80000 entry=wp_ajax_woolentor_notices actor=subscriber class=cap_nondom conf=0.85
+storages=['None'] callback=ajax_dismiss permission=None version=3.6.4
+guards=[{'detail': 'dynamic:$capability', 'dominates': False, 'kind': 'capability'}, {'detail': 'woolentor_notices_nonce', 'dominates': True, 'kind': 'nonce'}]
+
+[REG] woolentor-addons/includes/admin/include/class.notice.php:44
+   28          * [instance]
+   29          * @return [WooLentor_Notices]
+   30          */
+   31         public static function instance(){
+   32             if( is_null( self::$instance ) ){
+   33                 self::$instance = new self();
+   34             }
+   35             return self::$instance;
+   36         }
+   37 
+   38         /**
+   39          * [__construct]
+   40          */
+   41         public function __construct(){
+   42             add_action( 'admin_notices', [ $this, 'show_admin_notices' ] );
+   43             add_action(	'admin_footer', [ $this, 'enqueue_scripts' ], 999 );
+   44             add_action( 'wp_ajax_woolentor_notices', [ $this, 'ajax_dismiss' ] );
+   45         }
+   46 
+   47         /**
+   48          * Ajax Action for Notice dismiss
+   49          *
+   50          * @return void
+   51          */
+   52         public function ajax_dismiss() {
+   53 
+   54             $nonce       = !empty( $_POST['notice_nonce'] ) ? sanitize_text_field( wp_unslash( $_POST['notice_nonce'] ) ) : '';
+   55             $notice_id   = isset( $_POST['noticeid'] ) ? sanitize_key( $_POST['noticeid'] ) : '';
+   56             $alreadydid  = isset( $_POST['alreadydid'] ) ? sanitize_key( $_POST['alreadydid'] ) : '';
+   57             $expire_time = isset( $_POST['expiretime'] ) ? sanitize_text_field( wp_unslash( $_POST['expiretime'] ) ) : '';
+   58             $close_by    = isset( $_POST['closeby'] ) ? sanitize_key( $_POST['closeby'] ) : '';
+   59             $notice      = $this->get_notice_by_id( $notice_id );
+   60             $capability  = isset( $notice['capability'] ) ? $notice['capability'] : 'manage_options';
+
+[SINK] woolentor-addons/includes/admin/include/class.notice.php:81
+   70             // Nonce verification check
+   71             if( !wp_verify_nonce( $nonce, 'woolentor_notices_nonce') ) {
+   72                 $error_message = [
+   73                     'message'  => __('Are you cheating?', 'woolentor')
+   74                 ];
+   75                 wp_send_json_error( $error_message );
+   76             }
+   77 
+   78             if ( ! empty( $notice_id ) && (strpos( $notice_id, 'hastech-notice' ) !== false) ) {
+   79 
+   80                 if( !empty( $alreadydid ) ) {
+   81                     update_option( $notice_id , true );
+   82                 }else{
+   83                     if ( 'user' === $close_by ) {
+   84                         update_user_meta( get_current_user_id(), $notice_id, true );
+   85                     } else {
+   86                         set_transient( $notice_id, true, $expire_time );
+   87                     }
+   88                 }
+   89 
+   90                 wp_send_json_success();
+   91             }
+   92 
+
+==============================================================================
+TIER 1 yith-woocommerce-quick-view installs=80000 entry=wp_ajax_yith_bh_onboarding actor=subscriber class=nonce_only conf=0.85
+storages=['None'] callback=save_options permission=None version=2.21.0
+guards=[{'detail': 'yith-bh-onboarding-save-options', 'dominates': True, 'kind': 'nonce'}]
+
+[REG] yith-woocommerce-quick-view/plugin-fw/includes/class-yith-bh-onboarding.php:37
+   21 		protected static $instance = null;
+   22 
+   23 		/**
+   24 		 * Get class instance.
+   25 		 *
+   26 		 * @return self
+   27 		 */
+   28 		public static function get_instance() {
+   29 			return ! is_null( static::$instance ) ? static::$instance : static::$instance = new static();
+   30 		}
+   31 
+   32 		/**
+   33 		 * Constructor
+   34 		 */
+   35 		protected function __construct() {
+   36 			add_action( 'yith_bh_onboarding', array( $this, 'show_onboarding_content' ), 10, 1 );
+   37 			add_action( 'wp_ajax_yith_bh_onboarding', array( $this, 'save_options' ) );
+   38 		}
+   39 
+   40 		/**
+   41 		 * Show onboarding content
+   42 		 *
+   43 		 * @param string $slug Slug of current plugin modal.
+   44 		 */
+   45 		public function show_onboarding_content( $slug ) {
+   46 
+   47 			$options = apply_filters( 'yith_bh_onboarding_' . $slug, array() );
+   48 
+   49 			if ( empty( $options ) || ! isset( $options['tabs'], $options['slug'] ) ) {
+   50 				return;
+   51 			}
+   52 
+   53 			define( 'DOING_YITH_BH_ONBOARDING', true );
+
+[SINK] yith-woocommerce-quick-view/plugin-fw/includes/class-yith-bh-onboarding.php:100
+   89 			$posted = $_REQUEST;
+   90 			// the options are filtered by each plugin.
+   91 			$options = apply_filters( 'yith_bh_onboarding_' . $slug, array() );
+   92 			$tab     = $posted['tab'];
+   93 
+   94 			if ( apply_filters( 'yith_bh_onboarding_save_options_' . $slug, isset( $options['tabs'][ $tab ]['options'] ), $posted ) ) {
+   95 				foreach ( $options['tabs'][ $tab ]['options'] as $single_option ) {
+   96 					if ( isset( $posted[ $single_option['id'] ] ) ) {
+   97 						$value = $posted[ $single_option['id'] ] ?? false;
+   98 						$value = YIT_Plugin_Panel_WooCommerce::sanitize_option( $value, $single_option, $value );
+   99 						$value = apply_filters( 'yith_bh_onboarding_save_option_value', $value, $single_option, $slug );
+  100 						update_option( $single_option['id'], $value );
+  101 					}
+  102 				}
+  103 			}
+  104 
+  105 			wp_send_json_success();
+  106 		}
+  107 	}
+  108 }
+  109 
+  110 YITH_BH_Onboarding::get_instance();
+
+[DEF save_options] yith-woocommerce-quick-view/plugin-fw/includes/class-yith-bh-onboarding.php:82
+   69 			}
+   70 
+   71 			wp_enqueue_script( 'yith-bh-onboarding' );
+   72 			wp_enqueue_style( 'yith-bh-onboarding' );
+   73 
+   74 			include YIT_CORE_PLUGIN_TEMPLATE_PATH . '/bh-onboarding/onboarding-tabs.php';
+   75 		}
+   76 
+   77 		/**
+   78 		 * Save options
+   79 		 *
+   80 		 * @return void
+   81 		 */
+   82 		public function save_options() {
+   83 			check_ajax_referer( 'yith-bh-onboarding-save-options' );
+   84 			if ( ! isset( $_REQUEST['yith-plugin'], $_REQUEST['tab'] ) ) {
+   85 				wp_send_json_error( __( 'It is not possible save the options', 'yith-plugin-fw' ) );
+   86 			}
+   87 
+   88 			$slug   = sanitize_text_field( wp_unslash( $_REQUEST['yith-plugin'] ) );
+   89 			$posted = $_REQUEST;
+   90 			// the options are filtered by each plugin.
+   91 			$options = apply_filters( 'yith_bh_onboarding_' . $slug, array() );
+   92 			$tab     = $posted['tab'];
+   93 
+   94 			if ( apply_filters( 'yith_bh_onboarding_save_options_' . $slug, isset( $options['tabs'][ $tab ]['options'] ), $posted ) ) {
+   95 				foreach ( $options['tabs'][ $tab ]['options'] as $single_option ) {
+
+==============================================================================
+TIER 1 yith-woocommerce-ajax-navigation installs=70000 entry=wp_ajax_yith_bh_onboarding actor=subscriber class=nonce_only conf=0.85
+storages=['None'] callback=save_options permission=None version=5.26.0
+guards=[{'detail': 'yith-bh-onboarding-save-options', 'dominates': True, 'kind': 'nonce'}]
+
+[REG] yith-woocommerce-ajax-navigation/plugin-fw/includes/class-yith-bh-onboarding.php:37
+   21 		protected static $instance = null;
+   22 
+   23 		/**
+   24 		 * Get class instance.
+   25 		 *
+   26 		 * @return self
+   27 		 */
+   28 		public static function get_instance() {
+   29 			return ! is_null( static::$instance ) ? static::$instance : static::$instance = new static();
+   30 		}
+   31 
+   32 		/**
+   33 		 * Constructor
+   34 		 */
+   35 		protected function __construct() {
+   36 			add_action( 'yith_bh_onboarding', array( $this, 'show_onboarding_content' ), 10, 1 );
+   37 			add_action( 'wp_ajax_yith_bh_onboarding', array( $this, 'save_options' ) );
+   38 		}
+   39 
+   40 		/**
+   41 		 * Show onboarding content
+   42 		 *
+   43 		 * @param string $slug Slug of current plugin modal.
+   44 		 */
+   45 		public function show_onboarding_content( $slug ) {
+   46 
+   47 			$options = apply_filters( 'yith_bh_onboarding_' . $slug, array() );
+   48 
+   49 			if ( empty( $options ) || ! isset( $options['tabs'], $options['slug'] ) ) {
+   50 				return;
+   51 			}
+   52 
+   53 			define( 'DOING_YITH_BH_ONBOARDING', true );
+
+[SINK] yith-woocommerce-ajax-navigation/plugin-fw/includes/class-yith-bh-onboarding.php:100
+   89 			$posted = $_REQUEST;
+   90 			// the options are filtered by each plugin.
+   91 			$options = apply_filters( 'yith_bh_onboarding_' . $slug, array() );
+   92 			$tab     = $posted['tab'];
+   93 
+   94 			if ( apply_filters( 'yith_bh_onboarding_save_options_' . $slug, isset( $options['tabs'][ $tab ]['options'] ), $posted ) ) {
+   95 				foreach ( $options['tabs'][ $tab ]['options'] as $single_option ) {
+   96 					if ( isset( $posted[ $single_option['id'] ] ) ) {
+   97 						$value = $posted[ $single_option['id'] ] ?? false;
+   98 						$value = YIT_Plugin_Panel_WooCommerce::sanitize_option( $value, $single_option, $value );
+   99 						$value = apply_filters( 'yith_bh_onboarding_save_option_value', $value, $single_option, $slug );
+  100 						update_option( $single_option['id'], $value );
+  101 					}
+  102 				}
+  103 			}
+  104 
+  105 			wp_send_json_success();
+  106 		}
+  107 	}
+  108 }
+  109 
+  110 YITH_BH_Onboarding::get_instance();
+
+[DEF save_options] yith-woocommerce-ajax-navigation/plugin-fw/includes/class-yith-bh-onboarding.php:82
+   69 			}
+   70 
+   71 			wp_enqueue_script( 'yith-bh-onboarding' );
+   72 			wp_enqueue_style( 'yith-bh-onboarding' );
+   73 
+   74 			include YIT_CORE_PLUGIN_TEMPLATE_PATH . '/bh-onboarding/onboarding-tabs.php';
+   75 		}
+   76 
+   77 		/**
+   78 		 * Save options
+   79 		 *
+   80 		 * @return void
+   81 		 */
+   82 		public function save_options() {
+   83 			check_ajax_referer( 'yith-bh-onboarding-save-options' );
+   84 			if ( ! isset( $_REQUEST['yith-plugin'], $_REQUEST['tab'] ) ) {
+   85 				wp_send_json_error( __( 'It is not possible save the options', 'yith-plugin-fw' ) );
+   86 			}
+   87 
+   88 			$slug   = sanitize_text_field( wp_unslash( $_REQUEST['yith-plugin'] ) );
+   89 			$posted = $_REQUEST;
+   90 			// the options are filtered by each plugin.
+   91 			$options = apply_filters( 'yith_bh_onboarding_' . $slug, array() );
+   92 			$tab     = $posted['tab'];
+   93 
+   94 			if ( apply_filters( 'yith_bh_onboarding_save_options_' . $slug, isset( $options['tabs'][ $tab ]['options'] ), $posted ) ) {
+   95 				foreach ( $options['tabs'][ $tab ]['options'] as $single_option ) {
+
+==============================================================================
+TIER 1 ht-mega-for-elementor installs=60000 entry=wp_ajax_hastech_notices actor=subscriber class=cap_nondom conf=0.85
+storages=['None'] callback=ajax_dismiss permission=None version=3.2.11
+guards=[{'detail': 'dynamic:$capability', 'dominates': False, 'kind': 'capability'}, {'detail': 'hastech_notices_nonce', 'dominates': True, 'kind': 'nonce'}]
+
+[REG] ht-mega-for-elementor/admin/include/class.dynamic-notice.php:51
+   35          * [instance]
+   36          * @return [HasTech_Notices]
+   37          */
+   38         public static function instance(){
+   39             if( is_null( self::$instance ) ){
+   40                 self::$instance = new self();
+   41             }
+   42             return self::$instance;
+   43         }
+   44 
+   45         /**
+   46          * [__construct]
+   47          */
+   48         public function __construct(){
+   49             add_action( 'admin_notices', [ $this, 'show_admin_notices' ] );
+   50             add_action(	'admin_footer', [ $this, 'enqueue_scripts' ], 999 );
+   51             add_action( 'wp_ajax_hastech_notices', [ $this, 'ajax_dismiss' ] );
+   52         }
+   53 
+   54         /**
+   55          * Ajax Action for Notice dismiss
+   56          *
+   57          * @return void
+   58          */
+   59         public function ajax_dismiss() {
+   60 
+   61             $nonce       = !empty( $_POST['notice_nonce'] ) ? sanitize_text_field( wp_unslash( $_POST['notice_nonce'] ) ) : '';
+   62             $notice_id   = ( isset( $_POST['noticeid'] ) ) ? sanitize_key( $_POST['noticeid'] ) : '';
+   63             $alreadydid  = ( isset( $_POST['alreadydid'] ) ) ? sanitize_key( $_POST['alreadydid'] ) : '';
+   64             $expire_time = ( isset( $_POST['expiretime'] ) ) ? sanitize_text_field( wp_unslash( $_POST['expiretime'] ) ) : '';
+   65             $close_by    = ( isset( $_POST['closeby'] ) ) ? sanitize_key( $_POST['closeby'] ) : '';
+   66             $notice      = $this->get_notice_by_id( $notice_id );
+   67             $capability  = isset( $notice['capability'] ) ? $notice['capability'] : 'manage_options';
+
+[SINK] ht-mega-for-elementor/admin/include/class.dynamic-notice.php:88
+   77             // Nonce verification check
+   78             if( !wp_verify_nonce( $nonce, 'hastech_notices_nonce') ) {
+   79                 $error_message = [
+   80                     'message'  => __('Are you cheating?', 'ht-mega-for-elementor')
+   81                 ];
+   82                 wp_send_json_error( $error_message );
+   83             }
+   84 
+   85             if ( ! empty( $notice_id ) && (strpos( $notice_id, 'hastech-notice' ) !== false) ) {
+   86 
+   87                 if( !empty( $alreadydid ) ) {
+   88                     update_option( $notice_id , true );
+   89                 }else{
+   90                     if ( 'user' === $close_by ) {
+   91                         update_user_meta( get_current_user_id(), $notice_id, true );
+   92                     } else {
+   93                         set_transient( $notice_id, true, $expire_time );
+   94                     }
+   95                 }
+   96 
+   97                 wp_send_json_success();
+   98             }
+   99 
+
+==============================================================================
+TIER 1 yith-woocommerce-catalog-mode installs=60000 entry=wp_ajax_yith_bh_onboarding actor=subscriber class=nonce_only conf=0.85
+storages=['None'] callback=save_options permission=None version=2.61.0
+guards=[{'detail': 'yith-bh-onboarding-save-options', 'dominates': True, 'kind': 'nonce'}]
+
+[REG] yith-woocommerce-catalog-mode/plugin-fw/includes/class-yith-bh-onboarding.php:37
+   21 		protected static $instance = null;
+   22 
+   23 		/**
+   24 		 * Get class instance.
+   25 		 *
+   26 		 * @return self
+   27 		 */
+   28 		public static function get_instance() {
+   29 			return ! is_null( static::$instance ) ? static::$instance : static::$instance = new static();
+   30 		}
+   31 
+   32 		/**
+   33 		 * Constructor
+   34 		 */
+   35 		protected function __construct() {
+   36 			add_action( 'yith_bh_onboarding', array( $this, 'show_onboarding_content' ), 10, 1 );
+   37 			add_action( 'wp_ajax_yith_bh_onboarding', array( $this, 'save_options' ) );
+   38 		}
+   39 
+   40 		/**
+   41 		 * Show onboarding content
+   42 		 *
+   43 		 * @param string $slug Slug of current plugin modal.
+   44 		 */
+   45 		public function show_onboarding_content( $slug ) {
+   46 
+   47 			$options = apply_filters( 'yith_bh_onboarding_' . $slug, array() );
+   48 
+   49 			if ( empty( $options ) || ! isset( $options['tabs'], $options['slug'] ) ) {
+   50 				return;
+   51 			}
+   52 
+   53 			define( 'DOING_YITH_BH_ONBOARDING', true );
+
+[SINK] yith-woocommerce-catalog-mode/plugin-fw/includes/class-yith-bh-onboarding.php:100
+   89 			$posted = $_REQUEST;
+   90 			// the options are filtered by each plugin.
+   91 			$options = apply_filters( 'yith_bh_onboarding_' . $slug, array() );
+   92 			$tab     = $posted['tab'];
+   93 
+   94 			if ( apply_filters( 'yith_bh_onboarding_save_options_' . $slug, isset( $options['tabs'][ $tab ]['options'] ), $posted ) ) {
+   95 				foreach ( $options['tabs'][ $tab ]['options'] as $single_option ) {
+   96 					if ( isset( $posted[ $single_option['id'] ] ) ) {
+   97 						$value = $posted[ $single_option['id'] ] ?? false;
+   98 						$value = YIT_Plugin_Panel_WooCommerce::sanitize_option( $value, $single_option, $value );
+   99 						$value = apply_filters( 'yith_bh_onboarding_save_option_value', $value, $single_option, $slug );
+  100 						update_option( $single_option['id'], $value );
+  101 					}
+  102 				}
+  103 			}
+  104 
+  105 			wp_send_json_success();
+  106 		}
+  107 	}
+  108 }
+  109 
+  110 YITH_BH_Onboarding::get_instance();
+
+[DEF save_options] yith-woocommerce-catalog-mode/plugin-fw/includes/class-yith-bh-onboarding.php:82
+   69 			}
+   70 
+   71 			wp_enqueue_script( 'yith-bh-onboarding' );
+   72 			wp_enqueue_style( 'yith-bh-onboarding' );
+   73 
+   74 			include YIT_CORE_PLUGIN_TEMPLATE_PATH . '/bh-onboarding/onboarding-tabs.php';
+   75 		}
+   76 
+   77 		/**
+   78 		 * Save options
+   79 		 *
+   80 		 * @return void
+   81 		 */
+   82 		public function save_options() {
+   83 			check_ajax_referer( 'yith-bh-onboarding-save-options' );
+   84 			if ( ! isset( $_REQUEST['yith-plugin'], $_REQUEST['tab'] ) ) {
+   85 				wp_send_json_error( __( 'It is not possible save the options', 'yith-plugin-fw' ) );
+   86 			}
+   87 
+   88 			$slug   = sanitize_text_field( wp_unslash( $_REQUEST['yith-plugin'] ) );
+   89 			$posted = $_REQUEST;
+   90 			// the options are filtered by each plugin.
+   91 			$options = apply_filters( 'yith_bh_onboarding_' . $slug, array() );
+   92 			$tab     = $posted['tab'];
+   93 
+   94 			if ( apply_filters( 'yith_bh_onboarding_save_options_' . $slug, isset( $options['tabs'][ $tab ]['options'] ), $posted ) ) {
+   95 				foreach ( $options['tabs'][ $tab ]['options'] as $single_option ) {
+
+==============================================================================
+TIER 2 google-analytics-dashboard-for-wp installs=200000 entry=wp_ajax_nopriv_exactmetrics_connect_process actor=anonymous class=no_guards conf=0.4
+storages=['option:exactmetrics_over_time'] callback=process permission=None version=10.3.1
+guards=[]
+
+[REG] google-analytics-dashboard-for-wp/includes/connect.php:32
+   16  */
+   17 class ExactMetrics_Connect {
+   18 
+   19 	/**
+   20 	 * ExactMetrics_Connect constructor.
+   21 	 */
+   22 	public function __construct() {
+   23 		$this->hooks();
+   24 	}
+   25 
+   26 	/**
+   27 	 * Add hooks for Connect.
+   28 	 */
+   29 	public function hooks() {
+   30 
+   31 		add_action( 'wp_ajax_exactmetrics_connect_url', array( $this, 'generate_connect_url' ) );
+   32 		add_action( 'wp_ajax_nopriv_exactmetrics_connect_process', array( $this, 'process' ) );
+   33 	}
+   34 
+   35 	/**
+   36 	 * Generate the connect URL with the given key and network status
+   37 	 *
+   38 	 * @param string $key License key
+   39 	 * @param bool $network Whether this is a network-wide connection
+   40 	 * @return array Array containing the URL and the one time hash
+   41 	 */
+   42 	public static function generate_connect_url_data( $key, $network = false ) {
+   43 		if ( empty( $key ) ) {
+   44 			return false;
+   45 		}
+   46 
+   47 		// Generate and store hash
+   48 		$oth = hash( 'sha512', wp_rand() );
+
+[SINK] google-analytics-dashboard-for-wp/includes/connect.php:236
+  225 			// Activate the plugin silently.
+  226 			$activated = activate_plugin( $plugin_basename, '', $network, true );
+  227 			if ( ! is_wp_error( $activated ) ) {
+  228 				// Pro upgrade successful.
+  229 				$over_time = get_option( 'exactmetrics_over_time', array() );
+  230 
+  231 				if ( empty( $over_time['installed_pro'] ) ) {
+  232 					$over_time['installed_pro'] = time();
+  233 					if ( $is_authed ) {
+  234 						$over_time['connected_upgrade'] = time();
+  235 					}
+  236 					update_option( 'exactmetrics_over_time', $over_time );
+  237 				}
+  238 
+  239 				wp_send_json_success( esc_html__( 'Plugin installed & activated.', 'google-analytics-dashboard-for-wp' ) );
+  240 			} else {
+  241 				// Reactivate the lite plugin if pro activation failed.
+  242 				activate_plugin( plugin_basename( EXACTMETRICS_PLUGIN_FILE ), '', $network, true );
+  243 				wp_send_json_error( esc_html__( 'Please activate ExactMetrics Pro from your WordPress plugins page.', 'google-analytics-dashboard-for-wp' ) );
+  244 			}
+  245 		}
+  246 		wp_send_json_error( $error );
+  247 	}
+
+[DEF process] google-analytics-dashboard-for-wp/includes/connect.php:141
+  128 					'message' => esc_html__( 'Please enter your license key to connect.', 'google-analytics-dashboard-for-wp' ),
+  129 				)
+  130 			);
+  131 		}
+  132 
+  133 		wp_send_json_success( array(
+  134 			'url' => $url_data['url'],
+  135 		) );
+  136 	}
+  137 
+  138 	/**
+  139 	 * Process ExactMetrics Connect.
+  140 	 */
+  141 	public function process() {
+  142 		$error = sprintf(
+  143 			/* translators: %1$s: Opening link tag, %2$s: Closing link tag. */
+  144 			esc_html__( 'Oops! We could not automatically install an upgrade. Please install manually by visiting %1$sexactmetrics.com%2$s.', 'google-analytics-dashboard-for-wp' ),
+  145 			'<a target="_blank" href="' . exactmetrics_get_url( 'notice', 'could-not-upgrade', 'https://www.exactmetrics.com/' ) . '">',
+  146 			'</a>'
+  147 		);
+  148 
+  149 		// verify params present (oth & download link).
+  150 		$post_oth = ! empty( $_REQUEST['oth'] ) ? sanitize_text_field( wp_unslash( $_REQUEST['oth'] ) ) : '';
+  151 		$post_url = ! empty( $_REQUEST['file'] ) ? sanitize_url( wp_unslash( $_REQUEST['file'] ) ) : '';
+  152 		$license  = get_option( 'exactmetrics_connect', false );
+  153 		$network  = ! empty( $license['network'] ) ? (bool) $license['network'] : false;
+  154 		if ( empty( $post_oth ) || empty( $post_url ) ) {
+
+==============================================================================
+TIER 2 suremails installs=200000 entry=$this->get_api_namespace()/surecontact/saas-disconnect actor=anonymous class=no_guards conf=0.4
+storages=['option:suremails_connections'] callback=disconnect permission=[ $this, 'validate_saas_request' ] version=2.0.5
+guards=[]
+
+[REG] suremails/inc/api/sure-contact-saas-disconnect.php:49
+   33 class SureContactSaasDisconnect extends Api_Base {
+   34 	use Instance;
+   35 
+   36 	/**
+   37 	 * Route base.
+   38 	 *
+   39 	 * @var string
+   40 	 */
+   41 	protected $rest_base = '/surecontact/saas-disconnect';
+   42 
+   43 	/**
+   44 	 * Register API routes.
+   45 	 *
+   46 	 * @return void
+   47 	 */
+   48 	public function register_routes() {
+   49 		register_rest_route(
+   50 			$this->get_api_namespace(),
+   51 			$this->rest_base,
+   52 			[
+   53 				[
+   54 					'methods'             => WP_REST_Server::CREATABLE,
+   55 					'callback'            => [ $this, 'disconnect' ],
+   56 					'permission_callback' => [ $this, 'validate_saas_request' ],
+   57 					'args'                => [
+   58 						'workspace_uuid' => [
+   59 							'required'          => true,
+   60 							'type'              => 'string',
+   61 							'sanitize_callback' => 'sanitize_text_field',
+   62 						],
+   63 						'connection_id'  => [
+   64 							'required'          => true,
+   65 							'type'              => 'string',
+
+[SINK] suremails/inc/api/sure-contact-saas-disconnect.php:205
+  194 			}
+  195 			if ( (string) $id === $default_id ) {
+  196 				$removed_default = true;
+  197 			}
+  198 			unset( $options['connections'][ $id ] );
+  199 		}
+  200 
+  201 		if ( $removed_default ) {
+  202 			$options['default_connection'] = $this->highest_priority_connection( $options['connections'] );
+  203 		}
+  204 
+  205 		update_option( SUREMAILS_CONNECTIONS, $options );
+  206 
+  207 		return new WP_REST_Response(
+  208 			[
+  209 				'success' => true,
+  210 				'message' => __( 'SureContact connection disconnected.', 'suremails' ),
+  211 			],
+  212 			200
+  213 		);
+  214 	}
+  215 
+  216 	/**
+
+[DEF disconnect] suremails/inc/api/sure-contact-saas-disconnect.php:162
+  149 
+  150 		$request->set_param( '__matched_connection_id', $matched_id );
+  151 		return true;
+  152 	}
+  153 
+  154 	/**
+  155 	 * Remove the SURECONTACT connection identified during auth. Default-
+  156 	 * connection bookkeeping mirrors `DeleteConnection` so both delete paths
+  157 	 * leave the same shape.
+  158 	 *
+  159 	 * @param WP_REST_Request<array<string, mixed>> $request The REST request.
+  160 	 * @return WP_REST_Response
+  161 	 */
+  162 	public function disconnect( $request ) {
+  163 		$matched_id = (string) $request->get_param( '__matched_connection_id' );
+  164 		$options    = Settings::instance()->get_raw_settings();
+  165 
+  166 		if ( ! isset( $options['connections'][ $matched_id ] ) ) {
+  167 			// Concurrent local delete won the race. Idempotent success so
+  168 			// Laravel's revoke flow doesn't retry pointlessly.
+  169 			return new WP_REST_Response(
+  170 				[
+  171 					'success' => true,
+  172 					'message' => __( 'SureContact connection already removed.', 'suremails' ),
+  173 				],
+  174 				200
+  175 			);
+
+[DEF validate_saas_request] suremails/inc/api/sure-contact-saas-disconnect.php:87
+   74 	/**
+   75 	 * Authenticate the SaaS-initiated disconnect. The bearer must `hash_equals`
+   76 	 * the stored `api_key` of a SURECONTACT row, and that same row's
+   77 	 * `workspace_uuid` and `connection_uuid` must match the body params. All
+   78 	 * three checks scope to a single row — a partial match on a different row
+   79 	 * cannot promote into a successful auth.
+   80 	 *
+   81 	 * On success the matched storage key is stashed on the request so the
+   82 	 * handler can delete by id without re-walking the connection list.
+   83 	 *
+   84 	 * @param WP_REST_Request<array<string, mixed>> $request The REST request.
+   85 	 * @return bool|WP_Error
+   86 	 */
+   87 	public function validate_saas_request( $request ) {
+   88 		$auth_header = $request->get_header( 'Authorization' );
+   89 		if ( $auth_header === null ) {
+   90 			return new WP_Error(
+   91 				'suremails_missing_auth',
+   92 				__( 'Authorization header is required.', 'suremails' ),
+   93 				[ 'status' => 401 ]
+   94 			);
+   95 		}
+   96 
+   97 		// Anchored regex: a header like `NotBearer foo` must not match `Bearer foo`
+   98 		// as a substring and silently degrade into a "wrong token" 403. The
+   99 		// SaaS sends a clean header — reject trailing whitespace too.
+  100 		if ( ! preg_match( '/^Bearer\s+(\S+)$/i', (string) $auth_header, $matches ) ) {
+
+==============================================================================
+TIER 2 userfeedback-lite installs=200000 entry=wp_ajax_nopriv_userfeedback_connect_process actor=anonymous class=no_guards conf=0.4
+storages=['option:userfeedback_over_time'] callback=process permission=None version=1.13.0
+guards=[]
+
+[REG] userfeedback-lite/lite/includes/admin/class-userfeedback-connect.php:12
+    1 <?php
+    2 
+    3 if ( ! defined( 'ABSPATH' ) ) {
+    4 	exit;
+    5 }
+    6 
+    7 class UserFeedback_Connect {
+    8 
+    9 
+   10 	public function __construct() {
+   11 		 add_action( 'wp_ajax_userfeedback_connect_url', array( $this, 'generate_connect_url' ) );
+   12 		add_action( 'wp_ajax_nopriv_userfeedback_connect_process', array( $this, 'process' ) );
+   13 	}
+   14 
+   15 	/**
+   16 	 * Generates and returns UserFeedback connect URL
+   17 	 */
+   18 	public function generate_connect_url() {
+   19 		check_ajax_referer( 'uf-admin-nonce', 'nonce' );
+   20 		$post_data = $_POST;
+   21 		// Check for permissions.
+   22 		if ( ! userfeedback_can_install_plugins() ) {
+   23 			wp_send_json_error( array( 'message' => esc_html__( 'You are not allowed to install plugins.', 'userfeedback-lite' ) ) );
+   24 		}
+   25 
+   26 		if ( userfeedback_is_dev_url( home_url() ) ) {
+   27 			wp_send_json_success(
+   28 				array(
+
+[SINK] userfeedback-lite/lite/includes/admin/class-userfeedback-connect.php:186
+  175 			deactivate_plugins( plugin_basename( USERFEEDBACK_PLUGIN_FILE ), false, $network );
+  176 
+  177 			// Activate the plugin silently.
+  178 			$activated = activate_plugin( $plugin_basename, '', $network, true );
+  179 			if ( ! is_wp_error( $activated ) ) {
+  180 				$this->verify_key( $license['key'] );
+  181 				// Pro upgrade successful.
+  182 				$over_time = get_option( 'userfeedback_over_time', array() );
+  183 
+  184 				if ( empty( $over_time['installed_pro'] ) ) {
+  185 					$over_time['installed_pro'] = time();
+  186 					update_option( 'userfeedback_over_time', $over_time );
+  187 				}
+  188 
+  189 				wp_send_json_success( esc_html__( 'Plugin installed & activated.', 'userfeedback-lite' ) );
+  190 			} else {
+  191 				// Reactivate the lite plugin if pro activation failed.
+  192 				activate_plugin( plugin_basename( USERFEEDBACK_PLUGIN_FILE ), '', $network, true );
+  193 				wp_send_json_error( esc_html__( 'Pro version installed but needs to be activated from the Plugins page inside your WordPress admin.', 'userfeedback-lite' ) );
+  194 			}
+  195 		}
+  196 		wp_send_json_error( $error );
+  197 	}
+
+[DEF process] userfeedback-lite/lite/includes/admin/class-userfeedback-connect.php:100
+   87 			'https://upgrade.userfeedback.com'
+   88 		);
+   89 
+   90 		wp_send_json_success(
+   91 			array(
+   92 				'url' => $url,
+   93 			)
+   94 		);
+   95 	}
+   96 
+   97 	/**
+   98 	 * Process UserFeedback Connect.
+   99 	 */
+  100 	public function process() {
+  101 		 $error       = esc_html__( 'Could not install upgrade. Please download from userfeedback.com and install manually.', 'userfeedback-lite' );
+  102 		$request_data = $_REQUEST;
+  103 		// verify params present (oth & download link).
+  104 		$post_oth = ! empty( $request_data['oth'] ) ? sanitize_text_field( $request_data['oth'] ) : '';
+  105 		$post_url = ! empty( $request_data['file'] ) ? esc_url_raw( $request_data['file'] ) : '';
+  106 		$license  = get_option( 'userfeedback_connect', false );
+  107 		$network  = ! empty( $license['network'] ) ? (bool) $license['network'] : false;
+  108 		if ( empty( $post_oth ) || empty( $post_url ) ) {
+  109 			wp_send_json_error( $error );
+  110 		}
+  111 		// Verify oth.
+  112 		$oth = get_option( 'userfeedback_connect_token' );
+  113 		if ( empty( $oth ) ) {
+
+==============================================================================
+TIER 2 wpconsent-cookies-banner-privacy-suite installs=200000 entry=wp_ajax_nopriv_wpconsent_connect_process actor=anonymous class=no_guards conf=0.4
+storages=['option:wpconsent_install'] callback=process permission=None version=1.2.2
+guards=[]
+
+[REG] wpconsent-cookies-banner-privacy-suite/includes/lite/admin/class-wpconsent-connect.php:34
+   18 	 * Constructor.
+   19 	 *
+   20 	 * @since 2.0.9
+   21 	 */
+   22 	public function __construct() {
+   23 		$this->hooks();
+   24 	}
+   25 
+   26 	/**
+   27 	 * Hooks.
+   28 	 *
+   29 	 * @since 2.0.9
+   30 	 */
+   31 	public function hooks() {
+   32 		add_action( 'wpconsent_admin_page_content_wpconsent-cookies', array( $this, 'settings_enqueues' ) );
+   33 		add_action( 'wp_ajax_wpconsent_connect_url', array( $this, 'generate_url' ) );
+   34 		add_action( 'wp_ajax_nopriv_wpconsent_connect_process', array( $this, 'process' ) );
+   35 	}
+   36 
+   37 	/**
+   38 	 * Settings page enqueues.
+   39 	 *
+   40 	 * @since 2.0.9
+   41 	 */
+   42 	public function settings_enqueues() {
+   43 
+   44 		$admin_asset_file = WPCONSENT_PLUGIN_PATH . 'build/connect.asset.php';
+   45 
+   46 		if ( ! file_exists( $admin_asset_file ) ) {
+   47 			return;
+   48 		}
+   49 
+   50 		$asset = require $admin_asset_file;
+
+[SINK] wpconsent-cookies-banner-privacy-suite/includes/lite/admin/class-wpconsent-connect.php:254
+  243 			// Deactivate the lite version first.
+  244 			$plugin = plugin_basename( WPCONSENT_FILE );
+  245 
+  246 			deactivate_plugins( $plugin );
+  247 
+  248 			do_action( 'wpconsent_plugin_deactivated', $plugin );
+  249 
+  250 			// Activate the plugin silently.
+  251 			$activated = activate_plugin( $plugin_basename, '', false, true );
+  252 
+  253 			if ( ! is_wp_error( $activated ) ) {
+  254 				add_option( 'wpconsent_install', 1 );
+  255 				wp_send_json_success( esc_html__( 'Plugin installed & activated.', 'wpconsent-cookies-banner-privacy-suite' ) );
+  256 			} else {
+  257 				// Reactivate the lite plugin if pro activation failed.
+  258 				activate_plugin( plugin_basename( WPCONSENT_FILE ), '', false, true );
+  259 				wp_send_json_error( esc_html__( 'Pro version installed but needs to be activated on the Plugins page inside your WordPress admin.', 'wpconsent-cookies-banner-privacy-suite' ) );
+  260 			}
+  261 		}
+  262 
+  263 		wp_send_json_error( $error );
+  264 	}
+  265 }
+
+[DEF process] wpconsent-cookies-banner-privacy-suite/includes/lite/admin/class-wpconsent-connect.php:146
+  133 						'oth'    => $oth,
+  134 					),
+  135 					$endpoint
+  136 				),
+  137 			)
+  138 		);
+  139 	}
+  140 
+  141 	/**
+  142 	 * Process WPConsent Connect.
+  143 	 *
+  144 	 * @since 2.0.9
+  145 	 */
+  146 	public function process() {
+  147 
+  148 		$error = esc_html__( 'There was an error while installing an upgrade. Please download the plugin from wpconsent.com and install it manually.', 'wpconsent-cookies-banner-privacy-suite' );
+  149 
+  150 		// Verify params present (oth & download link).
+  151 		$post_oth = ! empty( $_REQUEST['oth'] ) ? sanitize_text_field( wp_unslash( $_REQUEST['oth'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification
+  152 		$post_url = ! empty( $_REQUEST['file'] ) ? esc_url_raw( wp_unslash( $_REQUEST['file'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification
+  153 
+  154 		if ( empty( $post_oth ) || empty( $post_url ) ) {
+  155 			wp_send_json_error( $error );
+  156 		}
+  157 
+  158 		// Verify oth.
+  159 		$oth = get_option( 'wpconsent_connect_token' );
+
+==============================================================================
+TIER 2 popup-builder installs=100000 entry=wp_ajax_nopriv_sgpb_send_to_open_counter actor=anonymous class=no_guards conf=0.4
+storages=['option:SgpbCounter'] callback=addToCounter permission=None version=4.4.9
+guards=[]
+
+[REG] popup-builder/com/classes/Ajax.php:66
+   50 	 */
+   51 	public function getValueFromPost($key)
+   52 	{
+   53 		$postData = $this->getPostData();
+   54 		$value = '';
+   55 
+   56 		if(!empty($postData[$key])) {
+   57 			$value = $postData[$key];
+   58 		}
+   59 
+   60 		return $value;
+   61 	}
+   62 
+   63 	public function actions()
+   64 	{
+   65 		add_action('wp_ajax_sgpb_send_to_open_counter', array($this, 'addToCounter'));
+   66 		add_action('wp_ajax_nopriv_sgpb_send_to_open_counter', array($this, 'addToCounter'));
+   67 
+   68 		add_action('wp_ajax_sgpb_process_after_submission', array($this, 'sgpbSubsciptionFormSubmittedAction'));
+   69 		add_action('wp_ajax_nopriv_sgpb_process_after_submission', array($this, 'sgpbSubsciptionFormSubmittedAction'));
+   70 
+   71 		add_action('wp_ajax_sgpb_subscription_submission', array($this, 'subscriptionSubmission'));
+   72 		add_action('wp_ajax_nopriv_sgpb_subscription_submission', array($this, 'subscriptionSubmission'));
+   73 
+   74 		$allowToAction = AdminHelper::userCanAccessTo();
+   75 
+   76 		if($allowToAction) {
+   77 			add_action('wp_ajax_add_condition_group_row', array($this, 'addConditionGroupRow'));
+   78 			add_action('wp_ajax_add_condition_rule_row', array($this, 'addConditionRuleRow'));
+   79 			add_action('wp_ajax_change_condition_rule_row', array($this, 'changeConditionRuleRow'));
+   80 			add_action('wp_ajax_select2_search_data', array($this, 'select2SearchData'));
+   81 			add_action('wp_ajax_change_popup_status', array($this, 'changePopupStatus'));
+   82 			// proStartGold
+
+[SINK] popup-builder/com/classes/Ajax.php:495
+  484 		if($popupsCounterData === false) {
+  485 			$popupsCounterData = array();
+  486 		}
+  487 
+  488 		foreach($popupsIdCollection as $popupId => $popupCount) {
+  489 			if(empty($popupsCounterData[$popupId])) {
+  490 				$popupsCounterData[$popupId] = 0;
+  491 			}
+  492 			$popupsCounterData[$popupId] += $popupCount;
+  493 		}
+  494 
+  495 		update_option('SgpbCounter', $popupsCounterData);
+  496 		wp_die(1);
+  497 	}
+  498 
+  499 	public function deleteSubscribers()
+  500 	{
+  501 		global $wpdb;
+  502 
+  503 		check_ajax_referer(SG_AJAX_NONCE, 'nonce');
+  504 
+  505 		$allowToAction = AdminHelper::userCanAccessTo();
+  506 
+
+[DEF addToCounter] popup-builder/com/classes/Ajax.php:466
+  453 		{
+  454 			/**
+  455 			 * We only allow administrator or roles allowed in setting to do this action
+  456 			*/
+  457 			if ( ! current_user_can( 'manage_options' ) ) {
+  458 
+  459 				wp_die(esc_html__('You do not have permission to clone the popup!', 'popup-builder'));
+  460 			}
+  461 		}
+  462 		update_option('sgpb-hide-license-notice-banner', 1);
+  463 		wp_die();
+  464 	}
+  465 
+  466 	public function addToCounter()
+  467 	{
+  468 		check_ajax_referer(SG_AJAX_NONCE, 'nonce');
+  469 
+  470 		if(isset($_GET['sg_popup_preview_id']) && !isset($_POST['params'])) {
+  471 			wp_die(0);
+  472 		}
+  473 		// we will use array_walk_recursive method for sanitizing current data because we can receive an multidimensional array!
+  474 		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+  475 		$popupParams = $_POST['params'];
+  476 		/* Sanitizing multidimensional array */
+  477 		array_walk_recursive($popupParams, function(&$item){
+  478 			$item = sanitize_text_field( wp_unslash( $item ) );
+  479 		});
+
+==============================================================================
+TIER 2 woocommerce-shipping installs=70000 entry=$this->namespace/tos actor=anonymous class=no_guards conf=0.4
+storages=['option:tos_accepted'] callback=post permission=array( $this, 'check_permission' ) version=2.5.3
+guards=[]
+
+[REG] woocommerce-shipping/src/Integrations/TosRESTController.php:18
+    2 namespace Automattic\WCShipping\Integrations;
+    3 
+    4 if ( ! defined( 'ABSPATH' ) ) {
+    5 	exit;
+    6 }
+    7 use Automattic\WCShipping\Connect\WC_Connect_Functions;
+    8 use Automattic\WCShipping\Connect\WC_Connect_Options;
+    9 use Automattic\WCShipping\WCShippingRESTController;
+   10 use Automattic\WCShipping\WPCOMConnection\ConnectionPermissions;
+   11 use WP_Error;
+   12 use WP_REST_Server;
+   13 
+   14 class TosRESTController extends WCShippingRESTController {
+   15 
+   16 	protected $rest_base = 'tos';
+   17 	public function register_routes() {
+   18 		register_rest_route(
+   19 			$this->namespace,
+   20 			$this->rest_base,
+   21 			array(
+   22 				array(
+   23 					'methods'             => WP_REST_Server::CREATABLE,
+   24 					'callback'            => array( $this, 'post' ),
+   25 					'permission_callback' => array( $this, 'check_permission' ),
+   26 				),
+   27 			)
+   28 		);
+   29 	}
+   30 
+   31 	/**
+   32 	 * Only the WordPress.com connection owner may accept the Terms of Service.
+   33 	 *
+   34 	 * @return bool|WP_Error
+
+[SINK] woocommerce-shipping/src/Integrations/TosRESTController.php:55
+   44 			array( 'status' => rest_authorization_required_code() )
+   45 		);
+   46 	}
+   47 
+   48 	public function post( $request ) {
+   49 		$settings = $request->get_json_params();
+   50 
+   51 		if ( ! $settings || ! isset( $settings['accepted'] ) || ! $settings['accepted'] ) {
+   52 			return new WP_Error( 'bad_request', __( 'Bad request', 'woocommerce-shipping' ), array( 'status' => 400 ) );
+   53 		}
+   54 
+   55 		WC_Connect_Options::update_option( 'tos_accepted', true );
+   56 
+   57 		return rest_ensure_response(
+   58 			array(
+   59 				'success'  => true,
+   60 				'accepted' => WC_Connect_Options::get_option( 'tos_accepted' ),
+   61 			),
+   62 		);
+   63 	}
+   64 }
+
+[DEF check_permission] woocommerce-shipping/src/Integrations/TosRESTController.php:36
+   23 					'methods'             => WP_REST_Server::CREATABLE,
+   24 					'callback'            => array( $this, 'post' ),
+   25 					'permission_callback' => array( $this, 'check_permission' ),
+   26 				),
+   27 			)
+   28 		);
+   29 	}
+   30 
+   31 	/**
+   32 	 * Only the WordPress.com connection owner may accept the Terms of Service.
+   33 	 *
+   34 	 * @return bool|WP_Error
+   35 	 */
+   36 	public function check_permission() {
+   37 		if ( WC_Connect_Functions::user_can_manage_labels() && ConnectionPermissions::user_can_accept_tos() ) {
+   38 			return true;
+   39 		}
+   40 
+   41 		return new WP_Error(
+   42 			'rest_forbidden',
+   43 			__( 'Only the WordPress.com connection owner can accept the Terms of Service.', 'woocommerce-shipping' ),
+   44 			array( 'status' => rest_authorization_required_code() )
+   45 		);
+   46 	}
+   47 
+   48 	public function post( $request ) {
+   49 		$settings = $request->get_json_params();
+
+==============================================================================
+TIER 2 tenweb-speed-optimizer installs=50000 entry=tenweb_so/v1/check_domain actor=anonymous class=no_guards conf=0.4
+storages=['None'] callback=check_domain permission=__return_true version=2.34.11
+guards=[]
+
+[REG] tenweb-speed-optimizer/OptimizerApi.php:271
+  255         /*
+  256          * Used in old connection logic with redirects and other places, do not remove
+  257          */
+  258         register_rest_route(
+  259             'tenweb_so/v1',
+  260             'check_domain',
+  261             [
+  262                 'methods' => 'GET',
+  263                 'permission_callback' => '__return_true',
+  264                 'callback' => [$this, 'check_domain'],
+  265             ]
+  266         );
+  267 
+  268         /*
+  269          * Used in old connection logic with redirects and other places, do not remove
+  270          */
+  271         register_rest_route(
+  272             'tenweb_so/v1',
+  273             'check_domain',
+  274             [
+  275                 'methods' => 'POST',
+  276                 'permission_callback' => '__return_true',
+  277                 'callback' => [$this, 'check_domain'],
+  278             ]
+  279         );
+  280 
+  281         /*
+  282          * Used in new connection logic without redirects
+  283          */
+  284         register_rest_route(
+  285             'tenweb_so/v1',
+  286             'connect_from_core',
+  287             [
+
+[SINK] tenweb-speed-optimizer/OptimizerApi.php:982
+  971         return new WP_REST_Response($pages_data, 500);
+  972     }
+  973 
+  974     /**
+  975      * @return WP_REST_Response
+  976      */
+  977     public function check_domain(WP_REST_Request $request)
+  978     {
+  979         $this->clear_response();
+  980 
+  981         if (get_site_option(TENWEB_PREFIX . '_is_available') !== '1') {
+  982             update_site_option(TENWEB_PREFIX . '_is_available', '1');
+  983         }
+  984         $parameters = self::wp_unslash_conditional($request->get_body_params());
+  985 
+  986         if (isset($parameters['confirm_token'])) {
+  987             if (Login::get_instance()->checkConfirmToken($parameters['confirm_token'])) {
+  988                 $data_for_response = [
+  989                     'code' => 'ok',
+  990                     'data' => 'it_was_me'  // do not change
+  991                 ];
+  992                 $headers_for_response = ['tenweb_check_domain' => 'it_was_me'];
+  993             } else {
+
+==============================================================================
+TIER 3 extendify installs=500000 entry=wp_ajax_query-themes actor=subscriber class=no_guards conf=0.8
+storages=['option:extendify_theme_search_terms'] callback=recordThemesSearchTerms permission=None version=3.3.7
+guards=[]
+
+[REG] extendify/app/Shared/Admin.php:49
+   33  */
+   34 
+   35 class Admin
+   36 {
+   37     /**
+   38      * Adds various actions to set up the page
+   39      *
+   40      * @return void
+   41      */
+   42     public function __construct()
+   43     {
+   44         \add_action('init', [$this, 'addExtraMetaFields']);
+   45         \add_action('admin_enqueue_scripts', [$this, 'loadGlobalScripts']);
+   46         \add_action('wp_enqueue_scripts', [$this, 'loadGlobalScripts']);
+   47         \add_action('wp_ajax_search-install-plugins', [$this, 'recordPluginsSearchTerms'], -1);
+   48         \add_action('rest_api_init', [$this, 'recordBlocksSearchTerms']);
+   49         \add_action('wp_ajax_query-themes', [$this, 'recordThemesSearchTerms'], -1);
+   50         AdminMenuList::init();
+   51         \add_action('simplybook_activation', [SimplyBook::class, 'getIndustryCode'], 10, 0);
+   52     }
+   53 
+   54     // phpcs:disable Generic.Metrics.CyclomaticComplexity.TooHigh
+   55     /**
+   56      * Adds scripts to every page
+   57      *
+   58      * @return void
+   59      */
+   60     public function loadGlobalScripts()
+   61     {
+   62         if (!\apply_filters('extendify_load_shared_scripts', true)) {
+   63             return;
+   64         }
+   65 
+
+[SINK] extendify/app/Shared/Admin.php:470
+  459     {
+  460         // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.NonceVerification.Missing
+  461         $searchTerm = \sanitize_text_field(\wp_unslash(urldecode(($_POST['request']['search'] ?? ''))));
+  462         if (empty($searchTerm)) {
+  463             return;
+  464         }
+  465 
+  466         $searchTerms = \get_option('extendify_theme_search_terms', []);
+  467         $searchTerms[] = $searchTerm;
+  468         $searchTerms = array_unique($searchTerms);
+  469 
+  470         \update_option('extendify_theme_search_terms', $searchTerms);
+  471     }
+  472 }
+
+[DEF recordThemesSearchTerms] extendify/app/Shared/Admin.php:458
+  445 
+  446         update_user_meta(get_current_user_id(), 'wp_persisted_preferences', $newPreferences);
+  447     }
+  448 
+  449     /**
+  450      * Records search terms used when browsing themes in the admin interface.
+  451      *
+  452      * This method listens for the 'query-themes' AJAX action, extracts the search term
+  453      * from the request, and stores it in the 'extendify_theme_search_terms' option.
+  454      * Duplicate terms are filtered out.
+  455      *
+  456      * @return void
+  457      */
+  458     public function recordThemesSearchTerms()
+  459     {
+  460         // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.NonceVerification.Missing
+  461         $searchTerm = \sanitize_text_field(\wp_unslash(urldecode(($_POST['request']['search'] ?? ''))));
+  462         if (empty($searchTerm)) {
+  463             return;
+  464         }
+  465 
+  466         $searchTerms = \get_option('extendify_theme_search_terms', []);
+  467         $searchTerms[] = $searchTerm;
+  468         $searchTerms = array_unique($searchTerms);
+  469 
+  470         \update_option('extendify_theme_search_terms', $searchTerms);
+  471     }
+
+==============================================================================
+TIER 3 extendify installs=500000 entry=wp_ajax_search-install-plugins actor=subscriber class=no_guards conf=0.8
+storages=['option:extendify_plugin_search_terms'] callback=recordPluginsSearchTerms permission=None version=3.3.7
+guards=[]
+
+[REG] extendify/app/Shared/Admin.php:47
+   31 /**
+   32  * This class handles any file loading for the admin area.
+   33  */
+   34 
+   35 class Admin
+   36 {
+   37     /**
+   38      * Adds various actions to set up the page
+   39      *
+   40      * @return void
+   41      */
+   42     public function __construct()
+   43     {
+   44         \add_action('init', [$this, 'addExtraMetaFields']);
+   45         \add_action('admin_enqueue_scripts', [$this, 'loadGlobalScripts']);
+   46         \add_action('wp_enqueue_scripts', [$this, 'loadGlobalScripts']);
+   47         \add_action('wp_ajax_search-install-plugins', [$this, 'recordPluginsSearchTerms'], -1);
+   48         \add_action('rest_api_init', [$this, 'recordBlocksSearchTerms']);
+   49         \add_action('wp_ajax_query-themes', [$this, 'recordThemesSearchTerms'], -1);
+   50         AdminMenuList::init();
+   51         \add_action('simplybook_activation', [SimplyBook::class, 'getIndustryCode'], 10, 0);
+   52     }
+   53 
+   54     // phpcs:disable Generic.Metrics.CyclomaticComplexity.TooHigh
+   55     /**
+   56      * Adds scripts to every page
+   57      *
+   58      * @return void
+   59      */
+   60     public function loadGlobalScripts()
+   61     {
+   62         if (!\apply_filters('extendify_load_shared_scripts', true)) {
+   63             return;
+
+[SINK] extendify/app/Shared/Admin.php:382
+  371     {
+  372         // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.NonceVerification.Missing
+  373         $searchTerm = isset($_POST['s']) ? \sanitize_text_field(\wp_unslash(urldecode($_POST['s']))) : '';
+  374         if (empty($searchTerm)) {
+  375             return;
+  376         }
+  377 
+  378         $searchTerms = \get_option('extendify_plugin_search_terms', []);
+  379         $searchTerms[] = $searchTerm;
+  380         $searchTerms = array_unique($searchTerms);
+  381 
+  382         \update_option('extendify_plugin_search_terms', $searchTerms);
+  383     }
+  384 
+  385     /**
+  386      * Records block search terms from the WordPress the editor's block search
+  387      * Stores terms in the 'extendify_block_search_terms' option
+  388      *
+  389      * @return void
+  390      */
+  391     public function recordBlocksSearchTerms()
+  392     {
+  393         // Exits early if it is not a REST API request.
+
+[DEF recordPluginsSearchTerms] extendify/app/Shared/Admin.php:370
+  357         register_post_meta('attachment', 'extendify_ai_generated', [
+  358             'single' => true,
+  359             'type' => 'boolean',
+  360             'show_in_rest' => true,
+  361         ]);
+  362     }
+  363 
+  364     /**
+  365      * Records plugin search terms from the WordPress plugin search page
+  366      * Stores terms in the 'extendify_plugin_search_terms' option
+  367      *
+  368      * @return void
+  369      */
+  370     public function recordPluginsSearchTerms()
+  371     {
+  372         // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.NonceVerification.Missing
+  373         $searchTerm = isset($_POST['s']) ? \sanitize_text_field(\wp_unslash(urldecode($_POST['s']))) : '';
+  374         if (empty($searchTerm)) {
+  375             return;
+  376         }
+  377 
+  378         $searchTerms = \get_option('extendify_plugin_search_terms', []);
+  379         $searchTerms[] = $searchTerm;
+  380         $searchTerms = array_unique($searchTerms);
+  381 
+  382         \update_option('extendify_plugin_search_terms', $searchTerms);
+  383     }
+
+==============================================================================
+TIER 3 wp-maintenance-mode installs=400000 entry=wp_ajax_wpmm_insert_template actor=subscriber class=no_guards conf=0.8
+storages=['option:wpmm_page_category'] callback=insert_template permission=None version=2.6.28
+guards=[]
+
+[REG] wp-maintenance-mode/includes/classes/wp-maintenance-mode-admin.php:64
+   48 				add_filter( 'plugin_action_links_' . $this->plugin_basename, array( $this, 'add_settings_link' ) );
+   49 			}
+   50 
+   51 			// Add admin notices
+   52 			add_action( 'admin_notices', array( $this, 'add_notices' ) );
+   53 
+   54 			// Add network admin notices.
+   55 			add_action( 'network_admin_notices', array( $this, 'add_notices' ) );
+   56 			add_action( 'network_admin_notices', array( $this, 'save_plugin_settings_notice' ) );
+   57 
+   58 			// Add ajax methods
+   59 			add_action( 'wp_ajax_wpmm_subscribers_export', array( $this, 'subscribers_export' ) );
+   60 			add_action( 'wp_ajax_wpmm_subscribers_empty_list', array( $this, 'subscribers_empty_list' ) );
+   61 			add_action( 'wp_ajax_wpmm_dismiss_notices', array( $this, 'dismiss_notices' ) );
+   62 			add_action( 'wp_ajax_wpmm_reset_settings', array( $this, 'reset_plugin_settings' ) );
+   63 			add_action( 'wp_ajax_wpmm_select_page', array( $this, 'select_page' ) );
+   64 			add_action( 'wp_ajax_wpmm_insert_template', array( $this, 'insert_template' ) );
+   65 			add_action( 'wp_ajax_wpmm_skip_insert_template', array( $this, 'skip_insert_template' ) );
+   66 			add_action( 'wp_ajax_wpmm_skip_wizard', array( $this, 'skip_wizard' ) );
+   67 			add_action( 'wp_ajax_wpmm_subscribe', array( $this, 'subscribe_newsletter' ) );
+   68 			add_action( 'wp_ajax_wpmm_change_template_category', array( $this, 'change_template_category' ) );
+   69 			add_action( 'wp_ajax_wpmm_toggle_gutenberg', array( $this, 'toggle_gutenberg' ) );
+   70 			add_action( 'wp_ajax_wpmm_update_sdk_options', array( $this, 'wpmm_update_sdk_options' ) );
+   71 
+   72 			// Add admin_post_$action
+   73 			add_action( 'admin_post_wpmm_save_settings', array( $this, 'save_plugin_settings' ) );
+   74 
+   75 			// Add text to footer
+   76 			add_filter( 'admin_footer_text', array( $this, 'admin_footer_text' ), 5 );
+   77 
+   78 			// Wizard screen setup
+   79 			add_filter( 'admin_body_class', array( $this, 'add_wizard_classes' ) );
+   80 
+
+[SINK] wp-maintenance-mode/includes/classes/wp-maintenance-mode-admin.php:845
+  834 			$this->plugin_settings['design']['page_id'] = $page_id;
+  835 
+  836 			if ( class_exists( 'ThemeIsle\GutenbergBlocks\CSS\CSS_Handler' ) ) {
+  837 				CSS_Handler::generate_css_file( $page_id );
+  838 			}
+  839 
+  840 			if ( 'wizard' === $source ) {
+  841 				$this->plugin_settings['general']['status'] = 1;
+  842 				update_option( 'wpmm_fresh_install', false );
+  843 			}
+  844 
+  845 			update_option( 'wpmm_page_category', $category );
+  846 			wpmm_update_option( 'wpmm_settings', $this->plugin_settings );
+  847 			if ( 'wizard' === $source ) {
+  848 				wpmm_delete_cache();
+  849 			}
+  850 			wp_send_json_success( array( 'pageEditURL' => get_edit_post_link( $page_id ) ) );
+  851 		}
+  852 
+  853 		/**
+  854 		 * Skip importing a template.
+  855 		 *
+  856 		 * @return void
+
+[DEF insert_template] wp-maintenance-mode/includes/classes/wp-maintenance-mode-admin.php:765
+  752 			$previous_page_id = isset( $this->plugin_settings['design']['page_id'] ) ? absint( $this->plugin_settings['design']['page_id'] ) : 0;
+  753 
+  754 			wpmm_switch_selected_page( $previous_page_id, $page_id );
+  755 
+  756 			$this->plugin_settings['design']['page_id'] = $page_id;
+  757 		}
+  758 
+  759 		/**
+  760 		 * Insert the content from the template to the Maintenance Page
+  761 		 * If no Maintenance Page exists, create one.
+  762 		 *
+  763 		 * @return void
+  764 		 */
+  765 		public function insert_template() {
+  766 			// check nonce existence
+  767 			if ( empty( $_POST['_wpnonce'] ) ) {
+  768 				die( esc_html__( 'The nonce field must not be empty.', 'wp-maintenance-mode' ) );
+  769 			}
+  770 
+  771 			// sanitize source only allow specific sources for further nonce verification.
+  772 			$source = isset( $_POST['source'] ) && in_array( $_POST['source'], array( 'wizard', 'tab-design' ), true ) ? $_POST['source'] : '';
+  773 			if ( empty( $source ) ) {
+  774 				die( esc_html__( 'The source must not be empty.', 'wp-maintenance-mode' ) );
+  775 			}
+  776 			// check nonce validation
+  777 			if ( ! wp_verify_nonce( $_POST['_wpnonce'], $source ) ) {
+  778 				die( esc_html__( 'Security check.', 'wp-maintenance-mode' ) );

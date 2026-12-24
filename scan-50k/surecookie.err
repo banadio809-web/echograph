@@ -1,0 +1,135 @@
+{
+  "candidates": 5,
+  "entrypoints": 76,
+  "handlers_resolved": 76,
+  "in_scope": 3,
+  "in_scope_by_plugin": {
+    "surecookie": 3
+  },
+  "in_scope_weak": 1,
+  "name_control_counts": {
+    "full": 1,
+    "unknown": 2,
+    "value_only": 2
+  },
+  "out_of_scope_actor": 1,
+  "php_files": 213,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 90000,
+      "actor": "subscriber",
+      "candidate_id": "cand-34d6a2b6d9b022c1",
+      "entrypoint": "$this->get_api_namespace()/settings/import",
+      "guards": [
+        "capability:dynamic:Helper::capability()",
+        "nonce:wp_rest"
+      ],
+      "name_control": "full",
+      "name_expr": "$option_name",
+      "option_name": null,
+      "permission_callback": "[ $this, 'validate_permission' ]",
+      "permission_unresolved": false,
+      "plugin_slug": "surecookie",
+      "score": 138.3,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "surecookie/inc/api/settings.php:451",
+      "source_path": "file",
+      "strength": "arbitrary",
+      "verdict": "in_scope"
+    },
+    {
+      "active_installs": 90000,
+      "actor": "subscriber",
+      "candidate_id": "cand-c0e37573084354a9",
+      "entrypoint": "self::get_api_namespace()/rating/",
+      "guards": [
+        "nonce:wp_rest"
+      ],
+      "name_control": "unknown",
+      "name_expr": "self::get_nps_id( $plugin_slug )",
+      "option_name": null,
+      "permission_callback": "array( self::class, 'get_item_permissions_check' )",
+      "permission_unresolved": true,
+      "plugin_slug": "surecookie",
+      "score": 124.6,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "surecookie/inc/lib/nps-survey/classes/nps-survey-script.php:455",
+      "source_path": "plugin_slug",
+      "strength": "potential",
+      "verdict": "in_scope"
+    },
+    {
+      "active_installs": 90000,
+      "actor": "subscriber",
+      "candidate_id": "cand-0ea5c552b7b0762d",
+      "entrypoint": "self::get_api_namespace()/dismiss-nps-survey/",
+      "guards": [
+        "nonce:wp_rest"
+      ],
+      "name_control": "unknown",
+      "name_expr": "self::get_nps_id( $plugin_slug )",
+      "option_name": null,
+      "permission_callback": "array( self::class, 'get_item_permissions_check' )",
+      "permission_unresolved": true,
+      "plugin_slug": "surecookie",
+      "score": 124.6,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "surecookie/inc/lib/nps-survey/classes/nps-survey-script.php:526",
+      "source_path": "plugin_slug",
+      "strength": "potential",
+      "verdict": "in_scope"
+    },
+    {
+      "active_installs": 90000,
+      "actor": "subscriber",
+      "candidate_id": "cand-3539d5bbe185be54",
+      "entrypoint": "wp_ajax_surecookie_rating_notice_track",
+      "guards": [
+        "capability:dynamic:Helper::capability() (non-dominating)",
+        "nonce:surecookie_rating_notice"
+      ],
+      "name_control": null,
+      "name_expr": "self::RESOLVED_OPTION",
+      "option_name": "surecookie_rating_notice_resolved",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "surecookie",
+      "score": 118.8,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "surecookie/admin/rating-notice.php:205",
+      "source_path": "button",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 90000,
+      "actor": "above_low",
+      "candidate_id": "cand-a7a81ca9de182fc4",
+      "entrypoint": "$this->get_api_namespace()/privacy-policy/set-wp-page",
+      "guards": [
+        "capability:manage_privacy_options"
+      ],
+      "name_control": null,
+      "name_expr": "'wp_page_for_privacy_policy'",
+      "option_name": "wp_page_for_privacy_policy",
+      "permission_callback": "[ $this, 'validate_privacy_options_permission' ]",
+      "permission_unresolved": false,
+      "plugin_slug": "surecookie",
+      "score": 108.8,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "surecookie/inc/modules/privacy-policy/api.php:358",
+      "source_path": "request",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    }
+  ],
+  "unique_sinks": 5,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

@@ -1,0 +1,181 @@
+{
+  "candidates": 8,
+  "entrypoints": 113,
+  "handlers_resolved": 113,
+  "in_scope": 1,
+  "in_scope_by_plugin": {
+    "woolentor-addons": 1
+  },
+  "in_scope_weak": 1,
+  "name_control_counts": {
+    "full": 3,
+    "value_only": 5
+  },
+  "out_of_scope_actor": 6,
+  "php_files": 575,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 80000,
+      "actor": "subscriber",
+      "candidate_id": "cand-4ca40b0493ea21c2",
+      "entrypoint": "wp_ajax_woolentor_notices",
+      "guards": [
+        "capability:dynamic:$capability (non-dominating)",
+        "nonce:woolentor_notices_nonce"
+      ],
+      "name_control": "full",
+      "name_expr": "$notice_id",
+      "option_name": null,
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "woolentor-addons",
+      "score": 138.1,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "woolentor-addons/includes/admin/include/class.notice.php:81",
+      "source_path": "noticeid",
+      "strength": "arbitrary",
+      "verdict": "in_scope"
+    },
+    {
+      "active_installs": 80000,
+      "actor": "above_low",
+      "candidate_id": "cand-578b9008990fdc0d",
+      "entrypoint": "woolentoropt/v1/onboarding/complete",
+      "guards": [
+        "capability:manage_options"
+      ],
+      "name_control": "full",
+      "name_expr": "$module_section",
+      "option_name": null,
+      "permission_callback": "[ $this, 'permissions_check' ]",
+      "permission_unresolved": false,
+      "plugin_slug": "woolentor-addons",
+      "score": 128.1,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "woolentor-addons/includes/admin-panel/includes/classes/Api/Onboarding.php:87",
+      "source_path": "rest_param",
+      "strength": "arbitrary",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 80000,
+      "actor": "above_low",
+      "candidate_id": "cand-767e8b52bd452ea0",
+      "entrypoint": "$namespace/save_css",
+      "guards": [
+        "capability:edit_posts",
+        "capability:edit_published_posts",
+        "capability:manage_options"
+      ],
+      "name_control": "full",
+      "name_expr": "$post_id",
+      "option_name": null,
+      "permission_callback": "[ $this, 'permission_check' ]",
+      "permission_unresolved": false,
+      "plugin_slug": "woolentor-addons",
+      "score": 128.1,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "woolentor-addons/woolentor-blocks/includes/classes/Manage_Styles.php:161",
+      "source_path": "rest_param",
+      "strength": "arbitrary",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 80000,
+      "actor": "subscriber",
+      "candidate_id": "cand-b0aa8a8ba2218452",
+      "entrypoint": "wp_ajax_woolentor_manage_default_template",
+      "guards": [
+        "nonce:woolentor_tmp_nonce",
+        "capability:dynamic:$capability"
+      ],
+      "name_control": null,
+      "name_expr": "'woolentor_woo_template_tabs'",
+      "option_name": "woolentor_woo_template_tabs",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "woolentor-addons",
+      "score": 118.6,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "woolentor-addons/includes/admin/include/class.template-manager.php:830",
+      "source_path": "nonce",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 80000,
+      "actor": "above_low",
+      "candidate_id": "cand-6c563413c77ac688",
+      "entrypoint": "woolentoropt/v1/onboarding/complete",
+      "guards": [
+        "capability:manage_options"
+      ],
+      "name_control": null,
+      "name_expr": "'woolentor_setup_wizard_data'",
+      "option_name": "woolentor_setup_wizard_data",
+      "permission_callback": "[ $this, 'permissions_check' ]",
+      "permission_unresolved": false,
+      "plugin_slug": "woolentor-addons",
+      "score": 112.6,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "woolentor-addons/includes/admin-panel/includes/classes/Api/Onboarding.php:60",
+      "source_path": "rest_param",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 80000,
+      "actor": "above_low",
+      "candidate_id": "cand-cbbad70c108a5a7c",
+      "entrypoint": "wp_ajax_woolentor_newsletter_subscribe",
+      "guards": [
+        "capability:manage_options",
+        "nonce:ajax-nonce"
+      ],
+      "name_control": null,
+      "name_expr": "'woolentor_newsletter_subscribed'",
+      "option_name": "woolentor_newsletter_subscribed",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "woolentor-addons",
+      "score": 108.6,
+      "sink": "update_option",
+      "sink_entrypoints": 2,
+      "site": "woolentor-addons/includes/admin-panel/includes/classes/Admin/Newsletter_Data.php:78",
+      "source_path": "email",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 80000,
+      "actor": "above_low",
+      "candidate_id": "cand-7dfc18f0fe61bc6a",
+      "entrypoint": "woolentoropt/v1/onboarding/complete",
+      "guards": [
+        "capability:manage_options"
+      ],
+      "name_control": null,
+      "name_expr": "'woolentor_setup_wizard_completed'",
+      "option_name": "woolentor_setup_wizard_completed",
+      "permission_callback": "[ $this, 'permissions_check' ]",
+      "permission_unresolved": false,
+      "plugin_slug": "woolentor-addons",
+      "score": 108.6,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "woolentor-addons/includes/admin-panel/includes/classes/Api/Onboarding.php:93",
+      "source_path": "rest_param",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    }
+  ],
+  "unique_sinks": 7,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

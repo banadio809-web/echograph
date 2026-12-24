@@ -1,0 +1,81 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "EchoGraph Instrumentation Manifest",
+  "type": "object",
+  "required": [
+    "manifest_id",
+    "hypothesis_id",
+    "profile",
+    "sink_hooks"
+  ],
+  "properties": {
+    "manifest_id": {
+      "type": "string"
+    },
+    "hypothesis_id": {
+      "type": "string"
+    },
+    "profile": {
+      "enum": [
+        "native_instrumented",
+        "taint",
+        "branch",
+        "playground_replay",
+        "browser"
+      ]
+    },
+    "guard_mode": {
+      "enum": [
+        "enforced",
+        "bypassed_exploration"
+      ]
+    },
+    "coverage": {
+      "type": "object"
+    },
+    "sink_hooks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "target",
+          "arg",
+          "oracle"
+        ],
+        "properties": {
+          "target": {
+            "type": "string"
+          },
+          "arg": {
+            "type": "integer"
+          },
+          "oracle": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "storage_observe": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "dispatch_observe": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "echo_tokens": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "event_caps": {
+      "type": "object"
+    }
+  },
+  "additionalProperties": true
+}

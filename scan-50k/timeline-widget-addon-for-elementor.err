@@ -1,0 +1,113 @@
+{
+  "candidates": 4,
+  "entrypoints": 8,
+  "handlers_resolved": 8,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 0,
+  "name_control_counts": {
+    "allowlisted": 1,
+    "embedded": 1,
+    "value_only": 2
+  },
+  "out_of_scope_actor": 4,
+  "php_files": 33,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 70000,
+      "actor": "above_low",
+      "candidate_id": "cand-732f3612bd1b85c8",
+      "entrypoint": "wp_ajax_cpfm_handle_opt_in",
+      "guards": [
+        "capability:manage_options",
+        "nonce:cpfm_dismiss_admin_notice"
+      ],
+      "name_control": "embedded",
+      "name_expr": "\"cpfm_opt_in_choice_{$category}\"",
+      "option_name": "cpfm_opt_in_choice_{$category}",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "timeline-widget-addon-for-elementor",
+      "score": 111.9,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "timeline-widget-addon-for-elementor/admin/cpfm-feedback/cpfm-feedback-notice.php:273",
+      "source_path": "category",
+      "strength": "prefixed",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 70000,
+      "actor": "above_low",
+      "candidate_id": "cand-099f5c3edfec6af5",
+      "entrypoint": "wp_ajax_twae_mkt_dismiss_notice",
+      "guards": [
+        "capability:manage_options",
+        "nonce:twae_dismiss_nonce_*"
+      ],
+      "name_control": null,
+      "name_expr": "'twae_marketing_dismissed'",
+      "option_name": "twae_marketing_dismissed",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "timeline-widget-addon-for-elementor",
+      "score": 108.4,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "timeline-widget-addon-for-elementor/admin/marketing/twae-marketing-common.php:121",
+      "source_path": "notice_type",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 70000,
+      "actor": "above_low",
+      "candidate_id": "cand-f15a2d7f67208cc2",
+      "entrypoint": "wp_ajax_twae_mkt_dismiss_notice",
+      "guards": [
+        "capability:manage_options",
+        "nonce:twae_dismiss_nonce_*"
+      ],
+      "name_control": null,
+      "name_expr": "'twae_tec_notice_dismissed'",
+      "option_name": "twae_tec_notice_dismissed",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "timeline-widget-addon-for-elementor",
+      "score": 108.4,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "timeline-widget-addon-for-elementor/admin/marketing/twae-marketing-common.php:126",
+      "source_path": "notice_type",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 70000,
+      "actor": "above_low",
+      "candidate_id": "cand-9c71c0fe386fe5a7",
+      "entrypoint": "wp_ajax_twae_hide_migration_notice",
+      "guards": [
+        "capability:manage_options",
+        "nonce:twae_hide_migration_nonce"
+      ],
+      "name_control": "allowlisted",
+      "name_expr": "$val . '_hide_migration_notice'",
+      "option_name": null,
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "timeline-widget-addon-for-elementor",
+      "score": 107.9,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "timeline-widget-addon-for-elementor/includes/migration/twae-migration-ajax.php:107",
+      "source_path": "value",
+      "strength": "allowlisted",
+      "verdict": "out_of_scope_actor"
+    }
+  ],
+  "unique_sinks": 4,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

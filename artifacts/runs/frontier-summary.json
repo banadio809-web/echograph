@@ -1,0 +1,570 @@
+﻿{
+  "total_records": 248,
+  "verdict_counts": {
+    "in_scope_weak": 62,
+    "out_of_scope_actor": 186
+  },
+  "weak_candidates": 62,
+  "unique_entrypoint_sink_pairs": 62,
+  "unique_by_plugin": {
+    "gpt3-ai-content-generator": 15,
+    "add-to-cart-button-labels-for-woocommerce": 13,
+    "wp-maintenance-mode": 10,
+    "restaurant-reservations": 7,
+    "funnelkit-stripe-woo-payment-gateway": 6,
+    "advanced-iframe": 4,
+    "xagio-seo": 4,
+    "comments-from-facebook": 1,
+    "lightbox-popup": 1,
+    "like-box": 1
+  },
+  "entrypoint_groups": 36,
+  "groups_by_plugin": {
+    "gpt3-ai-content-generator": 13,
+    "restaurant-reservations": 6,
+    "wp-maintenance-mode": 6,
+    "advanced-iframe": 4,
+    "add-to-cart-button-labels-for-woocommerce": 3,
+    "xagio-seo": 1,
+    "comments-from-facebook": 1,
+    "lightbox-popup": 1,
+    "like-box": 1
+  },
+  "guard_states": {
+    "none": 22,
+    "nonce_only": 12,
+    "capability_nondominating": 13,
+    "capability_dynamic_unresolved": 15
+  },
+  "guard_detail_counts": {
+    "capability:dynamic:self::cap()": 9,
+    "nonce:alg_wc_atcbl_*": 9,
+    "capability:manage_bookings (non-dominating)": 7,
+    "capability:manage_options (non-dominating)": 4,
+    "nonce:xagio_nonce": 4,
+    "capability:dynamic:Alg_WC_ATCBL_Admin::cap()": 4,
+    "nonce:alg_wc_atcbl_ai_*": 4,
+    "nonce:rtb-admin": 3,
+    "nonce:rtb-getting-started": 3,
+    "capability:dynamic:wpmm_get_capability( 'settings' )": 3,
+    "nonce:wizard": 3,
+    "nonce:aip-close-message-nonce": 2,
+    "nonce:ajax": 2,
+    "nonce:notice_nonce_*": 2,
+    "nonce:aip-parameter-nonce": 2,
+    "nonce:aipkit_mcp_settings": 1,
+    "capability:edit_posts (non-dominating)": 1,
+    "capability:edit_post (non-dominating)": 1,
+    "nonce:tab-*": 1,
+    "nonce:wpdevart_comment_options_nonce": 1,
+    "nonce:wpdevart_lightbox_options_nonce": 1,
+    "nonce:like_box_options_nonce": 1,
+    "nonce:rtb-review-ask": 1
+  },
+  "manual_kills": [
+    {
+      "plugin_slug": "funnelkit-stripe-woo-payment-gateway",
+      "entrypoint": "fkwcs/v1/webhook",
+      "reason": "Stripe signature verification in handler; extractor does not model it. Option names are fixed status keys."
+    },
+    {
+      "plugin_slug": "gpt3-ai-content-generator",
+      "entrypoint": "wp_ajax_aipkit_save_image_settings",
+      "reason": "Delegated guard nonce plus user_can_access_module; get_default_permissions is administrator-only for every module."
+    },
+    {
+      "plugin_slug": "gpt3-ai-content-generator",
+      "entrypoint": "wp_ajax_aipkit_save_ai_forms_settings",
+      "reason": "Delegated guard nonce plus user_can_access_module; get_default_permissions is administrator-only for every module."
+    },
+    {
+      "plugin_slug": "wp-maintenance-mode",
+      "entrypoint": "wp_ajax_wpmm_update_sdk_options",
+      "reason": "Both option values hardcoded (true, 'wp-maintenance-mode'); request controls no value."
+    }
+  ],
+  "option_relevance": {
+    "unresolved": 14,
+    "sensitive": 13,
+    "neutral": 19,
+    "benign": 16
+  },
+  "top": [
+    {
+      "frontier_score": 149.0,
+      "plugin_slug": "advanced-iframe",
+      "active_installs": 40000,
+      "actor": "anonymous",
+      "entrypoint": "wp_ajax_nopriv_aip_close_message_permanent",
+      "callback": "aip_close_message_permanent",
+      "sink": "update_option",
+      "site": "advanced-iframe/advanced-iframe.php:1463",
+      "option_name": "advancediFrameAdminOptions",
+      "name_expr": "$this->adminOptionsName",
+      "name_unresolved": false,
+      "guard_state": "nonce_only",
+      "guards": [
+        "nonce:aip-close-message-nonce"
+      ],
+      "option_relevance": "sensitive",
+      "source_paths": [
+        "id"
+      ],
+      "candidate_id": "cand-6163f923b854a1aa",
+      "sink_count": 1,
+      "option_names": [
+        "advancediFrameAdminOptions"
+      ],
+      "reasons": [
+        "nonce only; check where it is minted (+5)",
+        "option name looks security-relevant (+10)"
+      ],
+      "manual_verdict": null,
+      "manual_reason": null
+    },
+    {
+      "frontier_score": 146.0,
+      "plugin_slug": "gpt3-ai-content-generator",
+      "active_installs": 10000,
+      "actor": "subscriber",
+      "entrypoint": "wp_ajax_aipkit_mcp_settings",
+      "callback": "handle",
+      "sink": "update_option",
+      "site": "gpt3-ai-content-generator/classes/mcp/settings.php:712",
+      "option_name": "aipkit_mcp_settings",
+      "name_expr": "'aipkit_mcp_settings'",
+      "name_unresolved": false,
+      "guard_state": "capability_nondominating",
+      "guards": [
+        "nonce:aipkit_mcp_settings",
+        "capability:edit_posts (non-dominating)"
+      ],
+      "option_relevance": "sensitive",
+      "source_paths": [
+        "mcp_action"
+      ],
+      "candidate_id": "cand-6342eec95bfe7597",
+      "sink_count": 1,
+      "option_names": [
+        "aipkit_mcp_settings"
+      ],
+      "reasons": [
+        "capability check does not dominate sink (+8)",
+        "option name looks security-relevant (+10)"
+      ],
+      "manual_verdict": null,
+      "manual_reason": null
+    },
+    {
+      "frontier_score": 146.0,
+      "plugin_slug": "restaurant-reservations",
+      "active_installs": 10000,
+      "actor": "subscriber",
+      "entrypoint": "wp_ajax_rtb-admin-column-modal",
+      "callback": "column_modal_ajax",
+      "sink": "update_option",
+      "site": "restaurant-reservations/includes/AdminBookings.class.php:778",
+      "option_name": "rtb-settings",
+      "name_expr": "'rtb-settings'",
+      "name_unresolved": false,
+      "guard_state": "capability_nondominating",
+      "guards": [
+        "capability:manage_bookings (non-dominating)",
+        "nonce:rtb-admin"
+      ],
+      "option_relevance": "sensitive",
+      "source_paths": [
+        "columns"
+      ],
+      "candidate_id": "cand-9e122cb96b2042a3",
+      "sink_count": 1,
+      "option_names": [
+        "rtb-settings"
+      ],
+      "reasons": [
+        "capability check does not dominate sink (+8)",
+        "option name looks security-relevant (+10)"
+      ],
+      "manual_verdict": null,
+      "manual_reason": null
+    },
+    {
+      "frontier_score": 146.0,
+      "plugin_slug": "restaurant-reservations",
+      "active_installs": 10000,
+      "actor": "subscriber",
+      "entrypoint": "wp_ajax_rtb-welcome-add-menu-page",
+      "callback": "add_reservations_page",
+      "sink": "update_option",
+      "site": "restaurant-reservations/includes/InstallationWalkthrough.class.php:77",
+      "option_name": "rtb-settings",
+      "name_expr": "'rtb-settings'",
+      "name_unresolved": false,
+      "guard_state": "capability_nondominating",
+      "guards": [
+        "capability:manage_bookings (non-dominating)",
+        "nonce:rtb-getting-started"
+      ],
+      "option_relevance": "sensitive",
+      "source_paths": [
+        "reservations_page_title"
+      ],
+      "candidate_id": "cand-5157dad36313e5b8",
+      "sink_count": 1,
+      "option_names": [
+        "rtb-settings"
+      ],
+      "reasons": [
+        "capability check does not dominate sink (+8)",
+        "option name looks security-relevant (+10)"
+      ],
+      "manual_verdict": null,
+      "manual_reason": null
+    },
+    {
+      "frontier_score": 146.0,
+      "plugin_slug": "restaurant-reservations",
+      "active_installs": 10000,
+      "actor": "subscriber",
+      "entrypoint": "wp_ajax_rtb-welcome-set-schedule",
+      "callback": "set_schedule",
+      "sink": "update_option",
+      "site": "restaurant-reservations/includes/InstallationWalkthrough.class.php:94",
+      "option_name": "rtb-settings",
+      "name_expr": "'rtb-settings'",
+      "name_unresolved": false,
+      "guard_state": "capability_nondominating",
+      "guards": [
+        "capability:manage_bookings (non-dominating)",
+        "nonce:rtb-getting-started"
+      ],
+      "option_relevance": "sensitive",
+      "source_paths": [
+        "schedule_open"
+      ],
+      "candidate_id": "cand-14f92bb574bacd6e",
+      "sink_count": 1,
+      "option_names": [
+        "rtb-settings"
+      ],
+      "reasons": [
+        "capability check does not dominate sink (+8)",
+        "option name looks security-relevant (+10)"
+      ],
+      "manual_verdict": null,
+      "manual_reason": null
+    },
+    {
+      "frontier_score": 146.0,
+      "plugin_slug": "restaurant-reservations",
+      "active_installs": 10000,
+      "actor": "subscriber",
+      "entrypoint": "wp_ajax_rtb-welcome-set-options",
+      "callback": "set_options",
+      "sink": "update_option",
+      "site": "restaurant-reservations/includes/InstallationWalkthrough.class.php:112",
+      "option_name": "rtb-settings",
+      "name_expr": "'rtb-settings'",
+      "name_unresolved": false,
+      "guard_state": "capability_nondominating",
+      "guards": [
+        "capability:manage_bookings (non-dominating)",
+        "nonce:rtb-getting-started"
+      ],
+      "option_relevance": "sensitive",
+      "source_paths": [
+        "party_size_min"
+      ],
+      "candidate_id": "cand-177a6affbc3842cf",
+      "sink_count": 1,
+      "option_names": [
+        "rtb-settings"
+      ],
+      "reasons": [
+        "capability check does not dominate sink (+8)",
+        "option name looks security-relevant (+10)"
+      ],
+      "manual_verdict": null,
+      "manual_reason": null
+    },
+    {
+      "frontier_score": 143.0,
+      "plugin_slug": "gpt3-ai-content-generator",
+      "active_installs": 10000,
+      "actor": "subscriber",
+      "entrypoint": "wp_ajax_aipkit_save_enhancer_action",
+      "callback": "ajax_save_action",
+      "sink": "update_option",
+      "site": "gpt3-ai-content-generator/classes/post-enhancer/actions.php:1525",
+      "option_name": "aipkit_enhancer_actions",
+      "name_expr": "self::OPTION_NAME",
+      "name_unresolved": false,
+      "guard_state": "none",
+      "guards": [],
+      "option_relevance": "neutral",
+      "source_paths": [
+        "post"
+      ],
+      "candidate_id": "cand-36d4ac682042de04",
+      "sink_count": 1,
+      "option_names": [
+        "aipkit_enhancer_actions"
+      ],
+      "reasons": [
+        "no guards observed; check for delegated helper guard (+15)"
+      ],
+      "manual_verdict": null,
+      "manual_reason": null
+    },
+    {
+      "frontier_score": 143.0,
+      "plugin_slug": "gpt3-ai-content-generator",
+      "active_installs": 10000,
+      "actor": "subscriber",
+      "entrypoint": "wp_ajax_aipkit_delete_enhancer_action",
+      "callback": "ajax_delete_action",
+      "sink": "update_option",
+      "site": "gpt3-ai-content-generator/classes/post-enhancer/actions.php:1564",
+      "option_name": "aipkit_enhancer_actions",
+      "name_expr": "self::OPTION_NAME",
+      "name_unresolved": false,
+      "guard_state": "none",
+      "guards": [],
+      "option_relevance": "neutral",
+      "source_paths": [
+        "id"
+      ],
+      "candidate_id": "cand-75898535e718c5b7",
+      "sink_count": 1,
+      "option_names": [
+        "aipkit_enhancer_actions"
+      ],
+      "reasons": [
+        "no guards observed; check for delegated helper guard (+15)"
+      ],
+      "manual_verdict": null,
+      "manual_reason": null
+    },
+    {
+      "frontier_score": 142.0,
+      "plugin_slug": "restaurant-reservations",
+      "active_installs": 10000,
+      "actor": "subscriber",
+      "entrypoint": "wp_ajax_rtb-admin-ban-modal",
+      "callback": "ban_modal_ajax",
+      "sink": "update_option",
+      "site": "restaurant-reservations/includes/AdminBookings.class.php:805",
+      "option_name": "rtb-settings",
+      "name_expr": "'rtb-settings'",
+      "name_unresolved": false,
+      "guard_state": "capability_nondominating",
+      "guards": [
+        "capability:manage_bookings (non-dominating)",
+        "nonce:rtb-admin"
+      ],
+      "option_relevance": "sensitive",
+      "source_paths": [
+        "email"
+      ],
+      "candidate_id": "cand-13f7974ddc756d81",
+      "sink_count": 2,
+      "option_names": [
+        "rtb-settings"
+      ],
+      "reasons": [
+        "capability check does not dominate sink (+8)",
+        "option name looks security-relevant (+10)"
+      ],
+      "manual_verdict": null,
+      "manual_reason": null
+    },
+    {
+      "frontier_score": 142.0,
+      "plugin_slug": "xagio-seo",
+      "active_installs": 10000,
+      "actor": "subscriber",
+      "entrypoint": "admin_post_xagio_tracking_toggle",
+      "callback": "toggle",
+      "sink": "update_option",
+      "site": "xagio-seo/inc/xagio_tracking.php:216",
+      "option_name": "XAGIO_TRACKING_SITE_KEY",
+      "name_expr": "self::OPT_KEY",
+      "name_unresolved": false,
+      "guard_state": "capability_nondominating",
+      "guards": [
+        "capability:manage_options (non-dominating)",
+        "nonce:xagio_nonce"
+      ],
+      "option_relevance": "sensitive",
+      "source_paths": [
+        "enabled"
+      ],
+      "candidate_id": "cand-d248c47231e5ee8a",
+      "sink_count": 4,
+      "option_names": [
+        "XAGIO_TRACKING_SITE_KEY",
+        "XAGIO_TRACKING_SCRIPT",
+        "XAGIO_TRACKING_ACCOUNT",
+        "XAGIO_TRACKING_ENABLED"
+      ],
+      "reasons": [
+        "capability check does not dominate sink (+8)",
+        "option name looks security-relevant (+10)"
+      ],
+      "manual_verdict": "manual_live",
+      "manual_reason": "xagio_nonce printed by frontend review widget/shortcode form with no login or capability gate in template; subscriber-bound nonce reusable across nonce-only admin-post handlers. Conditional on review widget/shortcode placement."
+    },
+    {
+      "frontier_score": 139.0,
+      "plugin_slug": "advanced-iframe",
+      "active_installs": 40000,
+      "actor": "subscriber",
+      "entrypoint": "wp_ajax_aip_close_message_permanent",
+      "callback": "aip_close_message_permanent",
+      "sink": "update_option",
+      "site": "advanced-iframe/advanced-iframe.php:1463",
+      "option_name": "advancediFrameAdminOptions",
+      "name_expr": "$this->adminOptionsName",
+      "name_unresolved": false,
+      "guard_state": "nonce_only",
+      "guards": [
+        "nonce:aip-close-message-nonce"
+      ],
+      "option_relevance": "sensitive",
+      "source_paths": [
+        "id"
+      ],
+      "candidate_id": "cand-4266565dbef0b559",
+      "sink_count": 1,
+      "option_names": [
+        "advancediFrameAdminOptions"
+      ],
+      "reasons": [
+        "nonce only; check where it is minted (+5)",
+        "option name looks security-relevant (+10)"
+      ],
+      "manual_verdict": null,
+      "manual_reason": null
+    },
+    {
+      "frontier_score": 139.0,
+      "plugin_slug": "gpt3-ai-content-generator",
+      "active_installs": 10000,
+      "actor": "subscriber",
+      "entrypoint": "wp_ajax_aipkit_update_developer_credential",
+      "callback": "ajax_update_developer_credential",
+      "sink": "update_option",
+      "site": "gpt3-ai-content-generator/classes/settings/actions.php:274",
+      "option_name": "aipkit_options",
+      "name_expr": "'aipkit_options'",
+      "name_unresolved": false,
+      "guard_state": "none",
+      "guards": [],
+      "option_relevance": "neutral",
+      "source_paths": [
+        "credential"
+      ],
+      "candidate_id": "cand-7c55b8fbfddb0589",
+      "sink_count": 1,
+      "option_names": [
+        "aipkit_options"
+      ],
+      "reasons": [
+        "no guards observed; check for delegated helper guard (+15)"
+      ],
+      "manual_verdict": null,
+      "manual_reason": null
+    },
+    {
+      "frontier_score": 139.0,
+      "plugin_slug": "gpt3-ai-content-generator",
+      "active_installs": 10000,
+      "actor": "subscriber",
+      "entrypoint": "wp_ajax_aipkit_reorder_enhancer_actions",
+      "callback": "ajax_reorder_actions",
+      "sink": "update_option",
+      "site": "gpt3-ai-content-generator/classes/post-enhancer/actions.php:1426",
+      "option_name": "aipkit_enhancer_actions",
+      "name_expr": "self::OPTION_NAME",
+      "name_unresolved": false,
+      "guard_state": "none",
+      "guards": [],
+      "option_relevance": "neutral",
+      "source_paths": [
+        "post"
+      ],
+      "candidate_id": "cand-1b3687e6e5e0e1a2",
+      "sink_count": 1,
+      "option_names": [
+        "aipkit_enhancer_actions"
+      ],
+      "reasons": [
+        "no guards observed; check for delegated helper guard (+15)"
+      ],
+      "manual_verdict": null,
+      "manual_reason": null
+    },
+    {
+      "frontier_score": 134.0,
+      "plugin_slug": "gpt3-ai-content-generator",
+      "active_installs": 10000,
+      "actor": "anonymous",
+      "entrypoint": "aipkit/v1/chatbots/(?P<bot_id>\\d+)/embed-config",
+      "callback": "handle_request",
+      "sink": "update_option",
+      "site": "gpt3-ai-content-generator/classes/mcp/identity.php:92",
+      "option_name": "aipkit_mcp_reported",
+      "name_expr": "Registry::REPORTED_OPTION",
+      "name_unresolved": false,
+      "guard_state": "none",
+      "guards": [],
+      "option_relevance": "benign",
+      "source_paths": [
+        "messages"
+      ],
+      "candidate_id": "cand-c835c1654a5f739b",
+      "sink_count": 1,
+      "option_names": [
+        "aipkit_mcp_reported"
+      ],
+      "reasons": [
+        "no guards observed; check for delegated helper guard (+15)",
+        "option name looks benign (-20)",
+        "anonymous and unguarded (+5)"
+      ],
+      "manual_verdict": null,
+      "manual_reason": null
+    },
+    {
+      "frontier_score": 128.0,
+      "plugin_slug": "wp-maintenance-mode",
+      "active_installs": 400000,
+      "actor": "subscriber",
+      "entrypoint": "wp_ajax_wpmm_insert_template",
+      "callback": "insert_template",
+      "sink": "update_option",
+      "site": "wp-maintenance-mode/includes/classes/wp-maintenance-mode-admin.php:845",
+      "option_name": "wpmm_page_category",
+      "name_expr": "'wpmm_page_category'",
+      "name_unresolved": false,
+      "guard_state": "none",
+      "guards": [],
+      "option_relevance": "benign",
+      "source_paths": [
+        "category"
+      ],
+      "candidate_id": "cand-28627215fa973274",
+      "sink_count": 2,
+      "option_names": [
+        "wpmm_page_category",
+        "wpmm_fresh_install"
+      ],
+      "reasons": [
+        "no guards observed; check for delegated helper guard (+15)",
+        "option name looks benign (-20)"
+      ],
+      "manual_verdict": "manual_pending",
+      "manual_reason": "Nonce-only handler; nonces minted on plugin screen gated by wpmm_get_capability('settings'). Pending that function default."
+    }
+  ]
+}

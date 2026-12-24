@@ -1,0 +1,38 @@
+[
+  {
+    "plugin_slug": "funnelkit-stripe-woo-payment-gateway",
+    "entrypoint": "fkwcs/v1/webhook",
+    "verdict": "manual_kill",
+    "reason": "Stripe signature verification in handler; extractor does not model it. Option names are fixed status keys."
+  },
+  {
+    "plugin_slug": "wp-maintenance-mode",
+    "entrypoint": "wp_ajax_wpmm_update_sdk_options",
+    "verdict": "manual_kill",
+    "reason": "Both option values hardcoded (true, 'wp-maintenance-mode'); request controls no value."
+  },
+  {
+    "plugin_slug": "gpt3-ai-content-generator",
+    "entrypoint": "wp_ajax_aipkit_save_image_settings",
+    "verdict": "manual_kill",
+    "reason": "Delegated guard nonce plus user_can_access_module; get_default_permissions is administrator-only for every module."
+  },
+  {
+    "plugin_slug": "gpt3-ai-content-generator",
+    "entrypoint": "wp_ajax_aipkit_save_ai_forms_settings",
+    "verdict": "manual_kill",
+    "reason": "Delegated guard nonce plus user_can_access_module; get_default_permissions is administrator-only for every module."
+  },
+  {
+    "plugin_slug": "wp-maintenance-mode",
+    "entrypoint": "wp_ajax_wpmm_insert_template",
+    "verdict": "manual_pending",
+    "reason": "Nonce-only handler; nonces minted on plugin screen gated by wpmm_get_capability('settings'). Pending that function default."
+  },
+  {
+    "plugin_slug": "xagio-seo",
+    "entrypoint": "*",
+    "verdict": "manual_live",
+    "reason": "xagio_nonce printed by frontend review widget/shortcode form with no login or capability gate in template; subscriber-bound nonce reusable across nonce-only admin-post handlers. Conditional on review widget/shortcode placement."
+  }
+]

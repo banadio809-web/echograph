@@ -1,0 +1,243 @@
+{
+  "candidates": 10,
+  "entrypoints": 115,
+  "handlers_resolved": 115,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 0,
+  "name_control_counts": {
+    "value_only": 10
+  },
+  "out_of_scope_actor": 10,
+  "php_files": 856,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 70000,
+      "actor": "above_low",
+      "candidate_id": "cand-ef3bee9e89256562",
+      "entrypoint": "wp_ajax_jupiterx_core_cp_toggle_auto_updater",
+      "guards": [
+        "capability:manage_options",
+        "nonce:jupiterx_control_panel"
+      ],
+      "name_control": null,
+      "name_expr": "'jupiterx'",
+      "option_name": "jupiterx",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "jupiterx-core",
+      "score": 112.4,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "jupiterx-core/includes/utilities/options.php:52",
+      "source_path": "enable",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 70000,
+      "actor": "above_low",
+      "candidate_id": "cand-ad04ac0b974c755c",
+      "entrypoint": "wp_ajax_jupiterx_cp_register_license",
+      "guards": [
+        "capability:manage_options"
+      ],
+      "name_control": null,
+      "name_expr": "self::API_KEY_OPTION_NAME",
+      "option_name": "api_key",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "jupiterx-core",
+      "score": 112.4,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "jupiterx-core/includes/control-panel-2/includes/class-license.php:142",
+      "source_path": "email",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 70000,
+      "actor": "above_low",
+      "candidate_id": "cand-c06ade9070760cd1",
+      "entrypoint": "wp_ajax_jupiterx_cp_register_license",
+      "guards": [
+        "capability:manage_options"
+      ],
+      "name_control": null,
+      "name_expr": "self::ACCESS_TOKEN_OPTION_NAME",
+      "option_name": "api_access_token",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "jupiterx-core",
+      "score": 112.4,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "jupiterx-core/includes/control-panel-2/includes/class-license.php:143",
+      "source_path": "email",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 70000,
+      "actor": "above_low",
+      "candidate_id": "cand-af376304c3eb7e94",
+      "entrypoint": "wp_ajax_jupiterx_cp_register_license",
+      "guards": [
+        "capability:manage_options"
+      ],
+      "name_control": null,
+      "name_expr": "self::EMAIL_OPTION_NAME",
+      "option_name": "api_email",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "jupiterx-core",
+      "score": 112.4,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "jupiterx-core/includes/control-panel-2/includes/class-license.php:144",
+      "source_path": "email",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 70000,
+      "actor": "above_low",
+      "candidate_id": "cand-6e6d1e7e40f0c495",
+      "entrypoint": "wp_ajax_jupiterx_cp_register_license",
+      "guards": [
+        "capability:manage_options"
+      ],
+      "name_control": null,
+      "name_expr": "self::EXPIRY_OPTION_NAME",
+      "option_name": "api_expiry",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "jupiterx-core",
+      "score": 112.4,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "jupiterx-core/includes/control-panel-2/includes/class-license.php:145",
+      "source_path": "email",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 70000,
+      "actor": "above_low",
+      "candidate_id": "cand-91fdc7ac2480dac8",
+      "entrypoint": "wp_ajax_jupiterx_save_integrations",
+      "guards": [
+        "capability:manage_options",
+        "nonce:jupiterx_control_panel"
+      ],
+      "name_control": null,
+      "name_expr": "'elementor_' . $key",
+      "option_name": null,
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "jupiterx-core",
+      "score": 110.9,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "jupiterx-core/includes/control-panel-2/includes/class-integrations.php:91",
+      "source_path": "data",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 70000,
+      "actor": "above_low",
+      "candidate_id": "cand-ebaea07a21221d52",
+      "entrypoint": "wp_ajax_jupiterx_cp_register_license",
+      "guards": [
+        "capability:manage_options"
+      ],
+      "name_control": null,
+      "name_expr": "self::PURCHASE_CODE_OPTION_NAME",
+      "option_name": null,
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "jupiterx-core",
+      "score": 110.9,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "jupiterx-core/includes/control-panel-2/includes/class-license.php:141",
+      "source_path": "email",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 70000,
+      "actor": "above_low",
+      "candidate_id": "cand-955bc64b02f172e0",
+      "entrypoint": "wp_ajax_abb_install_template_procedure",
+      "guards": [
+        "capability:manage_options",
+        "nonce:jupiterx_control_panel"
+      ],
+      "name_control": null,
+      "name_expr": "'elementor_unfiltered_files_upload'",
+      "option_name": "elementor_unfiltered_files_upload",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "jupiterx-core",
+      "score": 108.4,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "jupiterx-core/includes/control-panel-2/includes/class-install-template.php:313",
+      "source_path": "template_id",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 70000,
+      "actor": "above_low",
+      "candidate_id": "cand-77ef1b85e5a16a37",
+      "entrypoint": "wp_ajax_jupiterx_cp_register_license",
+      "guards": [
+        "capability:manage_options"
+      ],
+      "name_control": null,
+      "name_expr": "self::IS_REGISTERED_ON_ANOTHER_DOMAIN_OPTION_NAME",
+      "option_name": "is_registered_on_another_domain",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "jupiterx-core",
+      "score": 108.4,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "jupiterx-core/includes/control-panel-2/includes/class-license.php:146",
+      "source_path": "api_key",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 70000,
+      "actor": "above_low",
+      "candidate_id": "cand-6dd806638c322fec",
+      "entrypoint": "wp_ajax_jupiterx_delete_custom_widget_area",
+      "guards": [
+        "capability:edit_theme_options",
+        "nonce:jupiterx-nonce"
+      ],
+      "name_control": null,
+      "name_expr": "'sidebars_widgets'",
+      "option_name": "sidebars_widgets",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "jupiterx-core",
+      "score": 108.4,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "jupiterx-core/includes/widget-area/functions.php:75",
+      "source_path": "id",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    }
+  ],
+  "unique_sinks": 10,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

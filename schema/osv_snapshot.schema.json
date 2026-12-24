@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wp-audit-harness.invalid/schema/osv_snapshot.schema.json",
+  "title": "Offline OSV advisory snapshot",
+  "type": "object",
+  "required": ["schema_version", "fetched_at", "content_sha256", "entries"],
+  "properties": {
+    "schema_version": { "const": "1.0.0" },
+    "fetched_at": { "type": "string", "format": "date-time" },
+    "content_sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+    "entries": {
+      "type": "array",
+      "items": { "type": "object" }
+    }
+  },
+  "additionalProperties": false
+}

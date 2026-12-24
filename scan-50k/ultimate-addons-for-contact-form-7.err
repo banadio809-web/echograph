@@ -1,0 +1,85 @@
+{
+  "candidates": 3,
+  "entrypoints": 25,
+  "handlers_resolved": 24,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 3,
+  "name_control_counts": {
+    "value_only": 3
+  },
+  "out_of_scope_actor": 0,
+  "php_files": 76,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 60000,
+      "actor": "subscriber",
+      "candidate_id": "cand-85d9c5cb35dea08b",
+      "entrypoint": "wp_ajax_uacf7_review_notice_callback",
+      "guards": [
+        "nonce:uacf7_review_notice_nonce"
+      ],
+      "name_control": null,
+      "name_expr": "'uacf7_review_notice_status'",
+      "option_name": "uacf7_review_notice_status",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "ultimate-addons-for-contact-form-7",
+      "score": 118.1,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "ultimate-addons-for-contact-form-7/inc/functions.php:391",
+      "source_path": "status",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 60000,
+      "actor": "subscriber",
+      "candidate_id": "cand-3f91d957373da8aa",
+      "entrypoint": "wp_ajax_uacf7_review_notice_callback",
+      "guards": [
+        "nonce:uacf7_review_notice_nonce"
+      ],
+      "name_control": null,
+      "name_expr": "'uacf7_review_notice_status'",
+      "option_name": "uacf7_review_notice_status",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "ultimate-addons-for-contact-form-7",
+      "score": 118.1,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "ultimate-addons-for-contact-form-7/inc/functions.php:393",
+      "source_path": "status",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 60000,
+      "actor": "subscriber",
+      "candidate_id": "cand-543dc509fe05cc26",
+      "entrypoint": "wp_ajax_uacf7_review_notice_callback",
+      "guards": [
+        "nonce:uacf7_review_notice_nonce"
+      ],
+      "name_control": null,
+      "name_expr": "'uacf7_review_notice_status'",
+      "option_name": "uacf7_review_notice_status",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "ultimate-addons-for-contact-form-7",
+      "score": 118.1,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "ultimate-addons-for-contact-form-7/inc/functions.php:398",
+      "source_path": "status",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    }
+  ],
+  "unique_sinks": 3,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

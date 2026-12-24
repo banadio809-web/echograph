@@ -1,0 +1,63 @@
+{
+  "candidates": 2,
+  "entrypoints": 62,
+  "handlers_resolved": 62,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 0,
+  "name_control_counts": {
+    "value_only": 2
+  },
+  "out_of_scope_actor": 2,
+  "php_files": 446,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 50000,
+      "actor": "above_low",
+      "candidate_id": "cand-31779587b49733c3",
+      "entrypoint": "user-registration/v1/form-templates/favorite",
+      "guards": [
+        "capability:manage_options"
+      ],
+      "name_control": null,
+      "name_expr": "'user_registration_user_favorite_templates'",
+      "option_name": "user_registration_user_favorite_templates",
+      "permission_callback": "array( __CLASS__, 'check_admin_permissions' )",
+      "permission_unresolved": false,
+      "plugin_slug": "user-registration",
+      "score": 107.8,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "user-registration/includes/log-handlers/RestApi/controllers/version1/class-ur-form-templates.php:247",
+      "source_path": "action",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 50000,
+      "actor": "above_low",
+      "candidate_id": "cand-e89ede9dca5106a0",
+      "entrypoint": "user-registration/v1/form-templates/favorite",
+      "guards": [
+        "capability:manage_options"
+      ],
+      "name_control": null,
+      "name_expr": "'user_registration_user_favorite_templates'",
+      "option_name": "user_registration_user_favorite_templates",
+      "permission_callback": "array( __CLASS__, 'check_admin_permissions' )",
+      "permission_unresolved": false,
+      "plugin_slug": "user-registration",
+      "score": 107.8,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "user-registration/includes/RestApi/controllers/version1/class-ur-form-templates.php:284",
+      "source_path": "action",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    }
+  ],
+  "unique_sinks": 2,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

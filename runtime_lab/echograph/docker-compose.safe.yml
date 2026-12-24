@@ -1,0 +1,11 @@
+# Safe-variant override: mount eg-fixture-sqli-safe alongside the
+# vulnerable fixture. Only one may be active at a time.
+#   docker compose -f docker-compose.yml -f docker-compose.safe.yml up -d --force-recreate wordpress
+#   docker compose exec wordpress wp plugin deactivate eg-fixture-sqli-vuln --allow-root
+#   docker compose exec wordpress wp plugin activate eg-fixture-sqli-safe --allow-root
+services:
+  wordpress:
+    environment:
+      EG_PLUGIN_PATH: /var/www/html/wp-content/plugins/eg-fixture-sqli-safe
+    volumes:
+      - ../../tests/fixtures/echograph/eg-fixture-sqli-safe:/var/www/html/wp-content/plugins/eg-fixture-sqli-safe:ro

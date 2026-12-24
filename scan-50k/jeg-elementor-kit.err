@@ -1,0 +1,131 @@
+{
+  "candidates": 5,
+  "entrypoints": 64,
+  "handlers_resolved": 64,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 0,
+  "name_control_counts": {
+    "full": 1,
+    "unknown": 1,
+    "value_only": 3
+  },
+  "out_of_scope_actor": 5,
+  "php_files": 3120,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 300000,
+      "actor": "above_low",
+      "candidate_id": "cand-23429ba5c31dc679",
+      "entrypoint": "jkit/v1/updateOption",
+      "guards": [
+        "capability:manage_options"
+      ],
+      "name_control": "full",
+      "name_expr": "$name",
+      "option_name": null,
+      "permission_callback": "jkit_permission_check_admin",
+      "permission_unresolved": false,
+      "plugin_slug": "jeg-elementor-kit",
+      "score": 128.5,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "jeg-elementor-kit/class/admin/class-api.php:1279",
+      "source_path": "option_name",
+      "strength": "arbitrary",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 300000,
+      "actor": "above_low",
+      "candidate_id": "cand-d386fc24aa299cc8",
+      "entrypoint": "jkit/v1/manageImage",
+      "guards": [
+        "capability:manage_options"
+      ],
+      "name_control": "unknown",
+      "name_expr": "$option_name",
+      "option_name": null,
+      "permission_callback": "jkit_permission_check_admin",
+      "permission_unresolved": false,
+      "plugin_slug": "jeg-elementor-kit",
+      "score": 116.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "jeg-elementor-kit/class/admin/class-api.php:2806",
+      "source_path": "demo",
+      "strength": "potential",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 300000,
+      "actor": "above_low",
+      "candidate_id": "cand-53ce4431411c2ff3",
+      "entrypoint": "jkit/v1/updateMailChimp",
+      "guards": [
+        "capability:manage_options"
+      ],
+      "name_control": null,
+      "name_expr": "'jkit_user_data'",
+      "option_name": "jkit_user_data",
+      "permission_callback": "jkit_permission_check_admin",
+      "permission_unresolved": false,
+      "plugin_slug": "jeg-elementor-kit",
+      "score": 113.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "jeg-elementor-kit/class/admin/class-api.php:1376",
+      "source_path": "mailchimp_api_key",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 300000,
+      "actor": "above_low",
+      "candidate_id": "cand-6f0e2e53bff2f214",
+      "entrypoint": "jkit/v1/manageDemo",
+      "guards": [
+        "capability:manage_options"
+      ],
+      "name_control": null,
+      "name_expr": "$option_name",
+      "option_name": null,
+      "permission_callback": "jkit_permission_check_admin",
+      "permission_unresolved": false,
+      "plugin_slug": "jeg-elementor-kit",
+      "score": 111.5,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "jeg-elementor-kit/class/admin/class-api.php:2765",
+      "source_path": "demo",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 300000,
+      "actor": "above_low",
+      "candidate_id": "cand-8729d95aaa27f994",
+      "entrypoint": "jkit/v1/manageFavorite",
+      "guards": [
+        "capability:manage_options"
+      ],
+      "name_control": null,
+      "name_expr": "$option_name",
+      "option_name": null,
+      "permission_callback": "jkit_permission_check_admin",
+      "permission_unresolved": false,
+      "plugin_slug": "jeg-elementor-kit",
+      "score": 111.5,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "jeg-elementor-kit/class/admin/class-api.php:2733",
+      "source_path": "demo",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    }
+  ],
+  "unique_sinks": 5,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

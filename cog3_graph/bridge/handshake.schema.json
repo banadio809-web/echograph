@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wp-audit-harness.invalid/php-bridge/handshake-1.0.0.json",
+  "title": "Cog 3 PHP parser worker handshake",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["frame_type", "protocol_version", "php_version", "parser_version", "memory_limit", "cgroup_mode", "capabilities"],
+  "properties": {
+    "frame_type": {"const": "handshake"},
+    "protocol_version": {"const": "1.0.0"},
+    "php_version": {"type": "string", "minLength": 1},
+    "parser_version": {"type": "string", "minLength": 1},
+    "memory_limit": {"type": "string", "minLength": 1},
+    "cgroup_mode": {"type": "string", "minLength": 1},
+    "capabilities": {"type": "array", "items": {"type": "string"}}
+  }
+}

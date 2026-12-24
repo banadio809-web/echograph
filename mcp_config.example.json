@@ -1,0 +1,37 @@
+{
+  "mcpServers": {
+    "wp-audit-harness-docker": {
+      "command": "docker",
+      "args": [
+        "run",
+        "-i",
+        "--rm",
+        "--network",
+        "none",
+        "--env",
+        "WP_AUDIT_ALLOWED_ROOTS=/plugins,/out,/cache",
+        "--read-only",
+        "--tmpfs",
+        "/tmp",
+        "-v",
+        "/path/to/plugins:/plugins:ro",
+        "-v",
+        "/path/to/out:/out:rw",
+        "-v",
+        "/path/to/cache:/cache:rw",
+        "--entrypoint",
+        "python3",
+        "wp-audit-harness:local",
+        "-m",
+        "wp_audit_harness.mcp_server"
+      ]
+    },
+    "wp-audit-harness-local": {
+      "command": "python3",
+      "args": ["-m", "wp_audit_harness.mcp_server"],
+      "env": {
+        "WP_AUDIT_ALLOWED_ROOTS": "/path/to/plugins,/path/to/out,/path/to/cache"
+      }
+    }
+  }
+}

@@ -1,0 +1,177 @@
+{
+  "candidates": 7,
+  "entrypoints": 49,
+  "handlers_resolved": 49,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 3,
+  "name_control_counts": {
+    "allowlisted": 1,
+    "value_only": 6
+  },
+  "out_of_scope_actor": 4,
+  "php_files": 123,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 80000,
+      "actor": "subscriber",
+      "candidate_id": "cand-b56afaa589fb29a8",
+      "entrypoint": "wp_ajax_wpmtst_challenge_hide",
+      "guards": [
+        "nonce:wpmtst-challenge"
+      ],
+      "name_control": null,
+      "name_expr": "'wpmtst-challenge'",
+      "option_name": "wpmtst-challenge",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "strong-testimonials",
+      "score": 118.6,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "strong-testimonials/admin/challenge/class-wpmtst-challenge-modal.php:98",
+      "source_path": "request",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 80000,
+      "actor": "subscriber",
+      "candidate_id": "cand-fa49ecf98b0cd33f",
+      "entrypoint": "admin_post_wpmtst_update_custom_fields",
+      "guards": [
+        "nonce:wpmtst_custom_fields_form"
+      ],
+      "name_control": null,
+      "name_expr": "'wpmtst_custom_forms'",
+      "option_name": "wpmtst_custom_forms",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "strong-testimonials",
+      "score": 118.6,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "strong-testimonials/admin/custom-fields.php:68",
+      "source_path": "form_id",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 80000,
+      "actor": "subscriber",
+      "candidate_id": "cand-be9e495b1376d769",
+      "entrypoint": "admin_post_wpmtst_update_custom_fields",
+      "guards": [
+        "nonce:wpmtst_custom_fields_form"
+      ],
+      "name_control": null,
+      "name_expr": "'wpmtst_custom_forms'",
+      "option_name": "wpmtst_custom_forms",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "strong-testimonials",
+      "score": 118.6,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "strong-testimonials/admin/custom-fields.php:144",
+      "source_path": "form_id",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 80000,
+      "actor": "above_low",
+      "candidate_id": "cand-0a5ac51d47f8cd4e",
+      "entrypoint": "wp_ajax_wpmtst_dismiss_notice",
+      "guards": [
+        "capability:manage_options",
+        "nonce:wpmtst-admin"
+      ],
+      "name_control": null,
+      "name_expr": "'wpmtst_admin_notices'",
+      "option_name": "wpmtst_admin_notices",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "strong-testimonials",
+      "score": 108.6,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "strong-testimonials/admin/admin-notices.php:83",
+      "source_path": "key",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 80000,
+      "actor": "above_low",
+      "candidate_id": "cand-6830fd291c406fc9",
+      "entrypoint": "wp_ajax_strong-testimonials_review",
+      "guards": [
+        "capability:manage_options",
+        "nonce:strong-testimonials-review"
+      ],
+      "name_control": null,
+      "name_expr": "'strong-testimonials-rate-time'",
+      "option_name": "strong-testimonials-rate-time",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "strong-testimonials",
+      "score": 108.6,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "strong-testimonials/admin/class-strong-testimonials-review.php:127",
+      "source_path": "request",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 80000,
+      "actor": "above_low",
+      "candidate_id": "cand-4452e182827ad4f1",
+      "entrypoint": "wp_ajax_wpmtst_save_view_sticky",
+      "guards": [
+        "capability:strong_testimonials_views",
+        "nonce:wpmtst-admin-script-nonce"
+      ],
+      "name_control": null,
+      "name_expr": "'wpmtst_sticky_views'",
+      "option_name": "wpmtst_sticky_views",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "strong-testimonials",
+      "score": 108.6,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "strong-testimonials/admin/views.php:831",
+      "source_path": "request",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 80000,
+      "actor": "above_low",
+      "candidate_id": "cand-ea09cc3358c55f42",
+      "entrypoint": "strong-testimonials/v1/general-settings",
+      "guards": [
+        "capability:manage_options"
+      ],
+      "name_control": "allowlisted",
+      "name_expr": "$option",
+      "option_name": null,
+      "permission_callback": "array( $this, 'settings_permissions_check' )",
+      "permission_unresolved": false,
+      "plugin_slug": "strong-testimonials",
+      "score": 108.1,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "strong-testimonials/admin/rest-api/class-strong-testimonials-rest-api-base.php:152",
+      "source_path": "rest_param",
+      "strength": "allowlisted",
+      "verdict": "out_of_scope_actor"
+    }
+  ],
+  "unique_sinks": 7,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

@@ -1,0 +1,109 @@
+{
+  "candidates": 4,
+  "entrypoints": 7,
+  "handlers_resolved": 7,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 3,
+  "name_control_counts": {
+    "full": 1,
+    "value_only": 3
+  },
+  "out_of_scope_actor": 1,
+  "php_files": 56,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 70000,
+      "actor": "above_low",
+      "candidate_id": "cand-2c57b03b77c2b078",
+      "entrypoint": "wp_ajax_xoo_admin_settings_import",
+      "guards": [
+        "capability:manage_options",
+        "nonce:xoo-ff-nonce"
+      ],
+      "name_control": "full",
+      "name_expr": "$key",
+      "option_name": null,
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "side-cart-woocommerce",
+      "score": 127.9,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "side-cart-woocommerce/includes/xoo-framework/admin/class-xoo-admin-settings.php:243",
+      "source_path": "import",
+      "strength": "arbitrary",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 70000,
+      "actor": "subscriber",
+      "candidate_id": "cand-0c6896fc2364f8b7",
+      "entrypoint": "wp_ajax_xoo_wsc_el_install",
+      "guards": [
+        "nonce:xoo-wsc-nonce"
+      ],
+      "name_control": null,
+      "name_expr": "'xoo-el-sy-options'",
+      "option_name": "xoo-el-sy-options",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "side-cart-woocommerce",
+      "score": 118.4,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "side-cart-woocommerce/admin/class-xoo-wsc-admin-settings.php:363",
+      "source_path": "request",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 70000,
+      "actor": "subscriber",
+      "candidate_id": "cand-acd0378acb4ed3d5",
+      "entrypoint": "wp_ajax_xoo_wsc_el_install",
+      "guards": [
+        "nonce:xoo-wsc-nonce"
+      ],
+      "name_control": null,
+      "name_expr": "'xoo-el-gl-options'",
+      "option_name": "xoo-el-gl-options",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "side-cart-woocommerce",
+      "score": 118.4,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "side-cart-woocommerce/admin/class-xoo-wsc-admin-settings.php:368",
+      "source_path": "request",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 70000,
+      "actor": "subscriber",
+      "candidate_id": "cand-4997a159eb3458c9",
+      "entrypoint": "wp_ajax_xoo_wsc_el_install",
+      "guards": [
+        "nonce:xoo-wsc-nonce"
+      ],
+      "name_control": null,
+      "name_expr": "'xoo-el-settings-init'",
+      "option_name": "xoo-el-settings-init",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "side-cart-woocommerce",
+      "score": 118.4,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "side-cart-woocommerce/admin/class-xoo-wsc-admin-settings.php:374",
+      "source_path": "request",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    }
+  ],
+  "unique_sinks": 4,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

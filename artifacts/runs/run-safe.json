@@ -1,0 +1,186 @@
+{
+  "actor": "anonymous",
+  "hypothesis_id": "H-21a18540c06f",
+  "obligations": {
+    "O1": {
+      "evidence": "dispatch wp_ajax_nopriv_eg_fixture_search observed",
+      "status": "supported"
+    },
+    "O2": {
+      "evidence": "benign token observed at plugin sink",
+      "status": "supported"
+    },
+    "O3": {
+      "evidence": "sink reached with token provenance",
+      "status": "supported"
+    },
+    "O4": {
+      "evidence": "no breakout oracle state; probe states contained_literal",
+      "status": "unsupported"
+    },
+    "O5": {
+      "evidence": "benign contained contained_literal and probes contained contained_literal; response same",
+      "status": "supported"
+    },
+    "O6": {
+      "evidence": "minimized replay pending Phase 5",
+      "status": "pending"
+    }
+  },
+  "oracle": "sql",
+  "plugin_slug": "eg-fixture-sqli-safe",
+  "runs": [
+    {
+      "agent_degraded": [],
+      "body_preview": "{\"success\":true,\"data\":[]}0",
+      "body_sha256": "a5c88217b590c990a3ca51e50baae08d585418d8d9e536ab02f30bb6bf8d6296",
+      "dispatch": [
+        "wp_ajax_nopriv_eg_fixture_search"
+      ],
+      "elapsed_seconds": 0.256,
+      "events": 6,
+      "observations": [
+        {
+          "oracle": {
+            "after": "{2986e62e392c73e830ab22f",
+            "inside_literal": true,
+            "oracle": "sql",
+            "state": "contained_literal",
+            "token_present": true
+          },
+          "seq": 3,
+          "site": {
+            "file": "/var/www/html/wp-content/plugins/eg-fixture-sqli-safe/eg-fixture-sqli-safe.php",
+            "line": 31
+          },
+          "site_scope": "plugin",
+          "target": "wpdb::get_results",
+          "transformation": "like_sql_escaped"
+        }
+      ],
+      "oracle_states": [
+        "contained_literal"
+      ],
+      "parameter": "q",
+      "status": 200,
+      "token": "eg_540152b44eea139b",
+      "variant": "benign"
+    },
+    {
+      "agent_degraded": [],
+      "body_preview": "{\"success\":true,\"data\":[]}0",
+      "body_sha256": "a5c88217b590c990a3ca51e50baae08d585418d8d9e536ab02f30bb6bf8d6296",
+      "dispatch": [
+        "wp_ajax_nopriv_eg_fixture_search"
+      ],
+      "elapsed_seconds": 0.737,
+      "events": 6,
+      "observations": [
+        {
+          "oracle": {
+            "after": "\\'{eca043eb88020c1ca168e",
+            "inside_literal": true,
+            "oracle": "sql",
+            "state": "contained_literal",
+            "token_present": true
+          },
+          "seq": 3,
+          "site": {
+            "file": "/var/www/html/wp-content/plugins/eg-fixture-sqli-safe/eg-fixture-sqli-safe.php",
+            "line": 31
+          },
+          "site_scope": "plugin",
+          "target": "wpdb::get_results",
+          "transformation": "like_sql_escaped"
+        }
+      ],
+      "oracle_states": [
+        "contained_literal"
+      ],
+      "parameter": "q",
+      "status": 200,
+      "token": "eg_5febbce674b6aadb",
+      "variant": "quote"
+    },
+    {
+      "agent_degraded": [],
+      "body_preview": "{\"success\":true,\"data\":[]}0",
+      "body_sha256": "a5c88217b590c990a3ca51e50baae08d585418d8d9e536ab02f30bb6bf8d6296",
+      "dispatch": [
+        "wp_ajax_nopriv_eg_fixture_search"
+      ],
+      "elapsed_seconds": 0.267,
+      "events": 6,
+      "observations": [
+        {
+          "oracle": {
+            "after": "\\'-- -{ac37a930af633f3e8",
+            "inside_literal": true,
+            "oracle": "sql",
+            "state": "contained_literal",
+            "token_present": true
+          },
+          "seq": 3,
+          "site": {
+            "file": "/var/www/html/wp-content/plugins/eg-fixture-sqli-safe/eg-fixture-sqli-safe.php",
+            "line": 31
+          },
+          "site_scope": "plugin",
+          "target": "wpdb::get_results",
+          "transformation": "like_sql_escaped"
+        }
+      ],
+      "oracle_states": [
+        "contained_literal"
+      ],
+      "parameter": "q",
+      "status": 200,
+      "token": "eg_1ce249a44f074b46",
+      "variant": "comment"
+    },
+    {
+      "agent_degraded": [],
+      "body_preview": "{\"success\":true,\"data\":[]}0",
+      "body_sha256": "a5c88217b590c990a3ca51e50baae08d585418d8d9e536ab02f30bb6bf8d6296",
+      "dispatch": [
+        "wp_ajax_nopriv_eg_fixture_search"
+      ],
+      "elapsed_seconds": 1.035,
+      "events": 6,
+      "observations": [
+        {
+          "oracle": {
+            "after": "\\' OR \\'1\\'=\\'1{caa519f4",
+            "inside_literal": true,
+            "oracle": "sql",
+            "state": "contained_literal",
+            "token_present": true
+          },
+          "seq": 3,
+          "site": {
+            "file": "/var/www/html/wp-content/plugins/eg-fixture-sqli-safe/eg-fixture-sqli-safe.php",
+            "line": 31
+          },
+          "site_scope": "plugin",
+          "target": "wpdb::get_results",
+          "transformation": "like_sql_escaped"
+        }
+      ],
+      "oracle_states": [
+        "contained_literal"
+      ],
+      "parameter": "q",
+      "status": 200,
+      "token": "eg_183bd4ba748acf0d",
+      "variant": "boolean"
+    }
+  ],
+  "template": {
+    "method": "POST",
+    "params": {
+      "action": "eg_fixture_search"
+    },
+    "path": "/wp-admin/admin-ajax.php"
+  },
+  "verdict": "refuted_candidate"
+}

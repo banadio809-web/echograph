@@ -1,0 +1,13 @@
+{
+  "registry_id": "own-bounty",
+  "version": "2026-12-01",
+  "description": "Plugins operating their own public bug bounty program. Wordfence closes these out of scope (Kadence lesson).",
+  "programs": {
+    "kadence-blocks": {
+      "vendor": "Kadence WP / StellarWP",
+      "program_type": "own_public_bounty",
+      "wordfence_out_of_scope": true,
+      "reason": "Plugin maintains its own public bounty program; closed out of scope at Wordfence (Kadence lesson)."
+    }
+  }
+}

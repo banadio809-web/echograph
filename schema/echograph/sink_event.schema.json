@@ -1,0 +1,68 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "EchoGraph Sink Event",
+  "type": "object",
+  "required": [
+    "event_id",
+    "execution_id",
+    "step",
+    "seq",
+    "kind",
+    "actor",
+    "guard_mode"
+  ],
+  "properties": {
+    "event_id": {
+      "type": "string"
+    },
+    "execution_id": {
+      "type": "string"
+    },
+    "step": {
+      "type": "integer"
+    },
+    "seq": {
+      "type": "integer"
+    },
+    "kind": {
+      "enum": [
+        "request_start",
+        "request_end",
+        "dispatch",
+        "sink",
+        "storage_write",
+        "storage_read",
+        "comparison",
+        "coverage",
+        "error",
+        "state_diff",
+        "agent_degraded"
+      ]
+    },
+    "target": {
+      "type": "string"
+    },
+    "site": {
+      "type": "object"
+    },
+    "actor": {
+      "type": "string"
+    },
+    "guard_mode": {
+      "enum": [
+        "enforced",
+        "bypassed_exploration"
+      ]
+    },
+    "args": {
+      "type": "array"
+    },
+    "stack": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "additionalProperties": true
+}

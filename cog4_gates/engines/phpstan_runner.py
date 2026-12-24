@@ -1,0 +1,146 @@
+"""Optional PHPStan adapter; normalized diagnostics are corroborating witnesses only."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import shutil
+import subprocess
+import tempfile
+from pathlib import Path
+from typing import Any
+
+from ..gates import canonicalize_path
+from ..models import CandidatePath
+
+
+def parse_phpstan_json(data: dict[str, Any], *, workspace: Path) -> list[CandidatePath]:
+    """Normalize PHPStan JSON diagnostics without assigning a vulnerability verdict."""
+    root = Path(workspace).resolve()
+    files = data.get("files", {})
+    if not isinstance(files, dict):
+        return []
+    witnesses: list[CandidatePath] = []
+    for raw_path, file_data in sorted(files.items()):
+        if not isinstance(file_data, dict):
+            continue
+        path = Path(str(raw_path))
+        if not path.is_absolute():
+            path = root / path
+        try:
+            relative = canonicalize_path(path.resolve().relative_to(root).as_posix())
+        except (OSError, ValueError):
+            continue
+        messages = file_data.get("messages", [])
+        if not isinstance(messages, list):
+            continue
+        for item in messages:
+            if not isinstance(item, dict):
+                continue
+            message = str(item.get("message", ""))
+            line = max(1, int(item.get("line", 1) or 1))
+            identifier = str(item.get("identifier", ""))
+            candidate_id = hashlib.sha256(
+                f"phpstan\0{relative}\0{line}\0{identifier}\0{message}".encode("utf-8")
+            ).hexdigest()[:24]
+            witnesses.append(
+                CandidatePath(
+                    id=f"phpstan_{candidate_id}",
+                    class_id="type_witness",
+                    engine="phpstan",
+                    canonical_file=relative,
+                    line=line,
+                    source_node="static_type_analysis",
+                    intermediates=[],
+                    sink_node=identifier or "phpstan_diagnostic",
+                    snippet=message,
+                    context="",
+                    metadata={
+                        "witness_kind": "phpstan_diagnostic",
+                        "identifier": identifier,
+                        "authoritative": False,
+                    },
+                )
+            )
+    return witnesses
+
+
+def run_phpstan(
+    workspace: Path,
+    *,
+    stubs_dir: Path | None = None,
+    rel_files: list[str] | None = None,
+    timeout_s: int = 120,
+) -> tuple[list[CandidatePath], list[str]]:
+    """Run PHPStan with a generated config that never loads plugin-controlled config."""
+    warnings: list[str] = []
+    binary = shutil.which("phpstan") or shutil.which("phpstan.phar")
+    if not binary:
+        return [], ["PHPStan binary not found on PATH; type witness unavailable (no safety conclusion)."]
+
+    root = Path(workspace).resolve()
+    targets: list[str]
+    if rel_files is None:
+        targets = [str(root)]
+    else:
+        targets = []
+        for rel_path in rel_files:
+            path = Path(rel_path)
+            if path.is_absolute() or any(part == ".." for part in str(rel_path).replace("\\", "/").split("/")):
+                raise ValueError(f"Changed file path must be workspace-relative: {rel_path!r}")
+            candidate = root / path
+            if candidate.is_symlink():
+                raise ValueError(f"Symlink changed file is not allowed: {rel_path!r}")
+            resolved = candidate.resolve()
+            try:
+                resolved.relative_to(root)
+            except ValueError as exc:
+                raise ValueError(f"Changed file escapes workspace: {rel_path!r}") from exc
+            if resolved.is_file():
+                targets.append(str(resolved))
+        targets = sorted(set(targets))
+        if not targets:
+            return [], ["No existing changed files were available for PHPStan; witness coverage is incomplete."]
+
+    try:
+        with tempfile.TemporaryDirectory(prefix="cog4_phpstan_") as temp_dir:
+            config_path = Path(temp_dir) / "phpstan.neon"
+            config_lines = ["parameters:", "  level: 0"]
+            stub_files = (
+                sorted(path for path in stubs_dir.rglob("*.php") if path.is_file() and not path.is_symlink())
+                if stubs_dir is not None and stubs_dir.is_dir()
+                else []
+            )
+            if stub_files:
+                config_lines.append("  scanFiles:")
+                config_lines.extend(f"    - {json.dumps(str(path.resolve()))}" for path in stub_files)
+            config_path.write_text("\n".join(config_lines) + "\n", encoding="utf-8")
+            command = [
+                binary,
+                "analyse",
+                f"--configuration={config_path}",
+                "--error-format=json",
+                "--no-progress",
+                *targets,
+            ]
+            process = subprocess.run(
+                command,
+                cwd=root,
+                capture_output=True,
+                text=True,
+                timeout=timeout_s,
+                check=False,
+            )
+        if not process.stdout.strip():
+            return [], [f"PHPStan returned no JSON output (exit {process.returncode}); witness is unknown."]
+        data = json.loads(process.stdout)
+        if not isinstance(data, dict):
+            return [], ["PHPStan output was not a JSON object; witness is unknown."]
+        if process.returncode not in {0, 1}:
+            warnings.append(f"PHPStan exited with status {process.returncode}; diagnostics may be incomplete.")
+        return parse_phpstan_json(data, workspace=root), warnings
+    except (subprocess.TimeoutExpired, json.JSONDecodeError, OSError) as exc:
+        return [], [f"PHPStan runner failed; type witness is unknown: {exc}"]
+
+
+__all__ = ["parse_phpstan_json", "run_phpstan"]

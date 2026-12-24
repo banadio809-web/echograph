@@ -1,0 +1,63 @@
+{
+  "candidates": 2,
+  "entrypoints": 60,
+  "handlers_resolved": 58,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 0,
+  "name_control_counts": {
+    "value_only": 2
+  },
+  "out_of_scope_actor": 2,
+  "php_files": 172,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 50000,
+      "actor": "above_low",
+      "candidate_id": "cand-324882c6a3b958cd",
+      "entrypoint": "$namespace/notices/pinned/(?P<id>[a-zA-Z0-9_-]+)",
+      "guards": [
+        "capability:ssa_manage_appointments"
+      ],
+      "name_control": null,
+      "name_expr": "'ssa_pinned_notices'",
+      "option_name": "ssa_pinned_notices",
+      "permission_callback": "array( $this, 'get_items_permissions_check' )",
+      "permission_unresolved": false,
+      "plugin_slug": "simply-schedule-appointments",
+      "score": 111.8,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "simply-schedule-appointments/includes/class-notices-api.php:232",
+      "source_path": "rest_param",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 50000,
+      "actor": "above_low",
+      "candidate_id": "cand-6b0a9e0171c996d1",
+      "entrypoint": "$namespace/notices/pinned/delete/(?P<id>[a-zA-Z0-9_-]+)",
+      "guards": [
+        "capability:ssa_manage_appointments"
+      ],
+      "name_control": null,
+      "name_expr": "'ssa_pinned_notices'",
+      "option_name": "ssa_pinned_notices",
+      "permission_callback": "array( $this, 'get_items_permissions_check' )",
+      "permission_unresolved": false,
+      "plugin_slug": "simply-schedule-appointments",
+      "score": 107.8,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "simply-schedule-appointments/includes/class-notices-api.php:263",
+      "source_path": "rest_param",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    }
+  ],
+  "unique_sinks": 2,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

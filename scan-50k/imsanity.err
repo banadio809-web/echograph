@@ -1,0 +1,67 @@
+{
+  "candidates": 2,
+  "entrypoints": 4,
+  "handlers_resolved": 4,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 2,
+  "name_control_counts": {
+    "value_only": 2
+  },
+  "out_of_scope_actor": 0,
+  "php_files": 7,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 200000,
+      "actor": "subscriber",
+      "candidate_id": "cand-fa9878ff2ef80d48",
+      "entrypoint": "wp_ajax_imsanity_resize_image",
+      "guards": [
+        "capability:dynamic:$permissions",
+        "nonce:imsanity-bulk",
+        "nonce:imsanity-manual-resize"
+      ],
+      "name_control": null,
+      "name_expr": "'imsanity_resume_id'",
+      "option_name": "imsanity_resume_id",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "imsanity",
+      "score": 123.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "imsanity/ajax.php:78",
+      "source_path": "id",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 200000,
+      "actor": "subscriber",
+      "candidate_id": "cand-26329b18f96f05d2",
+      "entrypoint": "wp_ajax_imsanity_bulk_complete",
+      "guards": [
+        "capability:dynamic:$permissions",
+        "nonce:imsanity-bulk",
+        "nonce:imsanity-manual-resize"
+      ],
+      "name_control": null,
+      "name_expr": "'imsanity_resume_id'",
+      "option_name": "imsanity_resume_id",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "imsanity",
+      "score": 119.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "imsanity/ajax.php:147",
+      "source_path": "request",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    }
+  ],
+  "unique_sinks": 2,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

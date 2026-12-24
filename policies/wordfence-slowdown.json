@@ -1,0 +1,89 @@
+{
+  "policy_id": "wordfence-slowdown",
+  "version": "2026-12-19-apex-port",
+  "program": "Wordfence Bug Bounty",
+  "tier": "temporary_slowdown",
+  "description": "Temporary slow-down 2026-12-15 to 2027-01-15: High Threat classes ONLY (APEX slowdown profile), 1,000+ installs, unauth/Subscriber/Customer. SQLi/stored XSS/etc NOT eligible.",
+  "active_window": {
+    "start_date": "2026-12-15",
+    "end_date": "2027-01-15",
+    "end_date_provisional": true,
+    "note": "Official end date unconfirmed; update end_date in this JSON without modifying engine code."
+  },
+  "allowed_roles": [
+    "unauth",
+    "subscriber",
+    "customer"
+  ],
+  "excluded_roles": [
+    "contributor",
+    "author",
+    "editor",
+    "shop_manager",
+    "administrator",
+    "unfiltered_html"
+  ],
+  "install_floors": {
+    "high_threat": {
+      "min_active_installs": 1000,
+      "requires_wp_org_listed_below": 0,
+      "premium_excluded_below": 1000
+    }
+  },
+  "class_tiers": {
+    "high_threat": [
+      "rce",
+      "arbitrary_file_upload",
+      "arbitrary_file_read",
+      "arbitrary_file_deletion",
+      "arbitrary_options_update",
+      "auth_bypass",
+      "priv_esc"
+    ]
+  },
+  "rejected_classes": [
+    "admin_notice_dismissal",
+    "arbitrary_content_deletion",
+    "arbitrary_plugin_installation",
+    "arbitrary_shortcode_execution",
+    "auth_bypass_non_admin",
+    "blind_ssrf",
+    "business_logic_pricing",
+    "cache_clearing",
+    "click_required_xss",
+    "csrf_minor",
+    "csrf_to_high_impact",
+    "csv_injection",
+    "directory_traversal",
+    "dos_unauth",
+    "full_path_disclosure",
+    "html_css_injection",
+    "idor",
+    "info_disclosure",
+    "lfi",
+    "limited_file_upload",
+    "minor_subscriber_write",
+    "missing_auth_state_change",
+    "open_redirect",
+    "path_traversal_limited",
+    "php_object_injection",
+    "php_object_injection_without_gadget",
+    "priv_esc_non_admin",
+    "reflected_xss",
+    "rfi",
+    "sensitive_data_exposure",
+    "sqli",
+    "ssrf",
+    "standalone_missing_auth",
+    "stored_xss",
+    "svg_upload_xss"
+  ],
+  "near_default_required": true,
+  "max_attack_complexity": "L",
+  "own_bounty_closes_scope": true,
+  "install_risk_rules": {
+    "nominal_threshold": 10000,
+    "floor_multiplier": 3.0,
+    "flag": "INSTALL-ELIGIBILITY-RISK"
+  }
+}

@@ -1,0 +1,199 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "EchoGraph Static Candidate",
+  "description": "Normalized source-to-sink path mapped from cog3 graph output or cog4 gate findings. This is the seam between static analysis and the hypothesis compiler.",
+  "type": "object",
+  "required": [
+    "plugin_slug",
+    "entrypoint",
+    "source",
+    "sink"
+  ],
+  "properties": {
+    "candidate_id": {
+      "type": "string"
+    },
+    "origin": {
+      "enum": [
+        "cog3_graph",
+        "cog4_gate",
+        "fixture",
+        "manual",
+        "echograph_adapter"
+      ]
+    },
+    "plugin_slug": {
+      "type": "string"
+    },
+    "plugin_version": {
+      "type": "string"
+    },
+    "source_sha256": {
+      "type": "string"
+    },
+    "actor": {
+      "type": "string"
+    },
+    "vuln_class_hint": {
+      "type": "string"
+    },
+    "entrypoint": {
+      "type": "object",
+      "required": [
+        "kind",
+        "id"
+      ],
+      "properties": {
+        "kind": {
+          "enum": [
+            "ajax",
+            "admin_post",
+            "rest",
+            "shortcode",
+            "cron",
+            "block",
+            "direct"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "callback": {
+          "type": "string"
+        },
+        "callback_state": {
+          "enum": [
+            "resolved",
+            "dynamic",
+            "unknown"
+          ]
+        },
+        "permission_callback": {
+          "type": "string"
+        }
+      }
+    },
+    "source": {
+      "type": "object",
+      "required": [
+        "path"
+      ],
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "superglobal",
+            "rest_param",
+            "header",
+            "file",
+            "shortcode_attr",
+            "block_attr",
+            "stored",
+            "remote"
+          ]
+        },
+        "type": {
+          "type": "string"
+        }
+      }
+    },
+    "sink": {
+      "type": "object",
+      "required": [
+        "target",
+        "site"
+      ],
+      "properties": {
+        "target": {
+          "type": "string"
+        },
+        "site": {
+          "type": "string"
+        },
+        "arg": {
+          "type": "integer"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "context_hint": {
+          "type": "string"
+        }
+      }
+    },
+    "static_path": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "sanitizers_observed": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "guards_observed": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "kind",
+          "dominates"
+        ],
+        "properties": {
+          "kind": {
+            "enum": [
+              "capability",
+              "nonce",
+              "permission_callback"
+            ]
+          },
+          "dominates": {
+            "type": "boolean"
+          },
+          "detail": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "storage_container": {
+      "type": "string"
+    },
+    "storage_chain": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "parameters": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "literals": {
+      "type": "object"
+    },
+    "static_confidence": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "novelty": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "evidence_refs": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "additionalProperties": true
+}

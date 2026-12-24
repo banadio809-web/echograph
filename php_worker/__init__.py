@@ -1,0 +1,1 @@
+"""Optional Composer package assets for the bounded PHP AST worker."""

@@ -1,0 +1,53 @@
+{
+  "schema_version": "1.0.0",
+  "fixtures": [
+    {
+      "path": "bridge/fixtures/cyclic-hooks.php",
+      "bytes": 163,
+      "sha256": "dc12db9193acaadb5ce463110c1e4062ff745e5f73a7c201bf6463671a133e3c",
+      "status": "ok",
+      "error_code": null,
+      "labels": ["cyclic_calls", "hook_registration"]
+    },
+    {
+      "path": "bridge/fixtures/mixed-html.php",
+      "bytes": 190,
+      "sha256": "8fad65c545cc4ce7b76a6fd5256d28817be5daaf2e6a14eb09aa351dc6cdfd36",
+      "status": "ok",
+      "error_code": null,
+      "labels": ["mixed_html_php"]
+    },
+    {
+      "path": "bridge/fixtures/recursive-source.php",
+      "bytes": 148,
+      "sha256": "390e866678f33bc59c5856fc338f2a34ccdc8d47180db07b147ff4cd9b3f82d3",
+      "status": "ok",
+      "error_code": null,
+      "labels": ["recursive_call_source_only"]
+    },
+    {
+      "path": "bridge/fixtures/runtime-looking-but-static.php",
+      "bytes": 122,
+      "sha256": "6fef61964ba54a4477d006a942eabe07a46aa1dc3962cb83219e3d4c3a2c7a7f",
+      "status": "ok",
+      "error_code": null,
+      "labels": ["infinite_loop_source_only", "no_execution"]
+    },
+    {
+      "path": "bridge/fixtures/syntax-error.php",
+      "bytes": 66,
+      "sha256": "8251d0de27df625c715739cbd7a4b74ffbd7d9490de0158cd730772004e7f96d",
+      "status": "partial",
+      "error_code": "E_PARSE_SYNTAX",
+      "labels": ["malformed_syntax"]
+    },
+    {
+      "path": "php_bridge/fixtures/include-paths.php",
+      "bytes": 254,
+      "sha256": "96cefcac98de602634ffa705b764fb03201d609d0281ea35a111f438206d1950",
+      "status": "ok",
+      "error_code": null,
+      "labels": ["include_path_constant", "plugin_dir_path", "dynamic_include", "traversal_rejected"]
+    }
+  ]
+}

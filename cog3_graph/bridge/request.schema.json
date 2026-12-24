@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wp-audit-harness.invalid/php-bridge/request-1.0.0.json",
+  "title": "Cog 3 PHP parser worker request",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "protocol_version", "operation", "request_id", "attempt", "plugin", "path",
+    "sha256", "bytes", "deadline_ms", "options", "source_b64"
+  ],
+  "properties": {
+    "protocol_version": {"const": "1.0.0"},
+    "operation": {"const": "analyze_file"},
+    "request_id": {"type": "string", "pattern": "^req_[a-f0-9]{32}$"},
+    "attempt": {"type": "integer", "minimum": 1},
+    "plugin": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["slug", "version"],
+      "properties": {
+        "slug": {"type": "string", "minLength": 1, "maxLength": 128},
+        "version": {"type": "string", "minLength": 1, "maxLength": 128}
+      }
+    },
+    "path": {"type": "string", "minLength": 1, "pattern": "^(?!/)(?!.*(?:^|/)\\.\\.(?:/|$))(?!.*\\\\).*\\.php$"},
+    "sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "bytes": {"type": "integer", "minimum": 0, "maximum": 12582912},
+    "deadline_ms": {"type": "integer", "minimum": 100, "maximum": 30000},
+    "options": {"type": "object", "additionalProperties": false},
+    "source_b64": {"type": "string", "contentEncoding": "base64"}
+  }
+}

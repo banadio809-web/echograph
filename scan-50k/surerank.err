@@ -1,0 +1,177 @@
+{
+  "candidates": 7,
+  "entrypoints": 77,
+  "handlers_resolved": 76,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 6,
+  "name_control_counts": {
+    "allowlisted": 1,
+    "value_only": 6
+  },
+  "out_of_scope_actor": 1,
+  "php_files": 284,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 300000,
+      "actor": "subscriber",
+      "candidate_id": "cand-6487bb396c0f5c42",
+      "entrypoint": "$this->get_api_namespace()/robots-txt",
+      "guards": [
+        "nonce:wp_rest"
+      ],
+      "name_control": null,
+      "name_expr": "SURERANK_ROBOTS_TXT_CONTENT",
+      "option_name": "surerank_robots_txt_content",
+      "permission_callback": "[ $this, 'validate_permission' ]",
+      "permission_unresolved": false,
+      "plugin_slug": "surerank",
+      "score": 123.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "surerank/inc/api/robots-txt.php:72",
+      "source_path": "robots_txt_content",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 300000,
+      "actor": "subscriber",
+      "candidate_id": "cand-c603472535d4378b",
+      "entrypoint": "$this->get_api_namespace()/nudges/disable",
+      "guards": [
+        "nonce:wp_rest"
+      ],
+      "name_control": null,
+      "name_expr": "SURERANK_NUDGES",
+      "option_name": "surerank_nudges",
+      "permission_callback": "[ $this, 'validate_permission' ]",
+      "permission_unresolved": false,
+      "plugin_slug": "surerank",
+      "score": 119.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "surerank/inc/modules/nudges/api.php:225",
+      "source_path": "type",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 300000,
+      "actor": "subscriber",
+      "candidate_id": "cand-fa7fb4a144637448",
+      "entrypoint": "$this->get_api_namespace()/schemas/generator",
+      "guards": [
+        "nonce:wp_rest"
+      ],
+      "name_control": null,
+      "name_expr": "'surerank_ai_schema_recommendation_used'",
+      "option_name": "surerank_ai_schema_recommendation_used",
+      "permission_callback": "[ $this, 'validate_permission' ]",
+      "permission_unresolved": false,
+      "plugin_slug": "surerank",
+      "score": 119.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "surerank/inc/schema/schemas-api.php:435",
+      "source_path": "post_type",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 300000,
+      "actor": "subscriber",
+      "candidate_id": "cand-0871d5efa311ddee",
+      "entrypoint": "$this->get_api_namespace()/schemas/recommendation-event",
+      "guards": [
+        "nonce:wp_rest"
+      ],
+      "name_control": "allowlisted",
+      "name_expr": "$option_name",
+      "option_name": null,
+      "permission_callback": "[ $this, 'validate_permission' ]",
+      "permission_unresolved": false,
+      "plugin_slug": "surerank",
+      "score": 119.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "surerank/inc/schema/schemas-api.php:475",
+      "source_path": "event_key",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 300000,
+      "actor": "subscriber",
+      "candidate_id": "cand-4f0fd84826937deb",
+      "entrypoint": "self::get_api_namespace()/rating/",
+      "guards": [
+        "nonce:wp_rest"
+      ],
+      "name_control": null,
+      "name_expr": "self::get_nps_id( strval( $request['plugin_slug'] ) )",
+      "option_name": null,
+      "permission_callback": "array( self::class, 'get_item_permissions_check' )",
+      "permission_unresolved": true,
+      "plugin_slug": "surerank",
+      "score": 118.2,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "surerank/inc/lib/nps-survey/classes/nps-survey-script.php:421",
+      "source_path": "nps_id",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 300000,
+      "actor": "subscriber",
+      "candidate_id": "cand-263fd0bab8d0f739",
+      "entrypoint": "self::get_api_namespace()/dismiss-nps-survey/",
+      "guards": [
+        "nonce:wp_rest"
+      ],
+      "name_control": null,
+      "name_expr": "self::get_nps_id( strval( $request['plugin_slug'] ) )",
+      "option_name": null,
+      "permission_callback": "array( self::class, 'get_item_permissions_check' )",
+      "permission_unresolved": true,
+      "plugin_slug": "surerank",
+      "score": 118.2,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "surerank/inc/lib/nps-survey/classes/nps-survey-script.php:487",
+      "source_path": "nps_id",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 300000,
+      "actor": "above_low",
+      "candidate_id": "cand-5a5adeb193349174",
+      "entrypoint": "$this->get_api_namespace()/generate-content",
+      "guards": [
+        "nonce:wp_rest",
+        "capability:dynamic:$taxonomy->cap->edit_terms",
+        "capability:edit_term",
+        "capability:edit_post"
+      ],
+      "name_control": null,
+      "name_expr": "'surerank_ai_content_used'",
+      "option_name": "surerank_ai_content_used",
+      "permission_callback": "[ $this, 'validate_permission' ]",
+      "permission_unresolved": false,
+      "plugin_slug": "surerank",
+      "score": 109.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "surerank/inc/modules/content-generation/api.php:237",
+      "source_path": "post_id",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    }
+  ],
+  "unique_sinks": 7,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

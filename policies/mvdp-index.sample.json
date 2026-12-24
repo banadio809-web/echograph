@@ -1,0 +1,10 @@
+{
+  "index_id": "patchstack-mvdp-index",
+  "updated_at": "2026-12-18T00:00:00Z",
+  "source": "sample-fixture-do-not-use-as-live-cache",
+  "note": "Copy to mvdp-index.json with a fresh updated_at timestamp from your sync job. Engine fails closed if mvdp-index.json is missing, corrupt, or older than 7 days.",
+  "slugs": [
+    "sample-mvdp-plugin",
+    "example-mvdp-forms"
+  ]
+}

@@ -1,0 +1,31 @@
+{
+  "fixture_id": "eg-fixture-sqli-vuln",
+  "pair_id": "sqli-search",
+  "variant": "vulnerable",
+  "plugin_slug": "eg-fixture-sqli-vuln",
+  "plugin_version": "1.0.0",
+  "vuln_class": "sqli",
+  "actor": "anonymous",
+  "entrypoint_kind": "ajax",
+  "entrypoint_id": "wp_ajax_nopriv_eg_fixture_search",
+  "source_path": "q",
+  "sink_kind": "sql",
+  "sink_target": "wpdb::get_results",
+  "context": "sql_literal",
+  "guard_expectation": "none_observed",
+  "expected_state": "proven",
+  "expected_obligations": {
+    "O1": "discharged",
+    "O2": "discharged",
+    "O3": "discharged",
+    "O4": "discharged",
+    "O5": "discharged",
+    "O6": "discharged"
+  },
+  "oracle": "sql",
+  "differentials": [
+    "benign_vs_probe"
+  ],
+  "label_source": "synthetic_fixture",
+  "label_confidence": 1.0
+}

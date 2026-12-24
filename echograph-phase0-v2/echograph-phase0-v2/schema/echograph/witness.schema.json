@@ -1,0 +1,65 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "EchoGraph Witness Bundle",
+  "type": "object",
+  "required": [
+    "witness_id",
+    "hypothesis_id",
+    "classification",
+    "plugin",
+    "environment",
+    "genome",
+    "oracle",
+    "differentials",
+    "replay",
+    "receipts"
+  ],
+  "properties": {
+    "witness_id": {
+      "type": "string"
+    },
+    "hypothesis_id": {
+      "type": "string"
+    },
+    "classification": {
+      "type": "string"
+    },
+    "plugin": {
+      "type": "object"
+    },
+    "environment": {
+      "type": "object"
+    },
+    "genome": {
+      "type": "object"
+    },
+    "sink_event_ref": {
+      "type": "string"
+    },
+    "oracle": {
+      "type": "object"
+    },
+    "differentials": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "graph_path": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "replay": {
+      "type": "object"
+    },
+    "receipts": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "additionalProperties": true
+}

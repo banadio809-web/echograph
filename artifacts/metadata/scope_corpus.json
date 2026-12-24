@@ -1,0 +1,919 @@
+{
+  "records": [
+    {
+      "active_installs": 2000000,
+      "download_link": "https://downloads.wordpress.org/plugin/wps-hide-login.1.9.24.zip",
+      "filename": "wps-hide-login.1.9.24.zip",
+      "last_updated": "2026-12-22 1:50pm GMT",
+      "num_ratings": 2115,
+      "rating": 96,
+      "sha256": "6bcec7323a6858b4b38a49422df4fbb806b87eb949a3d3fb7e667a2ee6be030b",
+      "slug": "wps-hide-login",
+      "status": "downloaded",
+      "version": "1.9.24"
+    },
+    {
+      "active_installs": 1000000,
+      "download_link": "https://downloads.wordpress.org/plugin/duplicator.5.3.1.zip",
+      "filename": "duplicator.5.3.1.zip",
+      "last_updated": "2026-12-22 2:14pm GMT",
+      "num_ratings": 4940,
+      "rating": 98,
+      "sha256": "830e4c784acd905bf1f7f53ce20e0245742842d03aab6518953b2fe6a2bcd696",
+      "slug": "duplicator",
+      "status": "downloaded",
+      "version": "5.3.1"
+    },
+    {
+      "active_installs": 400000,
+      "download_link": "https://downloads.wordpress.org/plugin/translatepress-multilingual.3.4.4.zip",
+      "filename": "translatepress-multilingual.3.4.4.zip",
+      "last_updated": "2026-12-22 4:27pm GMT",
+      "num_ratings": 1682,
+      "rating": 94,
+      "sha256": "ee8a30b016776af09f0ef41bf68181fe98af0f6847d7ee474aff3c383f7c3d29",
+      "slug": "translatepress-multilingual",
+      "status": "downloaded",
+      "version": "3.4.4"
+    },
+    {
+      "active_installs": 400000,
+      "download_link": "https://downloads.wordpress.org/plugin/wp-maintenance-mode.2.6.28.zip",
+      "filename": "wp-maintenance-mode.2.6.28.zip",
+      "last_updated": "2026-12-22 2:41pm GMT",
+      "num_ratings": 877,
+      "rating": 86,
+      "sha256": "c8f8136477f63762c6b66b10b9ef96bd440e0cd6622a3156645fe841b70595c0",
+      "slug": "wp-maintenance-mode",
+      "status": "downloaded",
+      "version": "2.6.28"
+    },
+    {
+      "active_installs": 400000,
+      "download_link": "https://downloads.wordpress.org/plugin/gosmtp.1.2.6.zip",
+      "filename": "gosmtp.1.2.6.zip",
+      "last_updated": "2026-12-22 2:32pm GMT",
+      "num_ratings": 9,
+      "rating": 84,
+      "sha256": "b274c93d613729c59965b2d2cfc5c4e1afa1b58691d6efab96b5113d5e565d85",
+      "slug": "gosmtp",
+      "status": "downloaded",
+      "version": "1.2.6"
+    },
+    {
+      "active_installs": 400000,
+      "download_link": "https://downloads.wordpress.org/plugin/backwpup.5.7.10.zip",
+      "filename": "backwpup.5.7.10.zip",
+      "last_updated": "2026-12-22 1:55pm GMT",
+      "num_ratings": 1323,
+      "rating": 80,
+      "sha256": "64d69ad388329b70ff17f59a583e0a50a340ef6a9e0bbf02cb42999db55c9b72",
+      "slug": "backwpup",
+      "status": "downloaded",
+      "version": "5.7.10"
+    },
+    {
+      "active_installs": 100000,
+      "download_link": "https://downloads.wordpress.org/plugin/flexible-shipping.6.13.13.zip",
+      "filename": "flexible-shipping.6.13.13.zip",
+      "last_updated": "2026-12-22 4:20pm GMT",
+      "num_ratings": 711,
+      "rating": 98,
+      "sha256": "6c29b999c9aac1f70ec4432a5727cdb9fdf3f8c93bf7e0e09f3362aa2bb36282",
+      "slug": "flexible-shipping",
+      "status": "downloaded",
+      "version": "6.13.13"
+    },
+    {
+      "active_installs": 100000,
+      "download_link": "https://downloads.wordpress.org/plugin/secure-custom-fields.6.9.13.zip",
+      "filename": "secure-custom-fields.6.9.13.zip",
+      "last_updated": "2026-12-22 4:04pm GMT",
+      "num_ratings": 69,
+      "rating": 96,
+      "sha256": "68241db37c077f5cba6eca79bb32e8016cb76b06518eedd808306c74e8ccdb62",
+      "slug": "secure-custom-fields",
+      "status": "downloaded",
+      "version": "6.9.13"
+    },
+    {
+      "active_installs": 50000,
+      "download_link": "https://downloads.wordpress.org/plugin/addons-for-divi.4.17.3.zip",
+      "filename": "addons-for-divi.4.17.3.zip",
+      "last_updated": "2026-12-22 4:28pm GMT",
+      "num_ratings": 116,
+      "rating": 94,
+      "sha256": "51ff455e0df600fa4601027f60c6ad255d5b55de242abd819e6f07220a3e06ef",
+      "slug": "addons-for-divi",
+      "status": "downloaded",
+      "version": "4.17.3"
+    },
+    {
+      "active_installs": 50000,
+      "download_link": "https://downloads.wordpress.org/plugin/csv-xml-import-for-acf.1.0.10.zip",
+      "filename": "csv-xml-import-for-acf.1.0.10.zip",
+      "last_updated": "2026-12-22 2:24pm GMT",
+      "num_ratings": 6,
+      "rating": 100,
+      "sha256": "e585727710a470c4629d9237b9d77ec0ea2328009d790f59b22fc1db74492cde",
+      "slug": "csv-xml-import-for-acf",
+      "status": "downloaded",
+      "version": "1.0.10"
+    },
+    {
+      "active_installs": 20000,
+      "download_link": "https://downloads.wordpress.org/plugin/wc-hide-shipping-methods.2.1.0.zip",
+      "filename": "wc-hide-shipping-methods.2.1.0.zip",
+      "last_updated": "2026-12-22 3:29pm GMT",
+      "num_ratings": 44,
+      "rating": 84,
+      "sha256": "8045dffa30b22f3e39de2be470a7f5692186f2749091d139f75abe35efdee0e8",
+      "slug": "wc-hide-shipping-methods",
+      "status": "downloaded",
+      "version": "2.1.0"
+    },
+    {
+      "active_installs": 20000,
+      "download_link": "https://downloads.wordpress.org/plugin/wp-maximum-execution-time-exceeded.1.0.4.zip",
+      "filename": "wp-maximum-execution-time-exceeded.1.0.4.zip",
+      "last_updated": "2026-12-22 2:56pm GMT",
+      "num_ratings": 9,
+      "rating": 96,
+      "sha256": "0b0027df5faa38459ea95de42a9910330f2aa6880965a3354c8e945edcd74e82",
+      "slug": "wp-maximum-execution-time-exceeded",
+      "status": "downloaded",
+      "version": "1.0.4"
+    },
+    {
+      "active_installs": 20000,
+      "download_link": "https://downloads.wordpress.org/plugin/woocommerce-xml-csv-product-import.2.0.1.zip",
+      "filename": "woocommerce-xml-csv-product-import.2.0.1.zip",
+      "last_updated": "2026-12-22 2:24pm GMT",
+      "num_ratings": 276,
+      "rating": 94,
+      "sha256": "e0cbe225b7d50b7da21ea9a7e967948241b014e591e99cb033c2be57f1025569",
+      "slug": "woocommerce-xml-csv-product-import",
+      "status": "downloaded",
+      "version": "2.0.1"
+    },
+    {
+      "active_installs": 10000,
+      "download_link": "https://downloads.wordpress.org/plugin/restaurant-reservations.2.11.0.zip",
+      "filename": "restaurant-reservations.2.11.0.zip",
+      "last_updated": "2026-12-22 5:01pm GMT",
+      "num_ratings": 211,
+      "rating": 94,
+      "sha256": "b05a90c30315cb7aa7137cd783b0f1d6d266c211aff85dfe928da4fe195662e9",
+      "slug": "restaurant-reservations",
+      "status": "downloaded",
+      "version": "2.11.0"
+    },
+    {
+      "active_installs": 10000,
+      "download_link": "https://downloads.wordpress.org/plugin/favorites.2.3.9.zip",
+      "filename": "favorites.2.3.9.zip",
+      "last_updated": "2026-12-22 4:29pm GMT",
+      "num_ratings": 133,
+      "rating": 92,
+      "sha256": "4a54e29ce134cfed5e7d02821a785573050b666fc4898bdf98aed29e020fcdde",
+      "slug": "favorites",
+      "status": "downloaded",
+      "version": "2.3.9"
+    },
+    {
+      "active_installs": 10000,
+      "download_link": "https://downloads.wordpress.org/plugin/funnelkit-stripe-woo-payment-gateway.1.18.0.1.zip",
+      "filename": "funnelkit-stripe-woo-payment-gateway.1.18.0.1.zip",
+      "last_updated": "2026-12-22 3:57pm GMT",
+      "num_ratings": 53,
+      "rating": 98,
+      "sha256": "39830956e055148f1f1905f50623c90d581fecb73be497936e5faaa89ad44259",
+      "slug": "funnelkit-stripe-woo-payment-gateway",
+      "status": "downloaded",
+      "version": "1.18.0.1"
+    },
+    {
+      "active_installs": 10000,
+      "download_link": "https://downloads.wordpress.org/plugin/xagio-seo.7.1.0.69.zip",
+      "filename": "xagio-seo.7.1.0.69.zip",
+      "last_updated": "2026-12-22 3:22pm GMT",
+      "num_ratings": 51,
+      "rating": 98,
+      "sha256": "c0c4092b9bc1581cea8d109afd0563311872c4af29b00568aa23c5030e3b8759",
+      "slug": "xagio-seo",
+      "status": "downloaded",
+      "version": "7.1.0.69"
+    },
+    {
+      "active_installs": 10000,
+      "download_link": "https://downloads.wordpress.org/plugin/wp-author-date-and-meta-remover.1.0.7.zip",
+      "filename": "wp-author-date-and-meta-remover.1.0.7.zip",
+      "last_updated": "2026-12-22 2:56pm GMT",
+      "num_ratings": 25,
+      "rating": 64,
+      "sha256": "944f2a7237930e869fedd2ddb679eebc5ca193f93d8ef139db5e61c04f5b3028",
+      "slug": "wp-author-date-and-meta-remover",
+      "status": "downloaded",
+      "version": "1.0.7"
+    },
+    {
+      "active_installs": 10000,
+      "download_link": "https://downloads.wordpress.org/plugin/gpt3-ai-content-generator.2.5.42.zip",
+      "filename": "gpt3-ai-content-generator.2.5.42.zip",
+      "last_updated": "2026-12-22 2:34pm GMT",
+      "num_ratings": 167,
+      "rating": 92,
+      "sha256": "32974c6131cdc537b58ae80a50a2a57b0d3b8c4ac50c096497d422f7dcedec45",
+      "slug": "gpt3-ai-content-generator",
+      "status": "downloaded",
+      "version": "2.5.42"
+    },
+    {
+      "active_installs": 10000,
+      "download_link": "https://downloads.wordpress.org/plugin/bellows-accordion-menu.1.4.4.zip",
+      "filename": "bellows-accordion-menu.1.4.4.zip",
+      "last_updated": "2026-12-22 2:12pm GMT",
+      "num_ratings": 23,
+      "rating": 100,
+      "sha256": "7428908b36bfa6f117949383539cf928bf0c333016eb90499471462d92515bbd",
+      "slug": "bellows-accordion-menu",
+      "status": "downloaded",
+      "version": "1.4.4"
+    },
+    {
+      "active_installs": 8000,
+      "download_link": "https://downloads.wordpress.org/plugin/gsheetconnector-for-elementor-forms.1.4.3.zip",
+      "filename": "gsheetconnector-for-elementor-forms.1.4.3.zip",
+      "last_updated": "2026-12-22 3:17pm GMT",
+      "num_ratings": 14,
+      "rating": 100,
+      "sha256": "a08d9f10ff1db7c45aff55905b8db834f18b367a953118e316255e413a52a90c",
+      "slug": "gsheetconnector-for-elementor-forms",
+      "status": "downloaded",
+      "version": "1.4.3"
+    },
+    {
+      "active_installs": 7000,
+      "download_link": "https://downloads.wordpress.org/plugin/image-regenerate-select-crop.9.0.3.zip",
+      "filename": "image-regenerate-select-crop.9.0.3.zip",
+      "last_updated": "2026-12-22 2:23pm GMT",
+      "num_ratings": 58,
+      "rating": 94,
+      "sha256": "d2d9cecf9f8669b201fa4cf06fa29082d2131138b369d52bfc081f7ec7f5c399",
+      "slug": "image-regenerate-select-crop",
+      "status": "downloaded",
+      "version": "9.0.3"
+    },
+    {
+      "active_installs": 7000,
+      "download_link": "https://downloads.wordpress.org/plugin/comments-from-facebook.2.7.3.zip",
+      "filename": "comments-from-facebook.2.7.3.zip",
+      "last_updated": "2026-12-22 1:56pm GMT",
+      "num_ratings": 42,
+      "rating": 86,
+      "sha256": "97ff8b63ba227af41650b870b8508ed91fbeb20c6a5805bfe0febf0e98c4f848",
+      "slug": "comments-from-facebook",
+      "status": "downloaded",
+      "version": "2.7.3"
+    },
+    {
+      "active_installs": 6000,
+      "download_link": "https://downloads.wordpress.org/plugin/design-upgrade-learndash.3.0.0.zip",
+      "filename": "design-upgrade-learndash.3.0.0.zip",
+      "last_updated": "2026-12-22 4:03pm GMT",
+      "num_ratings": 53,
+      "rating": 100,
+      "sha256": "0c3cf604172b75c333b4fee4033ab757964109a0aed1a0eecf59bd1de93f334d",
+      "slug": "design-upgrade-learndash",
+      "status": "downloaded",
+      "version": "3.0.0"
+    },
+    {
+      "active_installs": 6000,
+      "download_link": "https://downloads.wordpress.org/plugin/get-a-quote-button-for-woocommerce.6.7.6.zip",
+      "filename": "get-a-quote-button-for-woocommerce.6.7.6.zip",
+      "last_updated": "2026-12-22 2:12pm GMT",
+      "num_ratings": 25,
+      "rating": 100,
+      "sha256": "ec814ecd5414d0d96f60194165550d1f25c51b2c3c56ea7e1301758220d0b20b",
+      "slug": "get-a-quote-button-for-woocommerce",
+      "status": "downloaded",
+      "version": "6.7.6"
+    },
+    {
+      "active_installs": 6000,
+      "download_link": "https://downloads.wordpress.org/plugin/bbp-style-pack.6.5.7.zip",
+      "filename": "bbp-style-pack.6.5.7.zip",
+      "last_updated": "2026-12-22 1:53pm GMT",
+      "num_ratings": 100,
+      "rating": 98,
+      "sha256": "02c42c9c412e2995ccf6cbda45434e5e28383ea7f7b6f472ad3d6b8336befe65",
+      "slug": "bbp-style-pack",
+      "status": "downloaded",
+      "version": "6.5.7"
+    },
+    {
+      "active_installs": 5000,
+      "download_link": "https://downloads.wordpress.org/plugin/duplicate-pages-posts.1.5.zip",
+      "filename": "duplicate-pages-posts.1.5.zip",
+      "last_updated": "2026-12-22 4:46pm GMT",
+      "num_ratings": 16,
+      "rating": 100,
+      "sha256": "a3ab2919fd0eb4381a2a0f0cf1487b4d73072b128f6b19f127cc13a7050fab51",
+      "slug": "duplicate-pages-posts",
+      "status": "downloaded",
+      "version": "1.5"
+    },
+    {
+      "active_installs": 5000,
+      "download_link": "https://downloads.wordpress.org/plugin/fsm-custom-featured-image-caption.zip",
+      "filename": "fsm-custom-featured-image-caption.1.27.zip",
+      "last_updated": "2026-12-22 4:24pm GMT",
+      "num_ratings": 22,
+      "rating": 92,
+      "sha256": "47e8d7296d65ad6abc3181683fac9f00a78a202744ef8a2cbe3b177c93d47345",
+      "slug": "fsm-custom-featured-image-caption",
+      "status": "downloaded",
+      "version": "1.27"
+    },
+    {
+      "active_installs": 5000,
+      "download_link": "https://downloads.wordpress.org/plugin/activecampaign-for-woocommerce.3.1.3.zip",
+      "filename": "activecampaign-for-woocommerce.3.1.3.zip",
+      "last_updated": "2026-12-22 4:07pm GMT",
+      "num_ratings": 48,
+      "rating": 80,
+      "sha256": "bc71a94d62d5d2c7f5829b32e148e456a837d05d5b240fb9731c2dd47cdad8c3",
+      "slug": "activecampaign-for-woocommerce",
+      "status": "downloaded",
+      "version": "3.1.3"
+    },
+    {
+      "active_installs": 5000,
+      "download_link": "https://downloads.wordpress.org/plugin/like-box.0.8.48.zip",
+      "filename": "like-box.0.8.48.zip",
+      "last_updated": "2026-12-22 2:13pm GMT",
+      "num_ratings": 88,
+      "rating": 84,
+      "sha256": "39381debe5f290a31828a9ab66928af018153d8f1ecb346f4d050f9949d87fed",
+      "slug": "like-box",
+      "status": "downloaded",
+      "version": "0.8.48"
+    },
+    {
+      "active_installs": 4000,
+      "download_link": "https://downloads.wordpress.org/plugin/wpsso.22.10.1.zip",
+      "filename": "wpsso.22.10.1.zip",
+      "last_updated": "2026-12-22 4:58pm GMT",
+      "num_ratings": 306,
+      "rating": 92,
+      "sha256": "396984cc0112f6b61a1cc2d954ab1c38468cc34d98ffb7f79f9faefe744a5289",
+      "slug": "wpsso",
+      "status": "downloaded",
+      "version": "22.10.1"
+    },
+    {
+      "active_installs": 4000,
+      "download_link": "https://downloads.wordpress.org/plugin/organization-chart.1.8.0.zip",
+      "filename": "organization-chart.1.8.0.zip",
+      "last_updated": "2026-12-22 2:14pm GMT",
+      "num_ratings": 13,
+      "rating": 100,
+      "sha256": "1ddc84f7bc42d41ce6a12f139b84e1464e89a4009068e406a5d80aac7de82911",
+      "slug": "organization-chart",
+      "status": "downloaded",
+      "version": "1.8.0"
+    },
+    {
+      "active_installs": 3000,
+      "download_link": "https://downloads.wordpress.org/plugin/platnosci-online-blue-media.5.2.1.zip",
+      "filename": "platnosci-online-blue-media.5.2.1.zip",
+      "last_updated": "2026-12-22 4:48pm GMT",
+      "num_ratings": 7,
+      "rating": 42,
+      "sha256": "042123cccc536e80fd646a52bafa60b1659157eae6daca44636489bab59f346a",
+      "slug": "platnosci-online-blue-media",
+      "status": "downloaded",
+      "version": "5.2.1"
+    },
+    {
+      "active_installs": 3000,
+      "download_link": "https://downloads.wordpress.org/plugin/wpappninja.zip",
+      "filename": "wpappninja.11.100.zip",
+      "last_updated": "2026-12-22 4:42pm GMT",
+      "num_ratings": 162,
+      "rating": 96,
+      "sha256": "f4175d768ed16734d89a4c16591da39f8f545873f5c00e7665a813f8f3539d24",
+      "slug": "wpappninja",
+      "status": "downloaded",
+      "version": "11.100"
+    },
+    {
+      "active_installs": 3000,
+      "download_link": "https://downloads.wordpress.org/plugin/yaypricing.3.6.4.zip",
+      "filename": "yaypricing.3.6.4.zip",
+      "last_updated": "2026-12-22 4:21pm GMT",
+      "num_ratings": 72,
+      "rating": 100,
+      "sha256": "1e19dc0e03aa7c9c4ffdf9087bdc28a5130dbac5b6a8c8dd92cd9e96194d4940",
+      "slug": "yaypricing",
+      "status": "downloaded",
+      "version": "3.6.4"
+    },
+    {
+      "active_installs": 3000,
+      "download_link": "https://downloads.wordpress.org/plugin/vikrentcar.1.4.14.zip",
+      "filename": "vikrentcar.1.4.14.zip",
+      "last_updated": "2026-12-22 3:28pm GMT",
+      "num_ratings": 30,
+      "rating": 96,
+      "sha256": "96e1cdc65107579e6638daadf1fd3c41524824345302eb470d38782e421ab5db",
+      "slug": "vikrentcar",
+      "status": "downloaded",
+      "version": "1.4.14"
+    },
+    {
+      "active_installs": 3000,
+      "download_link": "https://downloads.wordpress.org/plugin/scrollsequence.1.6.4.zip",
+      "filename": "scrollsequence.1.6.4.zip",
+      "last_updated": "2026-12-22 2:31pm GMT",
+      "num_ratings": 19,
+      "rating": 92,
+      "sha256": "ea8bc628d0f8356dc864032c95a9c07e47093e64b3dc70aa35c1000180e20d49",
+      "slug": "scrollsequence",
+      "status": "downloaded",
+      "version": "1.6.4"
+    },
+    {
+      "active_installs": 3000,
+      "download_link": "https://downloads.wordpress.org/plugin/zettle-pos-integration.2.0.1.zip",
+      "filename": "zettle-pos-integration.2.0.1.zip",
+      "last_updated": "2026-12-22 1:50pm GMT",
+      "num_ratings": 22,
+      "rating": 72,
+      "sha256": "42b7d4beb59190c5b69d163dcdb69caefca6ed4815f0350f013e33937b017c06",
+      "slug": "zettle-pos-integration",
+      "status": "downloaded",
+      "version": "2.0.1"
+    },
+    {
+      "active_installs": 2000,
+      "download_link": "https://downloads.wordpress.org/plugin/waterwoo-pdf.5.0.0.zip",
+      "filename": "waterwoo-pdf.5.0.0.zip",
+      "last_updated": "2026-12-22 3:24pm GMT",
+      "num_ratings": 52,
+      "rating": 92,
+      "sha256": "04e82bd50d936207d055cf39c5f96ea7f2dcf96861b5dc407490b1c7ba0b4e31",
+      "slug": "waterwoo-pdf",
+      "status": "downloaded",
+      "version": "5.0.0"
+    },
+    {
+      "active_installs": 2000,
+      "download_link": "https://downloads.wordpress.org/plugin/wc-delete-product-images.3.1.zip",
+      "filename": "wc-delete-product-images.3.1.zip",
+      "last_updated": "2026-12-22 2:32pm GMT",
+      "num_ratings": 7,
+      "rating": 100,
+      "sha256": "074a143e63fb75db67e6bd1c9311f18b21913a4f0e1eef5fa01271ddaf06ca2f",
+      "slug": "wc-delete-product-images",
+      "status": "downloaded",
+      "version": "3.1"
+    },
+    {
+      "active_installs": 2000,
+      "download_link": "https://downloads.wordpress.org/plugin/codeflavors-vimeo-video-post-lite.2.3.7.4.zip",
+      "filename": "codeflavors-vimeo-video-post-lite.2.3.7.4.zip",
+      "last_updated": "2026-12-22 2:31pm GMT",
+      "num_ratings": 26,
+      "rating": 92,
+      "sha256": "11197cf67a21bba99374d223bc4a93ec6b89babd2f63f9969cc956bd98aa1d0d",
+      "slug": "codeflavors-vimeo-video-post-lite",
+      "status": "downloaded",
+      "version": "2.3.7.4"
+    },
+    {
+      "active_installs": 1000,
+      "download_link": "https://downloads.wordpress.org/plugin/simple-posts-ticker.2.0.0.zip",
+      "filename": "simple-posts-ticker.2.0.0.zip",
+      "last_updated": "2026-12-22 5:01pm GMT",
+      "num_ratings": 22,
+      "rating": 90,
+      "sha256": "d8acc9a35ba39367b04c6e13bdd7109018e7f9200814ad638946179de2e51923",
+      "slug": "simple-posts-ticker",
+      "status": "downloaded",
+      "version": "2.0.0"
+    },
+    {
+      "active_installs": 1000,
+      "download_link": "https://downloads.wordpress.org/plugin/wpgsi.3.9.1.zip",
+      "filename": "wpgsi.3.9.1.zip",
+      "last_updated": "2026-12-22 4:46pm GMT",
+      "num_ratings": 19,
+      "rating": 96,
+      "sha256": "834f550031310f3aac41269ed9b0052cfc0c18b9eb429e343f971d7a13ce3d02",
+      "slug": "wpgsi",
+      "status": "downloaded",
+      "version": "3.9.1"
+    },
+    {
+      "active_installs": 1000,
+      "download_link": "https://downloads.wordpress.org/plugin/pay-wp.2.3.5.zip",
+      "filename": "pay-wp.2.3.5.zip",
+      "last_updated": "2026-12-22 4:35pm GMT",
+      "num_ratings": 4,
+      "rating": 80,
+      "sha256": "a9b1a3708584885da2701dd8e63c6bbcbec77b3293b5f03856f993832a2bca6a",
+      "slug": "pay-wp",
+      "status": "downloaded",
+      "version": "2.3.5"
+    },
+    {
+      "active_installs": 1000,
+      "download_link": "https://downloads.wordpress.org/plugin/wc-venipak-shipping.1.32.0.zip",
+      "filename": "wc-venipak-shipping.1.32.0.zip",
+      "last_updated": "2026-12-22 2:40pm GMT",
+      "num_ratings": 6,
+      "rating": 46,
+      "sha256": "ed49567870b75c5afdbd25e01fd64b6bd3c6bbed2ccd1b8c68f6395894ecff31",
+      "slug": "wc-venipak-shipping",
+      "status": "downloaded",
+      "version": "1.32.0"
+    },
+    {
+      "active_installs": 1000,
+      "download_link": "https://downloads.wordpress.org/plugin/delete-unscaled-images.2.1.zip",
+      "filename": "delete-unscaled-images.2.1.zip",
+      "last_updated": "2026-12-22 2:32pm GMT",
+      "num_ratings": 6,
+      "rating": 100,
+      "sha256": "5c568f8658f4ff997322afaf13bf3cf7740542a35e0ea72d7df644b19e6100d7",
+      "slug": "delete-unscaled-images",
+      "status": "downloaded",
+      "version": "2.1"
+    },
+    {
+      "active_installs": 1000,
+      "download_link": "https://downloads.wordpress.org/plugin/funnelforms-free.5.0.12.zip",
+      "filename": "funnelforms-free.5.0.12.zip",
+      "last_updated": "2026-12-22 1:59pm GMT",
+      "num_ratings": 32,
+      "rating": 96,
+      "sha256": "dcf4259ca00ae437b9faf7f8e9a7243bdebb6379f461a4c59d8947903c987697",
+      "slug": "funnelforms-free",
+      "status": "downloaded",
+      "version": "5.0.12"
+    },
+    {
+      "active_installs": 1000,
+      "download_link": "https://downloads.wordpress.org/plugin/lightbox-popup.2.2.3.zip",
+      "filename": "lightbox-popup.2.2.3.zip",
+      "last_updated": "2026-12-22 1:59pm GMT",
+      "num_ratings": 12,
+      "rating": 66,
+      "sha256": "9afb9c73ffb32cc72684dca7b44dd08c999839ff5eb83b079148a6aa29c608ca",
+      "slug": "lightbox-popup",
+      "status": "downloaded",
+      "version": "2.2.3"
+    },
+    {
+      "active_installs": 1000,
+      "download_link": "https://downloads.wordpress.org/plugin/add-to-cart-button-labels-for-woocommerce.3.0.0.zip",
+      "filename": "add-to-cart-button-labels-for-woocommerce.3.0.0.zip",
+      "last_updated": "2026-12-22 1:54pm GMT",
+      "num_ratings": 6,
+      "rating": 100,
+      "sha256": "8a7bf067167cb2fa95c31fd761cbfb23a1a1656f1fb35c5cd247f04ba4fa3d68",
+      "slug": "add-to-cart-button-labels-for-woocommerce",
+      "status": "downloaded",
+      "version": "3.0.0"
+    },
+    {
+      "active_installs": 1000,
+      "download_link": "https://downloads.wordpress.org/plugin/virtuaria-pagseguro.3.8.2.zip",
+      "filename": "virtuaria-pagseguro.3.8.2.zip",
+      "last_updated": "2026-12-22 1:50pm GMT",
+      "num_ratings": 25,
+      "rating": 96,
+      "sha256": "27d451efaa26f2367c8c6a60062fb07d2af9e687643edfa4d96e063d8103fd1b",
+      "slug": "virtuaria-pagseguro",
+      "status": "downloaded",
+      "version": "3.8.2"
+    }
+  ],
+  "summary": {
+    "already_present": 0,
+    "below_min": 226,
+    "downloaded": 50,
+    "dry_run": false,
+    "errors": {},
+    "limit": 50,
+    "min_installs": 1000,
+    "pages_scanned": 3,
+    "plugins_scanned": 293,
+    "selected": 50,
+    "selected_slugs": [
+      {
+        "active_installs": 2000000,
+        "last_updated": "2026-12-22 1:50pm GMT",
+        "slug": "wps-hide-login",
+        "version": "1.9.24"
+      },
+      {
+        "active_installs": 1000000,
+        "last_updated": "2026-12-22 2:14pm GMT",
+        "slug": "duplicator",
+        "version": "5.3.1"
+      },
+      {
+        "active_installs": 400000,
+        "last_updated": "2026-12-22 4:27pm GMT",
+        "slug": "translatepress-multilingual",
+        "version": "3.4.4"
+      },
+      {
+        "active_installs": 400000,
+        "last_updated": "2026-12-22 2:41pm GMT",
+        "slug": "wp-maintenance-mode",
+        "version": "2.6.28"
+      },
+      {
+        "active_installs": 400000,
+        "last_updated": "2026-12-22 2:32pm GMT",
+        "slug": "gosmtp",
+        "version": "1.2.6"
+      },
+      {
+        "active_installs": 400000,
+        "last_updated": "2026-12-22 1:55pm GMT",
+        "slug": "backwpup",
+        "version": "5.7.10"
+      },
+      {
+        "active_installs": 100000,
+        "last_updated": "2026-12-22 4:20pm GMT",
+        "slug": "flexible-shipping",
+        "version": "6.13.13"
+      },
+      {
+        "active_installs": 100000,
+        "last_updated": "2026-12-22 4:04pm GMT",
+        "slug": "secure-custom-fields",
+        "version": "6.9.13"
+      },
+      {
+        "active_installs": 50000,
+        "last_updated": "2026-12-22 4:28pm GMT",
+        "slug": "addons-for-divi",
+        "version": "4.17.3"
+      },
+      {
+        "active_installs": 50000,
+        "last_updated": "2026-12-22 2:24pm GMT",
+        "slug": "csv-xml-import-for-acf",
+        "version": "1.0.10"
+      },
+      {
+        "active_installs": 20000,
+        "last_updated": "2026-12-22 3:29pm GMT",
+        "slug": "wc-hide-shipping-methods",
+        "version": "2.1.0"
+      },
+      {
+        "active_installs": 20000,
+        "last_updated": "2026-12-22 2:56pm GMT",
+        "slug": "wp-maximum-execution-time-exceeded",
+        "version": "1.0.4"
+      },
+      {
+        "active_installs": 20000,
+        "last_updated": "2026-12-22 2:24pm GMT",
+        "slug": "woocommerce-xml-csv-product-import",
+        "version": "2.0.1"
+      },
+      {
+        "active_installs": 10000,
+        "last_updated": "2026-12-22 5:01pm GMT",
+        "slug": "restaurant-reservations",
+        "version": "2.11.0"
+      },
+      {
+        "active_installs": 10000,
+        "last_updated": "2026-12-22 4:29pm GMT",
+        "slug": "favorites",
+        "version": "2.3.9"
+      },
+      {
+        "active_installs": 10000,
+        "last_updated": "2026-12-22 3:57pm GMT",
+        "slug": "funnelkit-stripe-woo-payment-gateway",
+        "version": "1.18.0.1"
+      },
+      {
+        "active_installs": 10000,
+        "last_updated": "2026-12-22 3:22pm GMT",
+        "slug": "xagio-seo",
+        "version": "7.1.0.69"
+      },
+      {
+        "active_installs": 10000,
+        "last_updated": "2026-12-22 2:56pm GMT",
+        "slug": "wp-author-date-and-meta-remover",
+        "version": "1.0.7"
+      },
+      {
+        "active_installs": 10000,
+        "last_updated": "2026-12-22 2:34pm GMT",
+        "slug": "gpt3-ai-content-generator",
+        "version": "2.5.42"
+      },
+      {
+        "active_installs": 10000,
+        "last_updated": "2026-12-22 2:12pm GMT",
+        "slug": "bellows-accordion-menu",
+        "version": "1.4.4"
+      },
+      {
+        "active_installs": 8000,
+        "last_updated": "2026-12-22 3:17pm GMT",
+        "slug": "gsheetconnector-for-elementor-forms",
+        "version": "1.4.3"
+      },
+      {
+        "active_installs": 7000,
+        "last_updated": "2026-12-22 2:23pm GMT",
+        "slug": "image-regenerate-select-crop",
+        "version": "9.0.3"
+      },
+      {
+        "active_installs": 7000,
+        "last_updated": "2026-12-22 1:56pm GMT",
+        "slug": "comments-from-facebook",
+        "version": "2.7.3"
+      },
+      {
+        "active_installs": 6000,
+        "last_updated": "2026-12-22 4:03pm GMT",
+        "slug": "design-upgrade-learndash",
+        "version": "3.0.0"
+      },
+      {
+        "active_installs": 6000,
+        "last_updated": "2026-12-22 2:12pm GMT",
+        "slug": "get-a-quote-button-for-woocommerce",
+        "version": "6.7.6"
+      },
+      {
+        "active_installs": 6000,
+        "last_updated": "2026-12-22 1:53pm GMT",
+        "slug": "bbp-style-pack",
+        "version": "6.5.7"
+      },
+      {
+        "active_installs": 5000,
+        "last_updated": "2026-12-22 4:46pm GMT",
+        "slug": "duplicate-pages-posts",
+        "version": "1.5"
+      },
+      {
+        "active_installs": 5000,
+        "last_updated": "2026-12-22 4:24pm GMT",
+        "slug": "fsm-custom-featured-image-caption",
+        "version": "1.27"
+      },
+      {
+        "active_installs": 5000,
+        "last_updated": "2026-12-22 4:07pm GMT",
+        "slug": "activecampaign-for-woocommerce",
+        "version": "3.1.3"
+      },
+      {
+        "active_installs": 5000,
+        "last_updated": "2026-12-22 2:13pm GMT",
+        "slug": "like-box",
+        "version": "0.8.48"
+      },
+      {
+        "active_installs": 4000,
+        "last_updated": "2026-12-22 4:58pm GMT",
+        "slug": "wpsso",
+        "version": "22.10.1"
+      },
+      {
+        "active_installs": 4000,
+        "last_updated": "2026-12-22 2:14pm GMT",
+        "slug": "organization-chart",
+        "version": "1.8.0"
+      },
+      {
+        "active_installs": 3000,
+        "last_updated": "2026-12-22 4:48pm GMT",
+        "slug": "platnosci-online-blue-media",
+        "version": "5.2.1"
+      },
+      {
+        "active_installs": 3000,
+        "last_updated": "2026-12-22 4:42pm GMT",
+        "slug": "wpappninja",
+        "version": "11.100"
+      },
+      {
+        "active_installs": 3000,
+        "last_updated": "2026-12-22 4:21pm GMT",
+        "slug": "yaypricing",
+        "version": "3.6.4"
+      },
+      {
+        "active_installs": 3000,
+        "last_updated": "2026-12-22 3:28pm GMT",
+        "slug": "vikrentcar",
+        "version": "1.4.14"
+      },
+      {
+        "active_installs": 3000,
+        "last_updated": "2026-12-22 2:31pm GMT",
+        "slug": "scrollsequence",
+        "version": "1.6.4"
+      },
+      {
+        "active_installs": 3000,
+        "last_updated": "2026-12-22 1:50pm GMT",
+        "slug": "zettle-pos-integration",
+        "version": "2.0.1"
+      },
+      {
+        "active_installs": 2000,
+        "last_updated": "2026-12-22 3:24pm GMT",
+        "slug": "waterwoo-pdf",
+        "version": "5.0.0"
+      },
+      {
+        "active_installs": 2000,
+        "last_updated": "2026-12-22 2:32pm GMT",
+        "slug": "wc-delete-product-images",
+        "version": "3.1"
+      },
+      {
+        "active_installs": 2000,
+        "last_updated": "2026-12-22 2:31pm GMT",
+        "slug": "codeflavors-vimeo-video-post-lite",
+        "version": "2.3.7.4"
+      },
+      {
+        "active_installs": 1000,
+        "last_updated": "2026-12-22 5:01pm GMT",
+        "slug": "simple-posts-ticker",
+        "version": "2.0.0"
+      },
+      {
+        "active_installs": 1000,
+        "last_updated": "2026-12-22 4:46pm GMT",
+        "slug": "wpgsi",
+        "version": "3.9.1"
+      },
+      {
+        "active_installs": 1000,
+        "last_updated": "2026-12-22 4:35pm GMT",
+        "slug": "pay-wp",
+        "version": "2.3.5"
+      },
+      {
+        "active_installs": 1000,
+        "last_updated": "2026-12-22 2:40pm GMT",
+        "slug": "wc-venipak-shipping",
+        "version": "1.32.0"
+      },
+      {
+        "active_installs": 1000,
+        "last_updated": "2026-12-22 2:32pm GMT",
+        "slug": "delete-unscaled-images",
+        "version": "2.1"
+      },
+      {
+        "active_installs": 1000,
+        "last_updated": "2026-12-22 1:59pm GMT",
+        "slug": "funnelforms-free",
+        "version": "5.0.12"
+      },
+      {
+        "active_installs": 1000,
+        "last_updated": "2026-12-22 1:59pm GMT",
+        "slug": "lightbox-popup",
+        "version": "2.2.3"
+      },
+      {
+        "active_installs": 1000,
+        "last_updated": "2026-12-22 1:54pm GMT",
+        "slug": "add-to-cart-button-labels-for-woocommerce",
+        "version": "3.0.0"
+      },
+      {
+        "active_installs": 1000,
+        "last_updated": "2026-12-22 1:50pm GMT",
+        "slug": "virtuaria-pagseguro",
+        "version": "3.8.2"
+      }
+    ],
+    "skipped_known": 0
+  }
+}

@@ -1,0 +1,130 @@
+{
+  "candidates": 5,
+  "entrypoints": 18,
+  "handlers_resolved": 18,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 4,
+  "name_control_counts": {
+    "value_only": 5
+  },
+  "out_of_scope_actor": 1,
+  "php_files": 94,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 60000,
+      "actor": "subscriber",
+      "candidate_id": "cand-acc8e4e4311c25ee",
+      "entrypoint": "wp_ajax_sbtt_review_notice_consent_update",
+      "guards": [
+        "nonce:sbtt-nonce"
+      ],
+      "name_control": null,
+      "name_expr": "'sbtt_review_consent'",
+      "option_name": "sbtt_review_consent",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "feeds-for-tiktok",
+      "score": 122.1,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "feeds-for-tiktok/inc/Common/Services/NewUserService.php:204",
+      "source_path": "consent",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 60000,
+      "actor": "subscriber",
+      "candidate_id": "cand-800b78893fb4071a",
+      "entrypoint": "wp_ajax_sbtt_dashboard_notification_dismiss",
+      "guards": [
+        "nonce:sbtt-nonce"
+      ],
+      "name_control": null,
+      "name_expr": "$this->getOptionName()",
+      "option_name": null,
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "feeds-for-tiktok",
+      "score": 120.6,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "feeds-for-tiktok/inc/Common/Services/NotificationService.php:372",
+      "source_path": "id",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 60000,
+      "actor": "subscriber",
+      "candidate_id": "cand-73ae54d6d85eefde",
+      "entrypoint": "wp_ajax_sbtt_review_notice_consent_update",
+      "guards": [
+        "nonce:sbtt-nonce"
+      ],
+      "name_control": null,
+      "name_expr": "'sbtt_rating_notice'",
+      "option_name": "sbtt_rating_notice",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "feeds-for-tiktok",
+      "score": 118.1,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "feeds-for-tiktok/inc/Common/Services/NewUserService.php:208",
+      "source_path": "consent",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 60000,
+      "actor": "subscriber",
+      "candidate_id": "cand-331f441d65178ea2",
+      "entrypoint": "wp_ajax_sbtt_review_notice_consent_update",
+      "guards": [
+        "nonce:sbtt-nonce"
+      ],
+      "name_control": null,
+      "name_expr": "'sbtt_statuses'",
+      "option_name": "sbtt_statuses",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "feeds-for-tiktok",
+      "score": 118.1,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "feeds-for-tiktok/inc/Common/Services/NewUserService.php:210",
+      "source_path": "consent",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 60000,
+      "actor": "above_low",
+      "candidate_id": "cand-7a7359af36c373eb",
+      "entrypoint": "wp_ajax_sbtt_maybe_upgrade_redirect",
+      "guards": [
+        "capability:install_plugins",
+        "nonce:sbtt-admin"
+      ],
+      "name_control": null,
+      "name_expr": "'sbtt_one_click_upgrade'",
+      "option_name": "sbtt_one_click_upgrade",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "feeds-for-tiktok",
+      "score": 108.1,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "feeds-for-tiktok/inc/Common/Services/PluginUpgraderService.php:233",
+      "source_path": "license_key",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    }
+  ],
+  "unique_sinks": 5,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

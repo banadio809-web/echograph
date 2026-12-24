@@ -1,0 +1,86 @@
+{
+  "candidates": 3,
+  "entrypoints": 19,
+  "handlers_resolved": 19,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 0,
+  "name_control_counts": {
+    "allowlisted": 1,
+    "value_only": 2
+  },
+  "out_of_scope_actor": 3,
+  "php_files": 72,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 200000,
+      "actor": "above_low",
+      "candidate_id": "cand-e47155a2edea9e9b",
+      "entrypoint": "generateblocks/v/settings/",
+      "guards": [
+        "capability:manage_options"
+      ],
+      "name_control": null,
+      "name_expr": "'generateblocks'",
+      "option_name": "generateblocks",
+      "permission_callback": "array( $this, 'update_settings_permission' )",
+      "permission_unresolved": false,
+      "plugin_slug": "generateblocks",
+      "score": 113.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "generateblocks/includes/class-rest.php:207",
+      "source_path": "settings",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 200000,
+      "actor": "above_low",
+      "candidate_id": "cand-d1bd6d046aa7691a",
+      "entrypoint": "generateblocks/v1/pattern-library/libraries/save",
+      "guards": [
+        "capability:manage_options"
+      ],
+      "name_control": null,
+      "name_expr": "'generateblocks_pattern_libraries'",
+      "option_name": "generateblocks_pattern_libraries",
+      "permission_callback": "array( $this, 'manage_options_permission' )",
+      "permission_unresolved": false,
+      "plugin_slug": "generateblocks",
+      "score": 113.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "generateblocks/includes/pattern-library/class-pattern-library-rest.php:180",
+      "source_path": "data",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 200000,
+      "actor": "above_low",
+      "candidate_id": "cand-3c330c1f3c5393b7",
+      "entrypoint": "generateblocks/v/setting/",
+      "guards": [
+        "capability:manage_options"
+      ],
+      "name_control": "allowlisted",
+      "name_expr": "$name",
+      "option_name": null,
+      "permission_callback": "array( $this, 'update_settings_permission' )",
+      "permission_unresolved": false,
+      "plugin_slug": "generateblocks",
+      "score": 108.5,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "generateblocks/includes/class-rest.php:169",
+      "source_path": "name",
+      "strength": "allowlisted",
+      "verdict": "out_of_scope_actor"
+    }
+  ],
+  "unique_sinks": 3,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

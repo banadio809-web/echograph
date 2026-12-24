@@ -1,0 +1,11 @@
+<component name="ProjectRunConfigurationManager">
+  <configuration default="false" name="Attach" type="PythonDapAttachConfiguration" nameIsGenerated="true">
+    <option name="justMyCode" value="true" />
+    <pathMappings>
+      <mapping local="$PROJECT_DIR$" remote="." />
+    </pathMappings>
+    <option name="remoteAddress" value="C:\Users\ACER\Downloads\wp-audit-harness-complete-2026-12-20\wp-audit-harness\.idea\runConfigurations" />
+    <option name="remoteRoot" />
+    <method v="2" />
+  </configuration>
+</component>

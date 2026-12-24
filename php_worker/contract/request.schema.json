@@ -1,0 +1,12 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wp-audit-harness.invalid/php-worker/request-1.0.0.json",
+  "title": "wp-audit PHP worker request",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "plugin_root"],
+  "properties": {
+    "schema_version": {"const": "1.0.0"},
+    "plugin_root": {"type": "string", "minLength": 1}
+  }
+}

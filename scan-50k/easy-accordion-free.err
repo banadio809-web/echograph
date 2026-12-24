@@ -1,0 +1,201 @@
+{
+  "candidates": 8,
+  "entrypoints": 26,
+  "handlers_resolved": 21,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 1,
+  "name_control_counts": {
+    "allowlisted": 1,
+    "value_only": 7
+  },
+  "out_of_scope_actor": 7,
+  "php_files": 114,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 70000,
+      "actor": "subscriber",
+      "candidate_id": "cand-0d3d2f4d579952e5",
+      "entrypoint": "wp_ajax_eapro-import",
+      "guards": [
+        "capability:dynamic:$capability",
+        "nonce:eapro_backup_nonce"
+      ],
+      "name_control": "allowlisted",
+      "name_expr": "$unique",
+      "option_name": null,
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "easy-accordion-free",
+      "score": 117.9,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "easy-accordion-free/admin/views/models/functions/actions.php:60",
+      "source_path": "unique",
+      "strength": "allowlisted",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 70000,
+      "actor": "above_low",
+      "candidate_id": "cand-47f4581acbc05d70",
+      "entrypoint": "wp_ajax_sp_eab_admin_option_update",
+      "guards": [
+        "capability:manage_options"
+      ],
+      "name_control": null,
+      "name_expr": "$this->eab_block_visibility_key",
+      "option_name": "sp_easy_accordion_visibility_settings",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "easy-accordion-free",
+      "score": 112.4,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "easy-accordion-free/admin/Dashboard/class-eap-admin-dashboard.php:580",
+      "source_path": "queryData",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 70000,
+      "actor": "above_low",
+      "candidate_id": "cand-f90997eb8fe5769f",
+      "entrypoint": "wp_ajax_sp_eab_admin_option_update",
+      "guards": [
+        "capability:unfiltered_html (non-dominating)",
+        "capability:manage_options"
+      ],
+      "name_control": null,
+      "name_expr": "$this->sp_eap_settings_key",
+      "option_name": "sp_eap_settings",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "easy-accordion-free",
+      "score": 112.4,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "easy-accordion-free/admin/Dashboard/class-eap-admin-dashboard.php:587",
+      "source_path": "queryData",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 70000,
+      "actor": "above_low",
+      "candidate_id": "cand-9c706ef46432c73e",
+      "entrypoint": "wp_ajax_sp_eab_admin_option_update",
+      "guards": [
+        "capability:unfiltered_html (non-dominating)",
+        "capability:manage_options"
+      ],
+      "name_control": null,
+      "name_expr": "$this->eap_dashboard_settings_key",
+      "option_name": "sp_eap_dashboard_settings",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "easy-accordion-free",
+      "score": 112.4,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "easy-accordion-free/admin/Dashboard/class-eap-admin-dashboard.php:593",
+      "source_path": "queryData",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 70000,
+      "actor": "above_low",
+      "candidate_id": "cand-dd94c1c0e1a82a65",
+      "entrypoint": "wp_ajax_sp_eab_admin_option_update",
+      "guards": [
+        "capability:unfiltered_html (non-dominating)",
+        "capability:manage_options"
+      ],
+      "name_control": null,
+      "name_expr": "'ea_free_blocks_promo_modal_choice'",
+      "option_name": "ea_free_blocks_promo_modal_choice",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "easy-accordion-free",
+      "score": 112.4,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "easy-accordion-free/admin/Dashboard/class-eap-admin-dashboard.php:601",
+      "source_path": "editorPreference",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 70000,
+      "actor": "above_low",
+      "candidate_id": "cand-e3e0b33a9c4e76ec",
+      "entrypoint": "wp_ajax_sp_eab_color_settings_ajax",
+      "guards": [
+        "nonce:sp_easy_accordion_block_nonce",
+        "capability:manage_options"
+      ],
+      "name_control": null,
+      "name_expr": "'sp_eab_custom_colors_options'",
+      "option_name": "sp_eab_custom_colors_options",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "easy-accordion-free",
+      "score": 112.4,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "easy-accordion-free/Blocks/Blocks_Init.php:120",
+      "source_path": "colorSettingsData",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 70000,
+      "actor": "above_low",
+      "candidate_id": "cand-681ebc4533bd5840",
+      "entrypoint": "eap-accordion/v2/save_wishlist_item",
+      "guards": [
+        "capability:edit_others_posts"
+      ],
+      "name_control": null,
+      "name_expr": "'easy_accordion_premade_wishlist'",
+      "option_name": "easy_accordion_premade_wishlist",
+      "permission_callback": "function () {\n\t\t\t\t\t\treturn current_user_can( 'edit_others_posts' );\n\t\t\t\t\t}",
+      "permission_unresolved": false,
+      "plugin_slug": "easy-accordion-free",
+      "score": 112.4,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "easy-accordion-free/Blocks/Includes/EAP_Ready_Patterns.php:134",
+      "source_path": "rest_param",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 70000,
+      "actor": "above_low",
+      "candidate_id": "cand-d0092c594d9c3fee",
+      "entrypoint": "wp_ajax_sp_eab_hide_upgrade_notice",
+      "guards": [
+        "capability:manage_options"
+      ],
+      "name_control": null,
+      "name_expr": "$this->eab_show_upgrade_notice_key",
+      "option_name": "sp_eab_show_upgrade_notice",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "easy-accordion-free",
+      "score": 108.4,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "easy-accordion-free/admin/Dashboard/class-eap-admin-dashboard.php:642",
+      "source_path": "nonce",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    }
+  ],
+  "unique_sinks": 8,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

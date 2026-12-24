@@ -1,0 +1,302 @@
+{
+  "policy": "holiday_slowdown_scope",
+  "window": [
+    "2026-12-15",
+    "2027-01-15"
+  ],
+  "min_active_installs": 1000,
+  "actors": [
+    "anonymous",
+    "subscriber",
+    "customer"
+  ],
+  "category_weight": {
+    "rce": 100,
+    "auth_bypass_admin": 100,
+    "arbitrary_php_upload": 95,
+    "privesc_admin": 90,
+    "arbitrary_options_update": 85,
+    "arbitrary_php_deletion": 80,
+    "arbitrary_php_read": 75
+  },
+  "sensitive_options": [
+    "active_plugins",
+    "admin_email",
+    "blogname",
+    "default_role",
+    "home",
+    "mailserver_url",
+    "ping_sites",
+    "siteurl",
+    "stylesheet",
+    "template",
+    "users_can_register"
+  ],
+  "sinks": [
+    {
+      "target": "add_cap",
+      "category": "privesc_admin",
+      "strength": "arbitrary"
+    },
+    {
+      "target": "add_option",
+      "category": "arbitrary_options_update",
+      "strength": "value_only"
+    },
+    {
+      "target": "add_role",
+      "category": "privesc_admin",
+      "strength": "potential"
+    },
+    {
+      "target": "add_site_option",
+      "category": "arbitrary_options_update",
+      "strength": "value_only"
+    },
+    {
+      "target": "assert",
+      "category": "rce",
+      "strength": "arbitrary"
+    },
+    {
+      "target": "call_user_func",
+      "category": "rce",
+      "strength": "potential"
+    },
+    {
+      "target": "call_user_func_array",
+      "category": "rce",
+      "strength": "potential"
+    },
+    {
+      "target": "copy",
+      "category": "arbitrary_php_upload",
+      "strength": "potential"
+    },
+    {
+      "target": "create_function",
+      "category": "rce",
+      "strength": "arbitrary"
+    },
+    {
+      "target": "create_user",
+      "category": "privesc_admin",
+      "strength": "potential"
+    },
+    {
+      "target": "eval",
+      "category": "rce",
+      "strength": "arbitrary"
+    },
+    {
+      "target": "exec",
+      "category": "rce",
+      "strength": "arbitrary"
+    },
+    {
+      "target": "file",
+      "category": "arbitrary_php_read",
+      "strength": "potential"
+    },
+    {
+      "target": "file_get_contents",
+      "category": "arbitrary_php_read",
+      "strength": "arbitrary"
+    },
+    {
+      "target": "file_put_contents",
+      "category": "arbitrary_php_upload",
+      "strength": "potential"
+    },
+    {
+      "target": "fopen",
+      "category": "arbitrary_php_read",
+      "strength": "potential"
+    },
+    {
+      "target": "fwrite",
+      "category": "arbitrary_php_upload",
+      "strength": "potential"
+    },
+    {
+      "target": "highlight_file",
+      "category": "arbitrary_php_read",
+      "strength": "arbitrary"
+    },
+    {
+      "target": "include",
+      "category": "rce",
+      "strength": "potential"
+    },
+    {
+      "target": "include_once",
+      "category": "rce",
+      "strength": "potential"
+    },
+    {
+      "target": "media_handle_sideload",
+      "category": "arbitrary_php_upload",
+      "strength": "potential"
+    },
+    {
+      "target": "media_handle_upload",
+      "category": "arbitrary_php_upload",
+      "strength": "potential"
+    },
+    {
+      "target": "move_uploaded_file",
+      "category": "arbitrary_php_upload",
+      "strength": "arbitrary"
+    },
+    {
+      "target": "parse_ini_file",
+      "category": "arbitrary_php_read",
+      "strength": "potential"
+    },
+    {
+      "target": "passthru",
+      "category": "rce",
+      "strength": "arbitrary"
+    },
+    {
+      "target": "popen",
+      "category": "rce",
+      "strength": "arbitrary"
+    },
+    {
+      "target": "preg_replace",
+      "category": "rce",
+      "strength": "potential"
+    },
+    {
+      "target": "proc_open",
+      "category": "rce",
+      "strength": "arbitrary"
+    },
+    {
+      "target": "readfile",
+      "category": "arbitrary_php_read",
+      "strength": "arbitrary"
+    },
+    {
+      "target": "register_new_user",
+      "category": "privesc_admin",
+      "strength": "potential"
+    },
+    {
+      "target": "rename",
+      "category": "arbitrary_php_upload",
+      "strength": "potential"
+    },
+    {
+      "target": "require",
+      "category": "rce",
+      "strength": "potential"
+    },
+    {
+      "target": "require_once",
+      "category": "rce",
+      "strength": "potential"
+    },
+    {
+      "target": "rmdir",
+      "category": "arbitrary_php_deletion",
+      "strength": "potential"
+    },
+    {
+      "target": "set_role",
+      "category": "privesc_admin",
+      "strength": "arbitrary"
+    },
+    {
+      "target": "shell_exec",
+      "category": "rce",
+      "strength": "arbitrary"
+    },
+    {
+      "target": "show_source",
+      "category": "arbitrary_php_read",
+      "strength": "arbitrary"
+    },
+    {
+      "target": "switch_to_user",
+      "category": "auth_bypass_admin",
+      "strength": "arbitrary"
+    },
+    {
+      "target": "system",
+      "category": "rce",
+      "strength": "arbitrary"
+    },
+    {
+      "target": "unlink",
+      "category": "arbitrary_php_deletion",
+      "strength": "arbitrary"
+    },
+    {
+      "target": "unserialize",
+      "category": "rce",
+      "strength": "potential"
+    },
+    {
+      "target": "update_network_option",
+      "category": "arbitrary_options_update",
+      "strength": "value_only"
+    },
+    {
+      "target": "update_option",
+      "category": "arbitrary_options_update",
+      "strength": "value_only"
+    },
+    {
+      "target": "update_site_option",
+      "category": "arbitrary_options_update",
+      "strength": "value_only"
+    },
+    {
+      "target": "wp_create_user",
+      "category": "privesc_admin",
+      "strength": "potential"
+    },
+    {
+      "target": "wp_delete_attachment",
+      "category": "arbitrary_php_deletion",
+      "strength": "potential"
+    },
+    {
+      "target": "wp_delete_file",
+      "category": "arbitrary_php_deletion",
+      "strength": "arbitrary"
+    },
+    {
+      "target": "wp_handle_sideload",
+      "category": "arbitrary_php_upload",
+      "strength": "arbitrary"
+    },
+    {
+      "target": "wp_handle_upload",
+      "category": "arbitrary_php_upload",
+      "strength": "arbitrary"
+    },
+    {
+      "target": "wp_insert_user",
+      "category": "privesc_admin",
+      "strength": "potential"
+    },
+    {
+      "target": "wp_login",
+      "category": "auth_bypass_admin",
+      "strength": "potential"
+    },
+    {
+      "target": "wp_set_auth_cookie",
+      "category": "auth_bypass_admin",
+      "strength": "arbitrary"
+    },
+    {
+      "target": "wp_set_current_user",
+      "category": "auth_bypass_admin",
+      "strength": "potential"
+    }
+  ]
+}

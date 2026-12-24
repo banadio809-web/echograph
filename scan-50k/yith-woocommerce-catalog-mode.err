@@ -1,0 +1,43 @@
+{
+  "candidates": 1,
+  "entrypoints": 5,
+  "handlers_resolved": 5,
+  "in_scope": 1,
+  "in_scope_by_plugin": {
+    "yith-woocommerce-catalog-mode": 1
+  },
+  "in_scope_weak": 0,
+  "name_control_counts": {
+    "full": 1
+  },
+  "out_of_scope_actor": 0,
+  "php_files": 172,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 60000,
+      "actor": "subscriber",
+      "candidate_id": "cand-1c700d8ef47fd0bc",
+      "entrypoint": "wp_ajax_yith_bh_onboarding",
+      "guards": [
+        "nonce:yith-bh-onboarding-save-options"
+      ],
+      "name_control": "full",
+      "name_expr": "$single_option['id']",
+      "option_name": null,
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "yith-woocommerce-catalog-mode",
+      "score": 137.6,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "yith-woocommerce-catalog-mode/plugin-fw/includes/class-yith-bh-onboarding.php:100",
+      "source_path": "yith-plugin",
+      "strength": "arbitrary",
+      "verdict": "in_scope"
+    }
+  ],
+  "unique_sinks": 1,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

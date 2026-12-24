@@ -1,0 +1,107 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "EchoGraph Hypothesis",
+  "type": "object",
+  "required": [
+    "hypothesis_id",
+    "plugin_slug",
+    "plugin_version",
+    "vuln_class",
+    "entrypoint_kind",
+    "entrypoint_id",
+    "source_path",
+    "actor",
+    "sink_kind",
+    "sink_site",
+    "context",
+    "state"
+  ],
+  "properties": {
+    "hypothesis_id": {
+      "type": "string"
+    },
+    "plugin_slug": {
+      "type": "string"
+    },
+    "plugin_version": {
+      "type": "string"
+    },
+    "source_sha256": {
+      "type": "string"
+    },
+    "vuln_class": {
+      "enum": [
+        "sqli",
+        "xss",
+        "unauthorized_state_write",
+        "csrf",
+        "ssrf",
+        "path_traversal",
+        "file_inclusion",
+        "command_injection",
+        "unsafe_deserialization",
+        "open_redirect",
+        "header_injection"
+      ]
+    },
+    "entrypoint_kind": {
+      "type": "string"
+    },
+    "entrypoint_id": {
+      "type": "string"
+    },
+    "source_path": {
+      "type": "string"
+    },
+    "actor": {
+      "enum": [
+        "anonymous",
+        "subscriber",
+        "contributor",
+        "author",
+        "editor",
+        "administrator",
+        "cron",
+        "cli"
+      ]
+    },
+    "sink_kind": {
+      "type": "string"
+    },
+    "sink_site": {
+      "type": "string"
+    },
+    "context": {
+      "type": "string"
+    },
+    "guard_expectation": {
+      "enum": [
+        "capability",
+        "nonce_only",
+        "capability_and_nonce",
+        "permission_callback",
+        "none_observed",
+        "unknown"
+      ]
+    },
+    "state": {
+      "enum": [
+        "proposed",
+        "reachable",
+        "controlled",
+        "context_breaking",
+        "proven",
+        "refuted",
+        "unreached",
+        "blocked"
+      ]
+    },
+    "log_odds": {
+      "type": "number"
+    },
+    "canonical_key": {
+      "type": "string"
+    }
+  },
+  "additionalProperties": true
+}

@@ -1,0 +1,221 @@
+{
+  "candidates": 9,
+  "entrypoints": 23,
+  "handlers_resolved": 23,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 1,
+  "name_control_counts": {
+    "value_only": 9
+  },
+  "out_of_scope_actor": 8,
+  "php_files": 35,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 70000,
+      "actor": "subscriber",
+      "candidate_id": "cand-ca29a781efa46c5c",
+      "entrypoint": "wp_ajax_gspb_generate_stylebook",
+      "guards": [
+        "nonce:gspb_generate_stylebook (non-dominating)"
+      ],
+      "name_control": null,
+      "name_expr": "'gspb_stylebook_id'",
+      "option_name": "gspb_stylebook_id",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "greenshift-animation-and-page-builder-blocks",
+      "score": 118.4,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "greenshift-animation-and-page-builder-blocks/settings.php:479",
+      "source_path": "request",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 70000,
+      "actor": "above_low",
+      "candidate_id": "cand-d57baa8284833af5",
+      "entrypoint": "wp_ajax_gspb_get_layout_by_id",
+      "guards": [
+        "capability:manage_options",
+        "nonce:gspb_nonce"
+      ],
+      "name_control": null,
+      "name_expr": "'gspb_global_settings'",
+      "option_name": "gspb_global_settings",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "greenshift-animation-and-page-builder-blocks",
+      "score": 112.4,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "greenshift-animation-and-page-builder-blocks/init.php:4147",
+      "source_path": "download_url_animated",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 70000,
+      "actor": "above_low",
+      "candidate_id": "cand-b872781ec085f68a",
+      "entrypoint": "wp_ajax_gspb_get_layout_by_id",
+      "guards": [
+        "capability:manage_options",
+        "nonce:gspb_nonce"
+      ],
+      "name_control": null,
+      "name_expr": "'gspb_global_settings'",
+      "option_name": "gspb_global_settings",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "greenshift-animation-and-page-builder-blocks",
+      "score": 112.4,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "greenshift-animation-and-page-builder-blocks/init.php:4158",
+      "source_path": "download_url_animated",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 70000,
+      "actor": "above_low",
+      "candidate_id": "cand-c59ff0ae1cc46be1",
+      "entrypoint": "wp_ajax_gspb_get_layout_by_id",
+      "guards": [
+        "capability:manage_options",
+        "nonce:gspb_nonce"
+      ],
+      "name_control": null,
+      "name_expr": "'gspb_global_settings'",
+      "option_name": "gspb_global_settings",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "greenshift-animation-and-page-builder-blocks",
+      "score": 112.4,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "greenshift-animation-and-page-builder-blocks/init.php:4234",
+      "source_path": "download_url_animated",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 70000,
+      "actor": "above_low",
+      "candidate_id": "cand-6b693f6af83f8a95",
+      "entrypoint": "wp_ajax_gspb_get_layout_by_id",
+      "guards": [
+        "capability:manage_options",
+        "nonce:gspb_nonce"
+      ],
+      "name_control": null,
+      "name_expr": "'gspb_global_settings'",
+      "option_name": "gspb_global_settings",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "greenshift-animation-and-page-builder-blocks",
+      "score": 112.4,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "greenshift-animation-and-page-builder-blocks/init.php:4242",
+      "source_path": "download_url_animated",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 70000,
+      "actor": "above_low",
+      "candidate_id": "cand-68be6bc8a9f797f5",
+      "entrypoint": "greenshift/v1/global_class/",
+      "guards": [
+        "capability:manage_options"
+      ],
+      "name_control": null,
+      "name_expr": "'gspb_global_settings'",
+      "option_name": "gspb_global_settings",
+      "permission_callback": "function () {\n\t\t\t\t\treturn current_user_can('manage_options');\n\t\t\t\t}",
+      "permission_unresolved": false,
+      "plugin_slug": "greenshift-animation-and-page-builder-blocks",
+      "score": 112.4,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "greenshift-animation-and-page-builder-blocks/init.php:3334",
+      "source_path": "rest_param",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 70000,
+      "actor": "above_low",
+      "candidate_id": "cand-5f99360cfd765846",
+      "entrypoint": "greenshift/v1/global_class/",
+      "guards": [
+        "capability:manage_options"
+      ],
+      "name_control": null,
+      "name_expr": "'greenshift_global_classes'",
+      "option_name": "greenshift_global_classes",
+      "permission_callback": "function () {\n\t\t\t\t\treturn current_user_can('manage_options');\n\t\t\t\t}",
+      "permission_unresolved": false,
+      "plugin_slug": "greenshift-animation-and-page-builder-blocks",
+      "score": 112.4,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "greenshift-animation-and-page-builder-blocks/init.php:3337",
+      "source_path": "rest_param",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 70000,
+      "actor": "above_low",
+      "candidate_id": "cand-aba11bd03c0257f8",
+      "entrypoint": "greenshift/v1/update-custom-js",
+      "guards": [
+        "capability:manage_options"
+      ],
+      "name_control": null,
+      "name_expr": "'gspb_block_js'",
+      "option_name": "gspb_block_js",
+      "permission_callback": "function () {\n            return current_user_can('manage_options');\n        }",
+      "permission_unresolved": false,
+      "plugin_slug": "greenshift-animation-and-page-builder-blocks",
+      "score": 112.4,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "greenshift-animation-and-page-builder-blocks/init.php:13",
+      "source_path": "rest_param",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 70000,
+      "actor": "above_low",
+      "candidate_id": "cand-3711fbdd08261f75",
+      "entrypoint": "greenshift/v1/update-custom-js",
+      "guards": [
+        "capability:manage_options"
+      ],
+      "name_control": null,
+      "name_expr": "'gspb_block_js'",
+      "option_name": "gspb_block_js",
+      "permission_callback": "function () {\n            return current_user_can('manage_options');\n        }",
+      "permission_unresolved": false,
+      "plugin_slug": "greenshift-animation-and-page-builder-blocks",
+      "score": 112.4,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "greenshift-animation-and-page-builder-blocks/init.php:16",
+      "source_path": "rest_param",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    }
+  ],
+  "unique_sinks": 9,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

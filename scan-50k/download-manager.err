@@ -1,0 +1,64 @@
+{
+  "candidates": 2,
+  "entrypoints": 60,
+  "handlers_resolved": 60,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 1,
+  "name_control_counts": {
+    "value_only": 2
+  },
+  "out_of_scope_actor": 1,
+  "php_files": 212,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 90000,
+      "actor": "subscriber",
+      "candidate_id": "cand-d3e12f07b14df412",
+      "entrypoint": "wp_ajax_wpdm_save_email_template",
+      "guards": [
+        "capability:dynamic:$access_level"
+      ],
+      "name_control": null,
+      "name_expr": "\"__wpdm_etpl_\".wpdm_query_var('id')",
+      "option_name": null,
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "download-manager",
+      "score": 118.8,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "download-manager/src/Admin/Menu/Templates.php:89",
+      "source_path": "request",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 90000,
+      "actor": "above_low",
+      "candidate_id": "cand-fbd2b025752cad83",
+      "entrypoint": "wp_ajax_wpdm_create_dashboard_page",
+      "guards": [
+        "capability:publish_pages",
+        "nonce:wpdm_create_dashboard"
+      ],
+      "name_control": null,
+      "name_expr": "'__wpdm_user_dashboard'",
+      "option_name": "__wpdm_user_dashboard",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "download-manager",
+      "score": 108.8,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "download-manager/src/Admin/Menu/Welcome.php:80",
+      "source_path": "request",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    }
+  ],
+  "unique_sinks": 2,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

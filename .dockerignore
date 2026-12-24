@@ -1,0 +1,53 @@
+# Version control and editor state
+.git
+.idea/
+.junie/
+
+# Python caches and environments
+**/__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+venv/
+
+# Generated audit output, plugin corpora, and local data
+/artifacts/
+/out/
+/audit_out/
+/batch_out/
+/wp_audit_out/
+/plugins/
+/cache/
+/var/
+/*.db
+/*.db-shm
+/*.db-wal
+/*.duckdb
+/*.jsonl
+/*.log
+/*.zip
+
+# Generated scan summaries / scratch files at repository root
+/candidates*.json
+/frontier*.json
+/installs*.json
+/queue-*.jsonl
+/run*.json
+/triage*.json
+
+# Native build artifacts
+cmake-build-*/
+build/
+dist/
+
+# Third-party installed dependencies (reinstalled in image)
+cog3_graph/php_bridge/vendor/
+npm_leg/node_modules/
+php_worker/vendor/
+
+# OS metadata
+.DS_Store
+Thumbs.db

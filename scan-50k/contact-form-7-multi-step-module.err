@@ -1,0 +1,88 @@
+{
+  "candidates": 3,
+  "entrypoints": 5,
+  "handlers_resolved": 5,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 0,
+  "name_control_counts": {
+    "value_only": 3
+  },
+  "out_of_scope_actor": 3,
+  "php_files": 10,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 50000,
+      "actor": "above_low",
+      "candidate_id": "cand-a19763f64428a9e7",
+      "entrypoint": "admin_post_cf7msm_stats_settings",
+      "guards": [
+        "capability:wpcf7_edit_contact_forms",
+        "nonce:cf7msm-stats-settings"
+      ],
+      "name_control": null,
+      "name_expr": "'cf7msm_stats_enabled'",
+      "option_name": "cf7msm_stats_enabled",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "contact-form-7-multi-step-module",
+      "score": 111.8,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "contact-form-7-multi-step-module/cf7msm-stats-admin.php:1896",
+      "source_path": "cf7msm_stats_enabled",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 50000,
+      "actor": "above_low",
+      "candidate_id": "cand-05d8fc8f2645cda0",
+      "entrypoint": "wp_ajax_cf7msm-notice-response",
+      "guards": [
+        "capability:manage_options",
+        "nonce:cf7msm-admin-nonce"
+      ],
+      "name_control": null,
+      "name_expr": "'_cf7msm_stats'",
+      "option_name": "_cf7msm_stats",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "contact-form-7-multi-step-module",
+      "score": 107.8,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "contact-form-7-multi-step-module/cf7msm-admin.php:722",
+      "source_path": "request_type",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 50000,
+      "actor": "above_low",
+      "candidate_id": "cand-c534bf9ec61adc56",
+      "entrypoint": "wp_ajax_cf7msm-notice-response-big-cookie",
+      "guards": [
+        "capability:manage_options",
+        "nonce:cf7msm-admin-nonce"
+      ],
+      "name_control": null,
+      "name_expr": "'_cf7msm_stats'",
+      "option_name": "_cf7msm_stats",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "contact-form-7-multi-step-module",
+      "score": 107.8,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "contact-form-7-multi-step-module/cf7msm-admin.php:753",
+      "source_path": "request_type",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    }
+  ],
+  "unique_sinks": 3,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

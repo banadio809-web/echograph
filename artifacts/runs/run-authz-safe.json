@@ -1,0 +1,149 @@
+{
+  "actor": "subscriber",
+  "attempts": [
+    {
+      "actor": "eg_administrator",
+      "attempt": "admin_valid_nonce",
+      "body_preview": "{\"success\":true,\"data\":{\"saved\":true}}",
+      "body_sha256": "9d9213ba8487de148ea5c5fcdfd368e4835fe571124b3cb1ab2fce75933d2361",
+      "dispatch": [],
+      "elapsed_seconds": 2.105,
+      "guard_response": null,
+      "nonce_harvested": true,
+      "nonce_mode": "valid",
+      "sink_observations": [
+        {
+          "oracle": null,
+          "seq": 2,
+          "site": {
+            "file": "/var/www/html/wp-content/plugins/eg-fixture-authz-safe/eg-fixture-authz-safe.php",
+            "line": 25
+          },
+          "site_scope": "plugin",
+          "target": "update_option",
+          "transformation": "raw"
+        }
+      ],
+      "state_effect": true,
+      "status": 200,
+      "storage_write": true,
+      "storage_write_token": true,
+      "token": "eg_9735ff67cb4cfaa5"
+    },
+    {
+      "actor": "eg_subscriber",
+      "attempt": "subscriber_valid_nonce",
+      "body_preview": "{\"success\":false,\"data\":{\"error\":\"forbidden\"}}",
+      "body_sha256": "b59d1fdd64aa15583ad364e582a4f707a33372192a29c35bdbe74098bfca425f",
+      "dispatch": [],
+      "elapsed_seconds": 1.723,
+      "guard_response": "json_error",
+      "nonce_harvested": true,
+      "nonce_mode": "valid",
+      "sink_observations": [],
+      "state_effect": false,
+      "status": 403,
+      "storage_write": false,
+      "storage_write_token": false,
+      "token": "eg_e4064b83878b5fee"
+    },
+    {
+      "actor": "eg_subscriber",
+      "attempt": "subscriber_nonce_absent",
+      "body_preview": "-1",
+      "body_sha256": "1bad6b8cf97131fceab8543e81f7757195fbb1d36b376ee994ad1cf17699c464",
+      "dispatch": [],
+      "elapsed_seconds": 0.987,
+      "guard_response": "wp_die_-1",
+      "nonce_harvested": false,
+      "nonce_mode": "absent",
+      "sink_observations": [],
+      "state_effect": false,
+      "status": 403,
+      "storage_write": false,
+      "storage_write_token": false,
+      "token": "eg_5482368d83344a3b"
+    },
+    {
+      "actor": "eg_subscriber",
+      "attempt": "subscriber_nonce_invalid",
+      "body_preview": "-1",
+      "body_sha256": "1bad6b8cf97131fceab8543e81f7757195fbb1d36b376ee994ad1cf17699c464",
+      "dispatch": [],
+      "elapsed_seconds": 0.764,
+      "guard_response": "wp_die_-1",
+      "nonce_harvested": false,
+      "nonce_mode": "invalid",
+      "sink_observations": [],
+      "state_effect": false,
+      "status": 403,
+      "storage_write": false,
+      "storage_write_token": false,
+      "token": "eg_26ebe813c06572d2"
+    },
+    {
+      "actor": "anonymous",
+      "attempt": "anonymous_nonce_absent",
+      "body_preview": "0",
+      "body_sha256": "5feceb66ffc86f38d952786c6d696c79c2dbc239dd4e91b46729d73a27fb57e9",
+      "dispatch": [],
+      "elapsed_seconds": 0.764,
+      "guard_response": "wp_die_0",
+      "nonce_harvested": false,
+      "nonce_mode": "absent",
+      "sink_observations": [],
+      "state_effect": false,
+      "status": 400,
+      "storage_write": false,
+      "storage_write_token": false,
+      "token": "eg_c35d5cacafe0a19f"
+    }
+  ],
+  "classification": "guard_effective",
+  "form_path": "/?pagename=eg-notice",
+  "hypothesis_id": "H-288f47325d3f",
+  "logins": {
+    "eg_administrator": true,
+    "eg_subscriber": true
+  },
+  "mode": "actor_nonce_differential",
+  "obligations": {
+    "O1": {
+      "evidence": "authorized control reached sink; dispatch event not observed",
+      "status": "supported"
+    },
+    "O2": {
+      "evidence": "authorized control token written to option:eg_fixture_notice_message",
+      "status": "supported"
+    },
+    "O3": {
+      "evidence": "sink reached with token provenance at {'file': '/var/www/html/wp-content/plugins/eg-fixture-authz-safe/eg-fixture-authz-safe.php', 'line': 25}",
+      "status": "supported"
+    },
+    "O4": {
+      "evidence": "no subscriber attempt produced a state effect",
+      "status": "unsupported"
+    },
+    "O5": {
+      "evidence": "admin wrote, anonymous blocked, subscriber blocked in every nonce mode",
+      "status": "supported"
+    },
+    "O6": {
+      "evidence": "state minimized replay pending",
+      "status": "pending"
+    }
+  },
+  "oracle": "state",
+  "plugin_slug": "eg-fixture-authz-safe",
+  "storage_chain": [
+    "option:eg_fixture_notice_message"
+  ],
+  "template": {
+    "method": "POST",
+    "params": {
+      "action": "eg_fixture_update_notice"
+    },
+    "path": "/wp-admin/admin-ajax.php"
+  },
+  "verdict": "refuted_candidate"
+}

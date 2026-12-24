@@ -1,0 +1,102 @@
+{
+  "policy_id": "wordfence-normal",
+  "version": "2026-12-19-apex-port",
+  "program": "Wordfence Bug Bounty",
+  "tier": "standard",
+  "description": "Normal Standard tier eligibility outside slow-down. Ported from APEX tools/eligibility wordfence-normal (verified live 2026-12-06/07, thresholds 2026-12-11) + scope doc 2026-12-19.",
+  "allowed_roles": [
+    "unauth",
+    "subscriber",
+    "customer"
+  ],
+  "excluded_roles": [
+    "contributor",
+    "author",
+    "editor",
+    "shop_manager",
+    "administrator",
+    "unfiltered_html"
+  ],
+  "install_floors": {
+    "high_threat": {
+      "min_active_installs": 25,
+      "requires_wp_org_listed_below": 1000,
+      "premium_excluded_below": 1000
+    },
+    "common_dangerous": {
+      "min_active_installs": 500,
+      "requires_wp_org_listed_below": 1000,
+      "premium_excluded_below": 1000
+    },
+    "all_other": {
+      "min_active_installs": 50000,
+      "requires_wp_org_listed_below": 0,
+      "premium_excluded_below": 1000
+    }
+  },
+  "class_tiers": {
+    "high_threat": [
+      "rce",
+      "arbitrary_file_upload",
+      "arbitrary_file_read",
+      "arbitrary_file_deletion",
+      "arbitrary_option_update",
+      "auth_bypass",
+      "priv_esc"
+    ],
+    "common_dangerous": [
+      "stored_xss",
+      "sqli"
+    ],
+    "all_other": [
+      "lfi",
+      "rfi",
+      "php_object_injection",
+      "info_disclosure",
+      "path_traversal_limited",
+      "arbitrary_content_deletion",
+      "priv_esc_non_admin",
+      "auth_bypass_non_admin",
+      "directory_traversal"
+    ]
+  },
+  "rejected_classes": [
+    "business_logic_pricing",
+    "open_redirect",
+    "cache_clearing",
+    "admin_notice_dismissal",
+    "csv_injection",
+    "click_required_xss",
+    "svg_upload_xss",
+    "blind_ssrf",
+    "minor_subscriber_write",
+    "standalone_missing_auth",
+    "html_css_injection",
+    "full_path_disclosure",
+    "reflected_xss",
+    "csrf_minor",
+    "csrf_to_high_impact",
+    "ssrf",
+    "idor",
+    "missing_auth_state_change",
+    "dos_unauth",
+    "arbitrary_shortcode_execution",
+    "limited_file_upload",
+    "sensitive_data_exposure",
+    "php_object_injection_without_gadget"
+  ],
+  "near_default_required": true,
+  "max_attack_complexity": "L",
+  "own_bounty_closes_scope": true,
+  "install_risk_rules": {
+    "nominal_threshold": 10000,
+    "floor_multiplier": 3.0,
+    "flag": "INSTALL-ELIGIBILITY-RISK"
+  },
+  "conditional_classes": {
+    "php_object_injection": "only with usable gadget chain in software/required software; without gadget out of scope",
+    "info_disclosure": "sensitive disclosure only; basic exposure out",
+    "arbitrary_file_upload": "arbitrary PHP upload; limited/constrained upload out",
+    "arbitrary_file_read": "arbitrary PHP file read for high-threat tier"
+  }
+}
