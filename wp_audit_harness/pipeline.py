@@ -1250,7 +1250,8 @@ def _run_pipeline(config: PipelineConfig, storage: StorageContext) -> PipelineSu
     # --wordfence-decjan-mode CLI flag; the policy loader selects
     # wordfence-slowdown based on the date, and we sync the mode here.
     wordfence_decjan_mode = bool(
-        getattr(bundle, "wordfence_window_name", "") == "wordfence-slowdown"
+        config.wordfence_decjan_mode
+        or getattr(bundle, "wordfence_window_name", "") == "wordfence-slowdown"
     )
     cog4_summary_path = cog4_out / "cog4_summary.json"
 
