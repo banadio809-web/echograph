@@ -73,7 +73,7 @@ class TestCpgAnalyzer(unittest.TestCase):
         }
         for vuln_class, sink in cases.items():
             with self.subTest(vuln_class=vuln_class):
-                code = "<?php function handler() { " + sink + " }"
+                code = "<?php\nfunction handler() {\n    " + sink + "\n}\n"
                 flows = trace_backward_flows(
                     {"fixture.php": code}, vuln_classes=(vuln_class,)
                 )
