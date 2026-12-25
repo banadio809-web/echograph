@@ -1,0 +1,41 @@
+{
+  "candidates": 1,
+  "entrypoints": 5,
+  "handlers_resolved": 5,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 1,
+  "name_control_counts": {
+    "value_only": 1
+  },
+  "out_of_scope_actor": 0,
+  "php_files": 48,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 50000,
+      "actor": "subscriber",
+      "candidate_id": "cand-8a35e969fa8676b1",
+      "entrypoint": "wp_ajax_msp_skip_depicter_intro_modal",
+      "guards": [
+        "nonce:ms-dismiss-depicter-intro-modal"
+      ],
+      "name_control": null,
+      "name_expr": "'_depicter_intro_modal_skip_time'",
+      "option_name": "_depicter_intro_modal_skip_time",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "master-slider",
+      "score": 117.8,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "master-slider/admin/includes/classes/class-msp-admin-ajax.php:200",
+      "source_path": "request",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    }
+  ],
+  "unique_sinks": 1,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

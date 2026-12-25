@@ -1,0 +1,152 @@
+{
+  "candidates": 6,
+  "entrypoints": 17,
+  "handlers_resolved": 16,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 0,
+  "name_control_counts": {
+    "value_only": 6
+  },
+  "out_of_scope_actor": 6,
+  "php_files": 337,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 300000,
+      "actor": "above_low",
+      "candidate_id": "cand-dba3983577edcd4d",
+      "entrypoint": "wp_ajax_update_gutenberg_hide_buttons",
+      "guards": [
+        "capability:edit_posts",
+        "nonce:templately_nonce"
+      ],
+      "name_control": null,
+      "name_expr": "'templately-gutenberg-hide-buttons'",
+      "option_name": "templately-gutenberg-hide-buttons",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "templately",
+      "score": 113.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "templately/modules/gutenberg-integration/Platform/Gutenberg.php:342",
+      "source_path": "hide_buttons",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 300000,
+      "actor": "above_low",
+      "candidate_id": "cand-3467f946484a7de8",
+      "entrypoint": "HttpTransport::NAMESPACE/mcp/connection",
+      "guards": [
+        "capability:manage_options"
+      ],
+      "name_control": null,
+      "name_expr": "self::OPTION",
+      "option_name": "templately_mcp_credentials",
+      "permission_callback": "[ $this, 'can_manage' ]",
+      "permission_unresolved": false,
+      "plugin_slug": "templately",
+      "score": 113.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "templately/modules/mcp-server/Auth/Credentials.php:106",
+      "source_path": "name",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 300000,
+      "actor": "above_low",
+      "candidate_id": "cand-7d0194a09a705934",
+      "entrypoint": "HttpTransport::NAMESPACE/mcp/connection/(?P<id>[A-Za-z0-9_]+)",
+      "guards": [
+        "capability:manage_options"
+      ],
+      "name_control": null,
+      "name_expr": "$key",
+      "option_name": null,
+      "permission_callback": "[ $this, 'can_manage' ]",
+      "permission_unresolved": false,
+      "plugin_slug": "templately",
+      "score": 111.5,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "templately/modules/mcp-server/Auth/OAuth/RecordStore.php:571",
+      "source_path": "access_level",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 300000,
+      "actor": "above_low",
+      "candidate_id": "cand-54cb831a1a808394",
+      "entrypoint": "HttpTransport::NAMESPACE/mcp/connection/(?P<id>[A-Za-z0-9_]+)",
+      "guards": [
+        "capability:manage_options"
+      ],
+      "name_control": null,
+      "name_expr": "self::OPTION",
+      "option_name": "templately_mcp_credentials",
+      "permission_callback": "[ $this, 'can_manage' ]",
+      "permission_unresolved": false,
+      "plugin_slug": "templately",
+      "score": 109.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "templately/modules/mcp-server/Auth/Credentials.php:152",
+      "source_path": "id",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 300000,
+      "actor": "above_low",
+      "candidate_id": "cand-4fa70db17330c2cf",
+      "entrypoint": "HttpTransport::NAMESPACE/mcp/connection/(?P<id>[A-Za-z0-9_]+)",
+      "guards": [
+        "capability:manage_options"
+      ],
+      "name_control": null,
+      "name_expr": "self::INDEX_OPTION",
+      "option_name": "templately_mcp_oauth_index",
+      "permission_callback": "[ $this, 'can_manage' ]",
+      "permission_unresolved": false,
+      "plugin_slug": "templately",
+      "score": 109.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "templately/modules/mcp-server/Auth/OAuth/RecordStore.php:628",
+      "source_path": "id",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 300000,
+      "actor": "above_low",
+      "candidate_id": "cand-3b162997e795b5b4",
+      "entrypoint": "HttpTransport::NAMESPACE/mcp/connection/(?P<id>[A-Za-z0-9_]+)",
+      "guards": [
+        "capability:manage_options"
+      ],
+      "name_control": null,
+      "name_expr": "self::OPTION",
+      "option_name": "templately_mcp_credentials",
+      "permission_callback": "[ $this, 'can_manage' ]",
+      "permission_unresolved": false,
+      "plugin_slug": "templately",
+      "score": 109.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "templately/modules/mcp-server/Auth/Credentials.php:170",
+      "source_path": "id",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    }
+  ],
+  "unique_sinks": 6,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

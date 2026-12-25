@@ -1,0 +1,90 @@
+{
+  "candidates": 3,
+  "entrypoints": 105,
+  "handlers_resolved": 105,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 3,
+  "name_control_counts": {
+    "allowlisted": 1,
+    "embedded": 1,
+    "value_only": 1
+  },
+  "out_of_scope_actor": 0,
+  "php_files": 399,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 500000,
+      "actor": "subscriber",
+      "candidate_id": "cand-672ef41a3559b8bf",
+      "entrypoint": "wp_ajax_notice_handler",
+      "guards": [
+        "capability:dynamic:$capability",
+        "nonce:metaslider_handle_notices_nonce"
+      ],
+      "name_control": "embedded",
+      "name_expr": "\"ms_hide_{$ad_identifier}_ads_until\"",
+      "option_name": "ms_hide_{$ad_identifier}_ads_until",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "ml-slider",
+      "score": 122.5,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "ml-slider/admin/Notices.php:555",
+      "source_path": "ad_identifier",
+      "strength": "prefixed",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 500000,
+      "actor": "subscriber",
+      "candidate_id": "cand-b36194377f1781fe",
+      "entrypoint": "wp_ajax_notice_handler",
+      "guards": [
+        "capability:dynamic:$capability",
+        "nonce:metaslider_handle_notices_nonce"
+      ],
+      "name_control": null,
+      "name_expr": "\"ms_hide_all_ads_until\"",
+      "option_name": "ms_hide_all_ads_until",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "ml-slider",
+      "score": 119.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "ml-slider/admin/Notices.php:560",
+      "source_path": "ad_identifier",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 500000,
+      "actor": "subscriber",
+      "candidate_id": "cand-15047b32897ba984",
+      "entrypoint": "wp_ajax_quickstart_ads",
+      "guards": [
+        "capability:dynamic:$capability",
+        "nonce:metaslider_handle_notices_nonce"
+      ],
+      "name_control": "allowlisted",
+      "name_expr": "\"metaslider_quickstart_ad_{$ad_identifier}\"",
+      "option_name": "metaslider_quickstart_ad_{$ad_identifier}",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "ml-slider",
+      "score": 118.5,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "ml-slider/admin/Notices.php:757",
+      "source_path": "ad_identifier",
+      "strength": "allowlisted",
+      "verdict": "in_scope_weak"
+    }
+  ],
+  "unique_sinks": 3,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

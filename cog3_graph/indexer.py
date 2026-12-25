@@ -192,12 +192,21 @@ class Cog3Indexer:
 
     @classmethod
     def _hash_paths(cls, paths: List[Path]) -> str:
+        repository_root = Path(__file__).resolve().parent.parent
+        entries = []
+        for path in paths:
+            resolved = Path(path).resolve()
+            try:
+                label = resolved.relative_to(repository_root).as_posix()
+            except ValueError:
+                label = "external/" + resolved.name
+            entries.append((label, resolved))
         digest = hashlib.sha256()
-        for path in sorted(paths, key=lambda item: item.as_posix()):
-            relative = path.as_posix().encode("utf-8")
-            digest.update(len(relative).to_bytes(4, "big"))
-            digest.update(relative)
-            digest.update(cls._hash_file(path).encode("ascii"))
+        for label, resolved in sorted(entries, key=lambda item: item[0]):
+            encoded = label.encode("utf-8")
+            digest.update(len(encoded).to_bytes(4, "big"))
+            digest.update(encoded)
+            digest.update(cls._hash_file(resolved).encode("ascii"))
         return digest.hexdigest()
 
     @classmethod
@@ -258,8 +267,13 @@ class Cog3Indexer:
             parser_files.append(installed_packages.resolve())
         role_inputs = json.dumps(
             {
-                "eligible_classes": eligibility.get("eligible_classes", []),
-                "role_mask": eligibility.get("role_mask", {}),
+                "eligible_classes": sorted(
+                    {str(c).lstrip("\\") for c in eligibility.get("eligible_classes", [])}
+                ),
+                "role_mask": {
+                    str(k).lstrip("\\"): str(v)
+                    for k, v in eligibility.get("role_mask", {}).items()
+                },
             },
             sort_keys=True,
             separators=(",", ":"),
@@ -290,7 +304,6 @@ class Cog3Indexer:
             "wp_stub_contract_sha256": self._hash_paths(
                 [CONTRACT_PATH.resolve(), Path(__file__).with_name("stub_generator.py").resolve()]
             ),
-            "eligibility_file_sha256": self._hash_file(self.eligibility_path),
             "eligibility_roles_sha256": hashlib.sha256(role_inputs).hexdigest(),
             "plugin_identity_sha256": hashlib.sha256(
                 json.dumps(

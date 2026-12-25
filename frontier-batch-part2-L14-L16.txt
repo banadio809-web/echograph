@@ -1,0 +1,754 @@
+REMAINING SAMPLES
+L11 google-analytics-dashboard-for-wp 10.3.1 169.0 
+L12 userfeedback-lite 1.13.0 169.0 
+L13 custom-facebook-feed 4.18.0 118.0 
+L14 mailin 3.4.0 118.0 
+L15 capability-manager-enhanced 2.55.2 113.0 
+L16 event-tickets 5.31.4 168.0 
+L17 suretriggers 1.1.46 168.0 
+L18 greenshift-animation-and-page-builder-blocks 13.2.5 168.0 
+L19 events-manager 7.10.2 164.0 
+L20 wp-live-chat-support 10.0.19 163.0 
+
+======================================================================
+L14
+======================================================================
+sample: L14 mailin 3.4.0 score 118.0 bucket weak_cap rank1 185
+source zip: C:\Users\ACER\Downloads\wp-audit-harness-complete-2026-12-20\plugins\mailin.3.4.0.zip 5002659 files 134
+actor: subscriber guard_state: capability_dominating verdict: in_scope_weak option_relevance: sensitive
+entrypoint: {'callback': 'ajax_validation_process', 'callback_state': 'resolved', 'id': 'wp_ajax_sib_validate_process', 'kind': 'ajax'}
+sink: {'arg': 1, 'context_hint': 'option_value', 'site': 'mailin/page/page-home.php:716', 'target': 'update_option'}
+literals: {'name_expr': 'SIB_Manager::API_KEY_V3_OPTION_NAME', 'nonce_action': 'ajax_sib_admin_nonce', 'option_name': 'sib_api_key_v3', 'value_expr': '$access_key'}
+source: {'kind': 'superglobal', 'path': 'access_key', 'type': 'string'} parameters: [{'name': 'access_key', 'required': True, 'type': 'string'}]
+sanitizers: ['sanitize_text_field'] static_path: ['request:access_key', 'update_option']
+guard: {'kind': 'capability', 'detail': 'view_custom_menu', 'dominates': True}
+guard: {'kind': 'nonce', 'detail': 'ajax_sib_admin_nonce', 'dominates': True, 'exposure': 'exposed'}
+ mint: {'caps': [], 'classification': 'exposed', 'function': 'get_nonce', 'site': 'mailin/inc/push-api.php:69'}
+ mint: {'caps': [], 'classification': 'unknown', 'function': 'enqueue_scripts', 'site': 'mailin/page/page-form.php:90'}
+ mint: {'caps': [], 'classification': 'unknown', 'function': 'enqueue_scripts', 'site': 'mailin/page/page-home.php:73'}
+ mint: {'caps': [], 'classification': 'unknown', 'function': 'enqueue_scripts', 'site': 'mailin/page/page-push.php:61'}
+
+context callback definition mailin/page/page-home.php:709 key= mailin/page/page-home.php
+  679   												<?php foreach ( $sibAttrs as $attr ) : ?>
+  680   													<option value="<?php echo esc_attr( $attr['name'] ); ?>"><?php echo esc_attr( $attr['name'] ); ?></option>
+  681   												<?php endforeach; ?>
+  682   											</select>
+  683   										</div>
+  684   										<div class="col-md-1" style="padding-top: 3px;">
+  685   											<a href="javascript:void(0)" class="sync-attr-dismiss" style="display: none;"><span class="dashicons dashicons-dismiss"></span></a>
+  686   										</div>
+  687   										<input type="hidden" class="sync-match" name="<?php echo esc_attr( $sibAttrs[0]['name'] ); ?>" value="first_name">
+  688   									</div>
+  689   								</div>
+  690   								<div class="col-md-1 sync-attr-plus-col">
+  691   									<div class="row sync-attr-plus">
+  692   										<a href="javascript:void(0)"><span class="dashicons dashicons-plus-alt "></span></a>
+  693   									</div>
+  694   								</div>
+  695   							</div>
+  696   							<!-- Apply button -->
+  697   							<div class="col-md-12 mt-2">
+  698   								<a href="javascript:void(0)" id="sib_sync_users_btn" class="btn btn-success" style="float: right;"><?php esc_attr_e( 'Apply', 'mailin' ); ?></a>
+  699   							</div>
+  700   							</form>
+  701   						</div>
+  702   					</div><!-- /.modal-content -->
+  703   				</div><!-- /.modal-dialog -->
+  704   			</div><!-- /.modal -->
+  705   			<?php
+  706   		}
+  707   
+  708   		/** Ajax module for validation (Home - welcome) */
+  709 > 		public static function ajax_validation_process() {
+  710   			check_ajax_referer( 'ajax_sib_admin_nonce', 'security' );
+  711   			if ( ! current_user_can( 'view_custom_menu' ) ) {
+  712   				wp_send_json_error( 'forbidden', 403 );
+  713   			}
+  714   			$access_key = isset( $_POST['access_key'] ) ? sanitize_text_field( wp_unslash( $_POST['access_key'] ) ) : '';
+  715   			try {
+  716                   update_option(SIB_Manager::API_KEY_V3_OPTION_NAME, $access_key);
+  717   			    $apiClient = new SendinblueApiClient();
+  718   			    $response = $apiClient->getAccount();
+  719                   if ( $apiClient->getLastResponseCode() === SendinblueApiClient::RESPONSE_CODE_OK ) {
+  720                       // Forms kept by a logout belong to the account used then: drop them if this is another account.
+  721                       SIB_API_Manager::drop_forms_of_other_account( $response );
+  722                       SIB_API_Manager::remember_account_organization( $response );
+  723                       self::processInstallationInfo("login");
+  724                       // create tables for users and forms.
+  725                       SIB_Model_Users::createTable();
+  726                       SIB_Forms::createTable(); // create default form also
+  727   
+  728                       // If the client don't have attributes regarding Double OptIn then we will create these.
+  729                       SIB_API_Manager::create_default_dopt();
+  730                       $message = 'success';
+  731                   } else {
+  732                       delete_option(SIB_Manager::API_KEY_V3_OPTION_NAME);
+  733                       $message = isset($response['code']) ? $response['code'] . ': ' . $response['message'] :'Please input a valid API v3 key';
+  734                   }
+  735   			} catch ( Exception $e ) {
+  736   			    $message = $e->getMessage();
+  737                   delete_option(SIB_Manager::API_KEY_V3_OPTION_NAME);
+  738   			} finally {
+  739                   wp_send_json($message);
+
+context sink mailin/page/page-home.php:716 key= mailin/page/page-home.php
+skipped, overlaps earlier context at line 709
+
+context evidence mailin/page/page-home.php:716 key= mailin/page/page-home.php
+skipped, overlaps earlier context at line 709
+
+context evidence mailin/sendinblue.php:316 key= mailin/sendinblue.php
+  300   			add_action('plugins_loaded', array( &$this, 'brevo_wp_load' ) );
+  301   			add_action( 'upgrader_process_complete', array( &$this, 'my_upgrade_function' ), 10, 2);
+  302   			add_action( 'admin_init', array( &$this, 'admin_init' ), 9999 );
+  303   			add_action( 'admin_menu', array( &$this, 'admin_menu' ), 9999 );
+  304   			add_action('rest_api_init', array($this, 'create_brevo_rest_endpoints'));
+  305   
+  306   			add_action( 'wp_print_scripts', array( &$this, 'frontend_register_scripts' ), 9999 );
+  307   			add_action( 'wp_enqueue_scripts', array( &$this, 'wp_head_ac' ), 999 );
+  308   			add_action( 'wp_dashboard_setup', array( 'SIB_Push_Admin', 'add_dashboard_widget' ), 9999 );
+  309   			add_action( 'admin_init', array( 'SIB_Push_Admin', 'add_post_options' ), 9999 );
+  310   			add_action( 'admin_bar_menu', array( 'SIB_Push_Admin', 'add_admin_bar_menu_item' ), 100);
+  311   
+  312   			// create custom url for form preview.
+  313   			add_filter( 'query_vars', array( &$this, 'sib_query_vars' ) );
+  314   			add_action( 'parse_request', array( &$this, 'sib_parse_request' ) );
+  315   
+  316 > 			add_action( 'wp_ajax_sib_validate_process', array( 'SIB_Page_Home', 'ajax_validation_process' ) );
+  317   			add_action( 'wp_ajax_sib_validate_ma', array( 'SIB_Page_Home', 'ajax_validate_ma' ) );
+  318   			add_action( 'wp_ajax_sib_activate_email_change', array( 'SIB_Page_Home', 'ajax_activate_email_change' ) );
+  319   			add_action( 'wp_ajax_sib_sender_change', array( 'SIB_Page_Home', 'ajax_sender_change' ) );
+  320   			add_action( 'wp_ajax_sib_send_email', array( 'SIB_Page_Home', 'ajax_send_email' ) );
+  321   			add_action( 'wp_ajax_sib_remove_cache', array( 'SIB_Page_Home', 'ajax_remove_cache' ) );
+  322   			add_action( 'wp_ajax_sib_sync_users', array( 'SIB_Page_Home', 'ajax_sync_users' ) );
+  323   
+  324   			add_action( 'wp_ajax_sib_change_template', array( 'SIB_Page_Form', 'ajax_change_template' ) );
+  325   			add_action( 'wp_ajax_sib_get_lists', array( 'SIB_Page_Form', 'ajax_get_lists' ) );
+  326   			add_action( 'wp_ajax_sib_get_templates', array( 'SIB_Page_Form', 'ajax_get_templates' ) );
+  327   			add_action( 'wp_ajax_sib_get_attributes', array( 'SIB_Page_Form', 'ajax_get_attributes' ) );
+  328   			add_action( 'wp_ajax_sib_update_form_html', array( 'SIB_Page_Form', 'ajax_update_html' ) );
+  329   			add_action( 'wp_ajax_sib_copy_origin_form', array( 'SIB_Page_Form', 'ajax_copy_origin_form' ) );
+  330   
+  331   			add_action( 'wp_ajax_sib_get_country_prefix', array( $this, 'ajax_get_country_prefix' ) );
+  332   			add_action( 'wp_ajax_nopriv_sib_get_country_prefix', array( $this, 'ajax_get_country_prefix' ) );
+
+context mint exposed get_nonce mailin/inc/push-api.php:69 key= mailin/inc/push-api.php
+   53   				}
+   54   			} catch ( SIB_Push_MissingCredentialsException $e) {
+   55   				// Ignore
+   56   			} catch ( Exception $e ) {
+   57   				SIB_Push_Utils::log_debug('Error creating application', $e);
+   58   			}
+   59   		}
+   60   
+   61   		public static function updated_option($option, $old_value, $value) {
+   62   			if ( $option === 'siteurl' && SIB_Push_Utils::get_push_application() ) {
+   63   				// Site url's changed, bust prepare cache hoping that the next request will get the right plugin url
+   64   				delete_transient( self::prepare_cache_key() );
+   65   			}
+   66   		}
+   67   
+   68   		public static function get_nonce() {
+   69 > 			if (self::$nonce === null) self::$nonce = wp_create_nonce(self::NONCE_ACTION);
+   70   			return self::$nonce;
+   71   		}
+   72   
+   73   		private static function verify_nonce() {
+   74   			$nonce = '';
+   75   			if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+   76   				$nonce = isset($_POST['nonce']) ? sanitize_text_field(wp_unslash($_POST['nonce'])) : '';
+   77   			} else if ($_SERVER['REQUEST_METHOD'] === 'GET') {
+   78   				$nonce = isset($_GET['nonce']) ? sanitize_text_field(wp_unslash($_GET['nonce'])) : '';
+   79   			}
+   80   			if (!$nonce || !wp_verify_nonce($nonce, self::NONCE_ACTION)) {
+   81   				wp_die('Forbidden', 403);
+   82   			}
+   83   		}
+   84   
+   85   		private static function verify_access($access_type = SIB_Push_API::ADMIN_ACCESS) {
+
+pattern searches:
+
+ action 'sib_validate_process' hits 1
+  mailin/sendinblue.php:316 add_action( 'wp_ajax_sib_validate_process', array( 'SIB_Page_Home', 'ajax_validation_process' ) );
+
+ callback 'ajax_validation_process' hits 2
+  mailin/page/page-home.php:709 public static function ajax_validation_process() {
+  mailin/sendinblue.php:316 add_action( 'wp_ajax_sib_validate_process', array( 'SIB_Page_Home', 'ajax_validation_process' ) );
+
+ capability 'view_custom_menu' hits 23
+  mailin/page/page-form.php:58 $wp_roles->add_cap( 'administrator', 'view_custom_menu' );
+  mailin/page/page-form.php:59 $wp_roles->add_cap( 'editor', 'view_custom_menu' );
+  mailin/page/page-form.php:63 $this->page_hook = add_submenu_page( SIB_Page_Home::PAGE_ID, __( 'Forms', 'mailin' ), __( 'Forms', 'mailin' ), 'view_custom_menu', self::PAGE_ID, array( &$this, 'generate' ) );
+  mailin/page/page-form.php:1121 if ( ! current_user_can( 'view_custom_menu' ) ) {
+  mailin/page/page-form.php:1148 if ( ! current_user_can( 'view_custom_menu' ) ) {
+  mailin/page/page-form.php:1166 if ( ! current_user_can( 'view_custom_menu' ) ) {
+  mailin/page/page-form.php:1181 if ( ! current_user_can( 'view_custom_menu' ) ) {
+  mailin/page/page-form.php:1196 if ( ! current_user_can( 'view_custom_menu' ) ) {
+  mailin/page/page-form.php:1228 if ( ! current_user_can( 'view_custom_menu' ) ) {
+  mailin/page/page-home.php:40 $wp_roles->add_cap( 'administrator', 'view_custom_menu' );
+  mailin/page/page-home.php:41 $wp_roles->add_cap( 'editor', 'view_custom_menu' );
+  mailin/page/page-home.php:43 add_menu_page( __( 'Brevo', 'mailin' ), __( 'Brevo', 'mailin' ), 'view_custom_menu', self::PAGE_ID, array( &$this, 'generate' ), SIB_Manager::$plugin_url . '/img/favicon.ico' );
+
+ nonce 'ajax_sib_admin_nonce' hits 16
+  mailin/inc/push-api.php:7 const NONCE_ACTION = 'ajax_sib_admin_nonce';
+  mailin/page/page-form.php:90 'ajax_nonce' => wp_create_nonce( 'ajax_sib_admin_nonce' ),
+  mailin/page/page-form.php:1120 check_ajax_referer( 'ajax_sib_admin_nonce', 'security' );
+  mailin/page/page-form.php:1147 check_ajax_referer( 'ajax_sib_admin_nonce', 'security' );
+  mailin/page/page-form.php:1165 check_ajax_referer( 'ajax_sib_admin_nonce', 'security' );
+  mailin/page/page-form.php:1180 check_ajax_referer( 'ajax_sib_admin_nonce', 'security' );
+  mailin/page/page-form.php:1195 check_ajax_referer( 'ajax_sib_admin_nonce', 'security' );
+  mailin/page/page-form.php:1227 check_ajax_referer( 'ajax_sib_admin_nonce', 'security' );
+  mailin/page/page-home.php:73 'ajax_nonce' => wp_create_nonce( 'ajax_sib_admin_nonce' ),
+  mailin/page/page-home.php:710 check_ajax_referer( 'ajax_sib_admin_nonce', 'security' );
+  mailin/page/page-home.php:745 check_ajax_referer( 'ajax_sib_admin_nonce', 'security' );
+  mailin/page/page-home.php:766 check_ajax_referer( 'ajax_sib_admin_nonce', 'security' );
+
+ option 'sib_api_key_v3' hits 1
+  mailin/sendinblue.php:130 const API_KEY_V3_OPTION_NAME = 'sib_api_key_v3';
+
+ mint function 'get_nonce' hits 2
+  mailin/inc/push-admin.php:90 'nonce' => SIB_Push_API::get_nonce()
+  mailin/inc/push-api.php:68 public static function get_nonce() {
+
+registration lines for: ['sib_validate_process', 'ajax_validation_process', 'get_nonce', 'enqueue_scripts', 'enqueue_scripts', 'enqueue_scripts']
+registration hits: 5
+  mailin/page/page-form.php:64 add_action( 'admin_print_scripts-' . $this->page_hook, array( $this, 'enqueue_scripts' ) );
+  mailin/page/page-home.php:46 add_action( 'admin_print_scripts-' . $this->page_hook, array( $this, 'enqueue_scripts' ) );
+  mailin/page/page-push.php:39 add_action( 'admin_print_scripts-' . $this->page_hook, array( $this, 'enqueue_scripts' ) );
+  mailin/sendinblue.php:307 add_action( 'wp_enqueue_scripts', array( &$this, 'wp_head_ac' ), 999 );
+  mailin/sendinblue.php:316 add_action( 'wp_ajax_sib_validate_process', array( 'SIB_Page_Home', 'ajax_validation_process' ) );
+
+guard terms in sink file: mailin/page/page-home.php
+  45 add_action( 'load-' . $this->page_hook, array( &$this, 'init' ) );
+  46 add_action( 'admin_print_scripts-' . $this->page_hook, array( $this, 'enqueue_scripts' ) );
+  47 add_action( 'admin_print_styles-' . $this->page_hook, array( $this, 'enqueue_styles' ) );
+  56 if ( wp_verify_nonce( $logout_nonce, 'brevo_logout_url' ) ) {
+  66 wp_enqueue_script( 'sib-admin-js' );
+  67 wp_enqueue_script( 'sib-bootstrap-js' );
+  68 wp_enqueue_script( 'sib-chosen-js' );
+  69 wp_localize_script(
+  73 'ajax_nonce' => wp_create_nonce( 'ajax_sib_admin_nonce' ),
+  271 $nonce = wp_create_nonce( 'brevo_logout_url' );
+  710 check_ajax_referer( 'ajax_sib_admin_nonce', 'security' );
+  711 if ( ! current_user_can( 'view_custom_menu' ) ) {
+  745 check_ajax_referer( 'ajax_sib_admin_nonce', 'security' );
+  746 if ( ! current_user_can( 'view_custom_menu' ) ) {
+  766 check_ajax_referer( 'ajax_sib_admin_nonce', 'security' );
+  767 if ( ! current_user_can( 'view_custom_menu' ) ) {
+  779 check_ajax_referer( 'ajax_sib_admin_nonce', 'security' );
+  780 if ( ! current_user_can( 'view_custom_menu' ) ) {
+  799 check_ajax_referer( 'ajax_sib_admin_nonce', 'security' );
+  800 if ( ! current_user_can( 'view_custom_menu' ) ) {
+  847 check_ajax_referer( 'ajax_sib_admin_nonce', 'security' );
+  848 if ( ! current_user_can( 'view_custom_menu' ) ) {
+  856 check_ajax_referer( 'ajax_sib_admin_nonce', 'security' );
+  857 if ( ! current_user_can( 'view_custom_menu' ) ) {
+
+cap assignment 'view_custom_menu' hits 6
+  mailin/page/page-form.php:58 $wp_roles->add_cap( 'administrator', 'view_custom_menu' );
+  mailin/page/page-form.php:59 $wp_roles->add_cap( 'editor', 'view_custom_menu' );
+  mailin/page/page-home.php:40 $wp_roles->add_cap( 'administrator', 'view_custom_menu' );
+  mailin/page/page-home.php:41 $wp_roles->add_cap( 'editor', 'view_custom_menu' );
+  mailin/page/page-push.php:30 $wp_roles->add_cap( 'administrator', 'view_custom_menu' );
+  mailin/page/page-push.php:31 $wp_roles->add_cap( 'editor', 'view_custom_menu' );
+
+======================================================================
+L15
+======================================================================
+sample: L15 capability-manager-enhanced 2.55.2 score 113.0 bucket weak_cap rank1 
+source zip: C:\Users\ACER\Downloads\wp-audit-harness-complete-2026-12-20\plugins\capability-manager-enhanced.2.55.2.zip 6391714 files 133
+actor: subscriber guard_state: capability_dominating verdict: in_scope_weak option_relevance: sensitive
+entrypoint: {'callback': 'setProfileFeaturesRoleAccess', 'callback_state': 'resolved', 'id': 'wp_ajax_ppc_set_profile_features_role', 'kind': 'ajax'}
+sink: {'arg': 1, 'context_hint': 'option_value', 'site': 'capability-manager-enhanced/includes/features/restrict-profile-features.php:141', 'target': 'update_option'}
+literals: {'name_expr': "'capsman_profile_features_role'", 'nonce_action': 'pp-capabilities-profile-features', 'option_name': 'capsman_profile_features_role', 'value_expr': "['role' => $role, 'expires' => $expires]"}
+source: {'kind': 'superglobal', 'path': 'role', 'type': 'string'} parameters: [{'name': 'role', 'required': True, 'type': 'string'}]
+sanitizers: ['sanitize_key'] static_path: ['request:role', 'update_option']
+guard: {'kind': 'capability', 'detail': 'manage_capabilities_profile_features', 'dominates': True}
+guard: {'kind': 'nonce', 'detail': 'pp-capabilities-profile-features', 'dominates': True, 'exposure': 'exposed'}
+ mint: {'caps': [], 'classification': 'exposed', 'function': None, 'site': 'capability-manager-enhanced/includes/features/profile-features.php:52'}
+
+context callback definition capability-manager-enhanced/includes/features/restrict-profile-features.php:115 key= capability-manager-enhanced/includes/features/restrict-profile-features.php
+   85                           '_wpnonce'        => wp_create_nonce('ppc-test-user')
+   86                       ],
+   87                       home_url()
+   88                   );
+   89                   $response['redirect'] = $redirect_url;
+   90               } else {
+   91                   $response['redirect'] = $redirect_url;
+   92               }
+   93           }
+   94           wp_send_json($response);
+   95       }
+   96   
+   97       /**
+   98        * Get all admin features layout.
+   99        *
+  100        * @return array Elements layout.
+  101        */
+  102       public static function elementsLayout()
+  103       {
+  104           $elements = !empty(get_option('capsman_profile_features_elements')) ? (array)get_option('capsman_profile_features_elements') : [];
+  105           $elements = array_filter($elements);
+  106   
+  107           return apply_filters('pp_capabilities_profile_features_elements', $elements);
+  108       }
+  109   
+  110       /**
+  111        * Enable or disable profile features capture for a role
+  112        *
+  113        * @since 2.7.0
+  114        */
+  115 >     public static function setProfileFeaturesRoleAccess()
+  116       {
+  117           $response['status']  = 'error';
+  118           $response['message'] = __('An error occurred!', 'capability-manager-enhanced');
+  119   
+  120           $security = isset($_POST['security']) ? sanitize_key($_POST['security']) : false;
+  121           $role = isset($_POST['role']) ? sanitize_key($_POST['role']) : '';
+  122           $enabled = isset($_POST['enabled']) ? (int) $_POST['enabled'] : 0;
+  123   
+  124           if (!$security || !wp_verify_nonce($security, 'pp-capabilities-profile-features') || !pp_capabilities_feature_enabled('profile-features') || !current_user_can('manage_capabilities_profile_feat
+  125               wp_send_json($response);
+  126           }
+  127   
+  128           if (!$enabled) {
+  129               delete_option('capsman_profile_features_role');
+  130               $response['status']  = 'success';
+  131               $response['message'] = __('Profile features access disabled.', 'capability-manager-enhanced');
+  132               wp_send_json($response);
+  133           }
+  134   
+  135           if (empty($role) || !get_role($role)) {
+  136               $response['message'] = __('Invalid role provided.', 'capability-manager-enhanced');
+  137               wp_send_json($response);
+  138           }
+  139   
+  140           $expires = (int) current_time('timestamp') + (5 * MINUTE_IN_SECONDS);
+  141           update_option('capsman_profile_features_role', ['role' => $role, 'expires' => $expires], false);
+  142   
+  143           $response['status']  = 'success';
+  144           $response['message'] = __('Profile features access enabled for this role.', 'capability-manager-enhanced');
+  145   
+
+context sink capability-manager-enhanced/includes/features/restrict-profile-features.php:141 key= capability-manager-enhanced/includes/features/restrict-profile-features.php
+skipped, overlaps earlier context at line 115
+
+context evidence capability-manager-enhanced/includes/features/restrict-profile-features.php:141 key= capability-manager-enhanced/includes/features/restrict-profile-features.php
+  125               wp_send_json($response);
+  126           }
+  127   
+  128           if (!$enabled) {
+  129               delete_option('capsman_profile_features_role');
+  130               $response['status']  = 'success';
+  131               $response['message'] = __('Profile features access disabled.', 'capability-manager-enhanced');
+  132               wp_send_json($response);
+  133           }
+  134   
+  135           if (empty($role) || !get_role($role)) {
+  136               $response['message'] = __('Invalid role provided.', 'capability-manager-enhanced');
+  137               wp_send_json($response);
+  138           }
+  139   
+  140           $expires = (int) current_time('timestamp') + (5 * MINUTE_IN_SECONDS);
+  141 >         update_option('capsman_profile_features_role', ['role' => $role, 'expires' => $expires], false);
+  142   
+  143           $response['status']  = 'success';
+  144           $response['message'] = __('Profile features access enabled for this role.', 'capability-manager-enhanced');
+  145   
+  146           wp_send_json($response);
+  147       }
+  148   
+  149       /**
+  150        * Get temporary enabled role for profile features capture
+  151        *
+  152        * @return string Role slug or empty string
+  153        */
+  154       public static function getTemporaryProfileFeaturesRole()
+  155       {
+  156           $setting = get_option('capsman_profile_features_role', []);
+  157           if (!is_array($setting)) {
+
+context evidence capability-manager-enhanced/includes/features/restrict-profile-features.php:16 key= capability-manager-enhanced/includes/features/restrict-profile-features.php
+    1   <?php
+    2   namespace PublishPress\Capabilities;
+    3   
+    4   class PP_Capabilities_Profile_Features
+    5   {
+    6   
+    7       /**
+    8        * Class hooks and filters
+    9        *
+   10        * @return void
+   11        */
+   12       public static function instance() {
+   13           //ajax handler for updating profile features elements
+   14           add_action('wp_ajax_ppc_update_profile_features_element_by_ajax', [__CLASS__, 'profileElementUpdateAjaxHandler']);
+   15           //ajax handler for enabling profile features capture for a role
+   16 >         add_action('wp_ajax_ppc_set_profile_features_role', [__CLASS__, 'setProfileFeaturesRoleAccess']);
+   17           //implement profile features restriction
+   18           add_action('admin_head', [__CLASS__, 'applyProfileRestriction'], 1);
+   19       }
+   20   
+   21       /**
+   22        * Ajax handler for updating profile features elements
+   23        *
+   24        * @since 2.7.0
+   25        */
+   26       public static function profileElementUpdateAjaxHandler()
+   27       {
+   28           $response['status']  = 'error';
+   29           $response['message'] = __('An error occured!', 'capability-manager-enhanced');
+   30           $response['content'] = '';
+   31           $redirect_url = admin_url('admin.php?page=pp-capabilities-profile-features');
+   32   
+
+context mint exposed None capability-manager-enhanced/includes/features/profile-features.php:52 key= capability-manager-enhanced/includes/features/profile-features.php
+   36   
+   37   if (get_option('cme_profile_features_auto_redirect')) {
+   38       $refresh_url = admin_url('admin.php?page=pp-capabilities-profile-features&role=' . $default_role . '&refresh_element=1');
+   39   } else {
+   40       $refresh_url = admin_url('admin.php?page=pp-capabilities-profile-features&role=' . $default_role . '&role_refresh=1');
+   41   }
+   42   ?>
+   43   
+   44       <div class="wrap publishpress-caps-manage pressshack-admin-wrapper pp-capability-menus-wrapper profile-features <?php echo (empty($profile_features_elements) ? 'empty-elements' : ''); ?>">
+   45           <div id="icon-capsman-admin" class="icon32"></div>
+   46           <h2><?php esc_html_e('Profile Feature Restrictions', 'capability-manager-enhanced'); ?></h2>
+   47   
+   48           <?php if (!empty($profile_capture_error)) : ?>
+   49               <div class="notice notice-warning inline"><p><?php echo esc_html($profile_capture_error); ?></p></div>
+   50           <?php endif; ?>
+   51           <form method="post" id="ppc-profile-features-form" action="admin.php?page=pp-capabilities-profile-features">
+   52 >             <?php wp_nonce_field('pp-capabilities-profile-features'); ?>
+   53   
+   54               <div class="pp-columns-wrapper pp-enable-sidebar clear">
+   55                   <div class="pp-column-left">
+   56                       <fieldset>
+   57                           <table id="akmin">
+   58                               <tr>
+   59                                   <td class="content">
+   60                                       <div>
+   61   
+   62                                           <p>
+   63                                           <div class="publishpress-filters">
+   64                                               <div class="pp-capabilities-submit-top" style="float:right;">
+   65                                                   <input type="submit" name="profile-features-submit"
+   66                                                       value="<?php esc_attr_e('Save Changes');?>"
+   67                                                       class="button-primary ppc-profile-features-submit" />
+   68                                               </div>
+
+pattern searches:
+
+ action 'ppc_set_profile_features_role' hits 1
+  capability-manager-enhanced/includes/features/restrict-profile-features.php:16 add_action('wp_ajax_ppc_set_profile_features_role', [__CLASS__, 'setProfileFeaturesRoleAccess']);
+
+ callback 'setProfileFeaturesRoleAccess' hits 2
+  capability-manager-enhanced/includes/features/restrict-profile-features.php:16 add_action('wp_ajax_ppc_set_profile_features_role', [__CLASS__, 'setProfileFeaturesRoleAccess']);
+  capability-manager-enhanced/includes/features/restrict-profile-features.php:115 public static function setProfileFeaturesRoleAccess()
+
+ capability 'manage_capabilities_profile_features' hits 8
+  capability-manager-enhanced/includes/backup-handler.php:32 'capsman_profile_features_backup' => 'manage_capabilities_profile_features',
+  capability-manager-enhanced/includes/features/restrict-profile-features.php:37 $can_capture = current_user_can('manage_capabilities_profile_features');
+  capability-manager-enhanced/includes/features/restrict-profile-features.php:42 $can_capture = $tester_id && user_can($tester_id, 'manage_capabilities_profile_features');
+  capability-manager-enhanced/includes/features/restrict-profile-features.php:124 if (!$security || !wp_verify_nonce($security, 'pp-capabilities-profile-features') || !pp_capabilities_feature_enabled('profile-features') 
+  capability-manager-enhanced/includes/functions-admin.php:391 'manage_capabilities_profile_features',
+  capability-manager-enhanced/includes/functions-admin.php:562 'capabilities' => $super_user ? 'read' : 'manage_capabilities_profile_features',
+  capability-manager-enhanced/includes/manager.php:1038 if ((!is_multisite() || !is_super_admin()) && !current_user_can('administrator') && !current_user_can('manage_capabilities_profile_features')) {
+  capability-manager-enhanced/includes/manager.php:1666 if ((!is_multisite() || !is_super_admin()) && !current_user_can('administrator') && !current_user_can('manage_capabilities_profile_features')) {
+
+ nonce 'pp-capabilities-profile-features' hits 22
+  capability-manager-enhanced/includes/admin-load.php:85 if (is_admin() && (isset($_REQUEST['page']) && (in_array($_REQUEST['page'], ['pp-capabilities', 'pp-capabilities-backup', 'pp-capabilities-roles', 'pp-capabilities
+  capability-manager-enhanced/includes/admin-load.php:107 if ((($pagenow == 'admin.php') && isset($_GET['page']) && in_array($_GET['page'], ['pp-capabilities', 'pp-capabilities-backup', 'pp-capabilities-roles', 'pp-capab
+  capability-manager-enhanced/includes/admin-load.php:270 return ($pagenow == 'admin.php') && isset($_GET['page']) && in_array($_GET['page'], ['pp-capabilities', 'pp-capabilities-backup', 'pp-capabilities-roles', 'pp-cap
+  capability-manager-enhanced/includes-core/CoreAdmin.php:28 ['base' => 'capabilities_page_pp-capabilities-profile-features'],
+  capability-manager-enhanced/includes-core/CoreAdmin.php:41 ['base' => 'toplevel_page_pp-capabilities-profile-features'],
+  capability-manager-enhanced/includes/features/profile-features.php:38 $refresh_url = admin_url('admin.php?page=pp-capabilities-profile-features&role=' . $default_role . '&refresh_element=1');
+  capability-manager-enhanced/includes/features/profile-features.php:40 $refresh_url = admin_url('admin.php?page=pp-capabilities-profile-features&role=' . $default_role . '&role_refresh=1');
+  capability-manager-enhanced/includes/features/profile-features.php:51 <form method="post" id="ppc-profile-features-form" action="admin.php?page=pp-capabilities-profile-features">
+  capability-manager-enhanced/includes/features/profile-features.php:52 <?php wp_nonce_field('pp-capabilities-profile-features'); ?>
+  capability-manager-enhanced/includes/features/profile-features.php:301 $('#ppc-profile-features-form').attr('action', '<?php echo esc_url_raw(admin_url('admin.php?page=pp-capabilities-profile-features&role=' . $default
+  capability-manager-enhanced/includes/features/profile-features.php:357 window.location = '<?php echo esc_url_raw(admin_url('admin.php?page=pp-capabilities-profile-features&role=')); ?>' + role + ''
+  capability-manager-enhanced/includes/features/restrict-profile-features.php:31 $redirect_url = admin_url('admin.php?page=pp-capabilities-profile-features');
+
+ option 'capsman_profile_features_role' hits 8
+  capability-manager-enhanced/includes/features/restrict-profile-features.php:76 delete_option('capsman_profile_features_role');
+  capability-manager-enhanced/includes/features/restrict-profile-features.php:129 delete_option('capsman_profile_features_role');
+  capability-manager-enhanced/includes/features/restrict-profile-features.php:141 update_option('capsman_profile_features_role', ['role' => $role, 'expires' => $expires], false);
+  capability-manager-enhanced/includes/features/restrict-profile-features.php:156 $setting = get_option('capsman_profile_features_role', []);
+  capability-manager-enhanced/includes/features/restrict-profile-features.php:169 delete_option('capsman_profile_features_role');
+  capability-manager-enhanced/includes/functions-admin.php:254 $backup_sections[$cms_id . '_profile_features_backup']['options'][] = "capsman_profile_features_role";
+  capability-manager-enhanced/includes/mcp/advanced-operations.php:24 delete_option('capsman_profile_features_role');
+  capability-manager-enhanced/includes/mcp/advanced-operations.php:32 update_option('capsman_profile_features_role', ['role' => $role, 'expires' => $expires], false);
+
+registration lines for: ['ppc_set_profile_features_role', 'setProfileFeaturesRoleAccess']
+registration hits: 1
+  capability-manager-enhanced/includes/features/restrict-profile-features.php:16 add_action('wp_ajax_ppc_set_profile_features_role', [__CLASS__, 'setProfileFeaturesRoleAccess']);
+
+guard terms in sink file: capability-manager-enhanced/includes/features/restrict-profile-features.php
+  14 add_action('wp_ajax_ppc_update_profile_features_element_by_ajax', [__CLASS__, 'profileElementUpdateAjaxHandler']);
+  16 add_action('wp_ajax_ppc_set_profile_features_role', [__CLASS__, 'setProfileFeaturesRoleAccess']);
+  18 add_action('admin_head', [__CLASS__, 'applyProfileRestriction'], 1);
+  36 // Capture runs as the tested user; verify the original manager's session.
+  37 $can_capture = current_user_can('manage_capabilities_profile_features');
+  44 if (!$can_capture || !$security || !wp_verify_nonce($security, 'ppc-profile-edit-action') || !pp_capabilities_feature_enabled('profile-features')) {
+  85 '_wpnonce'        => wp_create_nonce('ppc-test-user')
+  124 if (!$security || !wp_verify_nonce($security, 'pp-capabilities-profile-features') || !pp_capabilities_feature_enabled('profile-features') || !current_user_can('manage_capabilities_profile_features')) 
+
+cap assignment 'manage_capabilities_profile_features' hits 0
+
+======================================================================
+L16
+======================================================================
+sample: L16 event-tickets 5.31.4 score 168.0 bucket frontier_fill rank1 5
+source zip: C:\Users\ACER\Downloads\wp-audit-harness-complete-2026-12-20\plugins\event-tickets.5.31.4.zip 19132200 files 2459
+actor: anonymous guard_state: none verdict: in_scope_weak option_relevance: sensitive
+entrypoint: {'callback': 'handle_signup_redirect', 'callback_state': 'resolved', 'id': '$namespace/$this->get_endpoint_path()', 'kind': 'rest', 'permission_callback': '__return_true'}
+sink: {'arg': 1, 'context_hint': 'option_value', 'site': 'event-tickets/src/Tickets/Commerce/Gateways/PayPal/REST/On_Boarding_Endpoint.php:225', 'target': 'update_option'}
+literals: {'name_expr': "'tickets_commerce_permissions_granted'", 'option_name': 'tickets_commerce_permissions_granted', 'value_expr': '$permissions_granted'}
+source: {'kind': 'rest_param', 'path': 'permissionsGranted', 'type': 'string'} parameters: [{'name': 'permissionsGranted', 'required': True, 'type': 'string'}]
+sanitizers: [] static_path: ['request:permissionsGranted', 'update_option']
+
+context callback definition event-tickets/src/Tickets/Commerce/Gateways/PayPal/REST/On_Boarding_Endpoint.php:137 key= event-tickets/src/Tickets/Commerce/Gateways/PayPal/REST/On_Boarding_Endpoint.php
+  107   		if ( ! $paypal_response || array_key_exists( 'error', $paypal_response ) ) {
+  108   			$response['error'] = __( 'Unexpected response from PayPal when on boarding', 'event-tickets' );
+  109   
+  110   			return new WP_REST_Response( $response );
+  111   		}
+  112   
+  113   		// Save the information on the merchant system.
+  114   		$merchant->save_access_token_data( $paypal_response );
+  115   
+  116   		tribe( Refresh_Token::class )->register_cron_job_to_refresh_token( $paypal_response['expires_in'] );
+  117   
+  118   		$response['success'] = true;
+  119   
+  120   		return new WP_REST_Response( $response );
+  121   	}
+  122   
+  123   	/**
+  124   	 * This request is ran when the user is redirected back from the PayPal miniBrowser, and will not respond with
+  125   	 * a JSON request, but with a redirect of the user with a success link or error link into the payments tab.
+  126   	 *
+  127   	 * @since 5.1.9
+  128   	 * @since 5.31.4 Left the account unconnected and showed an error when the seller credentials could not be fetched.
+  129   	 * @since 5.31.4 Keep the on boarding session when the returned hash does not match.
+  130   	 * @since 5.31.4 Showed the same error when the seller referral data could not be fetched, stored nothing from a
+  131   	 *            failed attempt, and replaced the attempt's access token.
+  132   	 *
+  133   	 * @param WP_REST_Request $request The request object.
+  134   	 *
+  135   	 * @return void This is strictly a redirect response.
+  136   	 */
+  137 > 	public function handle_signup_redirect( WP_REST_Request $request ) {
+  138   		$signup        = tribe( Signup::class );
+  139   		$existing_hash = $signup->get_transient_hash();
+  140   		$request_hash  = $request->get_param( 'hash' );
+  141   		$return_url    = tribe( Plugin_Settings::class )->get_url(
+  142   			[
+  143   				'tab' => Payments_Tab::$slug,
+  144   				tribe( Payments_Tab::class )::$key_current_section_get_var => tribe( Gateway::class )->get_key(),
+  145   			]
+  146   		);
+  147   
+  148   		if ( ! $existing_hash || ! hash_equals( $existing_hash, $request_hash ) ) {
+  149   			$this->redirect_to( 'invalid-paypal-signup-hash', $return_url );
+  150   		}
+  151   
+  152   		$seller_data = tribe( WhoDat::class )->get_seller_referral_data( $signup->get_referral_data_link() );
+  153   
+  154   		if ( ! is_array( $seller_data ) || ! is_array( $seller_data['referral_data'] ?? null ) ) {
+  155   			$this->replace_attempt_access_token();
+  156   			tribe( Notice_Handler::class )->trigger_admin( 'tc-paypal-seller-credentials-failed' );
+  157   
+  158   			$this->redirect_with( 'invalid-paypal-seller-referral-data', $return_url );
+  159   		}
+  160   
+  161   		$supports_custom_payments = in_array( 'PPCP', Arr::get( $seller_data, [ 'referral_data', 'products' ], [] ), true );
+  162   
+  163   		$merchant_id           = $request->get_param( 'merchantId' );
+  164   		$merchant_id_in_paypal = $request->get_param( 'merchantIdInPayPal' );
+  165   
+  166   		/**
+  167   		 * @todo Need to figure out where this gets saved in the merchant API.
+
+context sink event-tickets/src/Tickets/Commerce/Gateways/PayPal/REST/On_Boarding_Endpoint.php:225 key= event-tickets/src/Tickets/Commerce/Gateways/PayPal/REST/On_Boarding_Endpoint.php
+  190   
+  191   		$merchant->set_signup_hash( $request_hash );
+  192   		$merchant->set_merchant_id( $merchant_id );
+  193   		$merchant->set_merchant_id_in_paypal( $merchant_id_in_paypal );
+  194   
+  195   		$merchant->set_client_id( $credentials['client_id'] );
+  196   		$merchant->set_client_secret( $credentials['client_secret'] );
+  197   
+  198   		$merchant->set_supports_custom_payments( $supports_custom_payments );
+  199   
+  200   		$merchant->set_account_is_connected( true );
+  201   		$merchant->set_account_is_ready( false );
+  202   
+  203   		$merchant->save();
+  204   
+  205   		$client = tribe( Client::class );
+  206   
+  207   		// Pull Access token data.
+  208   		$token_data = $client->get_access_token_from_client_credentials( $credentials['client_id'], $credentials['client_secret'] );
+  209   		$merchant->save_access_token_data( $token_data );
+  210   
+  211   		// Pull user info from PayPal.
+  212   		$user_info = $client->get_user_info();
+  213   		$merchant->save_user_info( $user_info );
+  214   
+  215   		// Configures the Webhooks when setting up the new merchant.
+  216   		tribe( Webhooks::class )->create_or_update_existing();
+  217   
+  218   		// Force the recheck of if the merchant is active.
+  219   		// This will also check if the custom payments are active.
+  220   		$merchant->is_active( true );
+  221   
+  222   		/**
+  223   		 * @todo Need to figure out where this gets saved in the merchant API.
+  224   		 */
+  225 > 		update_option( 'tickets_commerce_permissions_granted', $permissions_granted );
+  226   		update_option( 'tickets_commerce_consent_status', $consent_status );
+  227   		update_option( 'tickets_commerce_account_status', $account_status );
+  228   
+  229   		tribe( Notice_Handler::class )->trigger_admin( 'tc-paypal-signup-complete' );
+  230   
+  231   		$this->redirect_with( 'paypal-signup-complete', $return_url );
+  232   	}
+  233   
+  234   	/**
+  235   	 * Using wp_safe_redirect sends the client back to a given URL after removing the Signup data acquired.
+  236   	 *
+  237   	 * @since 5.1.9
+  238   	 * @since 5.31.4 Send the redirect through redirect_to().
+  239   	 *
+  240   	 * @param string $status Which status we will add to the URL.
+  241   	 * @param string $url    Which URL we are sending the client to.
+  242   	 * @param array  $data   Extra that that will be json encoded to the URL.
+  243   	 */
+  244   	protected function redirect_with( $status, $url, array $data = [] ) {
+  245   		$signup = tribe( Signup::class );
+  246   
+  247   		// We always clean signup data before redirect.
+  248   		$signup->delete_transient_data();
+  249   		$signup->delete_transient_hash();
+  250   
+  251   		$this->redirect_to( $status, $url, $data );
+  252   	}
+  253   
+  254   	/**
+  255   	 * Arguments used for the signup redirect.
+  256   	 *
+  257   	 * @since 5.1.9
+  258   	 *
+  259   	 * @return array
+  260   	 */
+
+context evidence event-tickets/src/Tickets/Commerce/Gateways/PayPal/REST/On_Boarding_Endpoint.php:225 key= event-tickets/src/Tickets/Commerce/Gateways/PayPal/REST/On_Boarding_Endpoint.php
+skipped, overlaps earlier context at line 225
+
+context evidence event-tickets/src/Tickets/Commerce/Gateways/PayPal/REST/On_Boarding_Endpoint.php:59 key= event-tickets/src/Tickets/Commerce/Gateways/PayPal/REST/On_Boarding_Endpoint.php
+   43   	 */
+   44   	public function register() {
+   45   		$namespace     = tribe( 'tickets.rest-v1.main' )->get_events_route_namespace();
+   46   		$documentation = tribe( 'tickets.rest-v1.endpoints.documentation' );
+   47   
+   48   		register_rest_route(
+   49   			$namespace,
+   50   			$this->get_endpoint_path(),
+   51   			[
+   52   				'methods'             => WP_REST_Server::CREATABLE,
+   53   				'args'                => $this->fetch_token_args(),
+   54   				'callback'            => [ $this, 'handle_fetch_token' ],
+   55   				'permission_callback' => fn( WP_REST_Request $request ): bool => $this->can_fetch_token( $request ),
+   56   			]
+   57   		);
+   58   
+   59 > 		register_rest_route(
+   60   			$namespace,
+   61   			$this->get_endpoint_path(),
+   62   			[
+   63   				'methods'             => WP_REST_Server::READABLE,
+   64   				'args'                => $this->signup_redirect_args(),
+   65   				'callback'            => [ $this, 'handle_signup_redirect' ],
+   66   				'permission_callback' => '__return_true',
+   67   			]
+   68   		);
+   69   
+   70   		$documentation->register_documentation_provider( $this->get_endpoint_path(), $this );
+   71   	}
+   72   
+   73   	/**
+   74   	 * Handles the request that happens in parallel to the User Signup on PayPal but before we redirect the user from
+   75   	 * the mini browser. So when passing error messages, they need to be registered to be fetched in the FE.
+
+pattern searches:
+
+ action '$namespace/$this->get_endpoint_path()' hits 0
+
+ callback 'handle_signup_redirect' hits 2
+  event-tickets/src/Tickets/Commerce/Gateways/PayPal/REST/On_Boarding_Endpoint.php:65 'callback'            => [ $this, 'handle_signup_redirect' ],
+  event-tickets/src/Tickets/Commerce/Gateways/PayPal/REST/On_Boarding_Endpoint.php:137 public function handle_signup_redirect( WP_REST_Request $request ) {
+
+ option 'tickets_commerce_permissions_granted' hits 1
+  event-tickets/src/Tickets/Commerce/Gateways/PayPal/REST/On_Boarding_Endpoint.php:225 update_option( 'tickets_commerce_permissions_granted', $permissions_granted );
+
+ permission 'permission_callback' hits 74
+  event-tickets/common/src/Common/Admin/Onboarding/Abstract_API.php:69 'permission_callback' => [ $this, 'check_permissions' ],
+  event-tickets/common/src/Common/Event_Automator/Power_Automate/REST/V1/Endpoints/Actions/Create_Events.php:120 'permission_callback' => [ $this, 'can_create' ],
+  event-tickets/common/src/Common/Event_Automator/Power_Automate/REST/V1/Endpoints/Queue/Attendees.php:92 'permission_callback' => [ $this, 'can_access' ],
+  event-tickets/common/src/Common/Event_Automator/Power_Automate/REST/V1/Endpoints/Queue/Canceled_Events.php:92 'permission_callback' => [ $this, 'can_access' ],
+  event-tickets/common/src/Common/Event_Automator/Power_Automate/REST/V1/Endpoints/Queue/Checkin.php:92 'permission_callback' => [ $this, 'can_access' ],
+  event-tickets/common/src/Common/Event_Automator/Power_Automate/REST/V1/Endpoints/Queue/New_Events.php:92 'permission_callback' => [ $this, 'can_access' ],
+  event-tickets/common/src/Common/Event_Automator/Power_Automate/REST/V1/Endpoints/Queue/Orders.php:97 'permission_callback' => [ $this, 'can_access' ],
+  event-tickets/common/src/Common/Event_Automator/Power_Automate/REST/V1/Endpoints/Queue/Refunded_Orders.php:88 'permission_callback' => [ $this, 'can_access' ],
+  event-tickets/common/src/Common/Event_Automator/Power_Automate/REST/V1/Endpoints/Queue/Updated_Attendees.php:83 'permission_callback' => [ $this, 'can_access' ],
+  event-tickets/common/src/Common/Event_Automator/Power_Automate/REST/V1/Endpoints/Queue/Updated_Events.php:92 'permission_callback' => [ $this, 'can_access' ],
+  event-tickets/common/src/Common/Event_Automator/Zapier/REST/V1/Endpoints/Actions/Create_Events.php:120 'permission_callback' => [ $this, 'can_create' ],
+  event-tickets/common/src/Common/Event_Automator/Zapier/REST/V1/Endpoints/Actions/Find_Attendees.php:117 'permission_callback' => [ $this, 'can_view' ],
+
+registration lines for: ['$namespace/$this->get_endpoint_path()', 'handle_signup_redirect']
+registration hits: 0
+
+guard terms in sink file: event-tickets/src/Tickets/Commerce/Gateways/PayPal/REST/On_Boarding_Endpoint.php
+  53 'args'                => $this->fetch_token_args(),
+  54 'callback'            => [ $this, 'handle_fetch_token' ],
+  55 'permission_callback' => fn( WP_REST_Request $request ): bool => $this->can_fetch_token( $request ),
+  66 'permission_callback' => '__return_true',
+  78 * @since 5.31.4 Refuse to fetch a token when no on boarding session is active.
+  84 public function handle_fetch_token( WP_REST_Request $request ) {
+  100 // Send a request to fetch the access token.
+  101 $paypal_response = $client->get_access_token_from_authorization_code(
+  114 $merchant->save_access_token_data( $paypal_response );
+  116 tribe( Refresh_Token::class )->register_cron_job_to_refresh_token( $paypal_response['expires_in'] );
+  131 *            failed attempt, and replaced the attempt's access token.
+  148 if ( ! $existing_hash || ! hash_equals( $existing_hash, $request_hash ) ) {
+  155 $this->replace_attempt_access_token();
+  175 $access_token = $merchant->get_access_token();
+  176 $credentials  = tribe( WhoDat::class )->get_seller_credentials( $access_token );
+  178 if ( empty( $credentials['client_id'] ) || empty( $credentials['client_secret'] ) ) {
+  181 * connected, but without credentials no token can be issued.
+  183 $this->replace_attempt_access_token();
+  196 $merchant->set_client_secret( $credentials['client_secret'] );
+  207 // Pull Access token data.
+  208 $token_data = $client->get_access_token_from_client_credentials( $credentials['client_id'], $credentials['client_secret'] );
+  209 $merchant->save_access_token_data( $token_data );
+  346 * Arguments used for the fetching of the token request.
+  352 public function fetch_token_args() {
+  423 * Checks whether the current user may store the PayPal access token.
+  431 private function can_fetch_token( WP_REST_Request $request ): bool {
+  432 if ( ! current_user_can( Pages::get_capability() ) ) {
+  436 return false !== wp_verify_nonce( $request->get_param( 'nonce' ), 'tec-tc-on-boarded' );
+  440 * Replaces the access token the PayPal sign-up step saved for a connect that then failed.
+  442 * That token belongs to the PayPal account that just signed up, which need not be the stored merchant's, and
+  443 * PayPal refuses the stored merchant's requests made with it. A stored merchant with credentials gets a token
+  444 * for them; otherwise no token is kept.
+  450 private function replace_attempt_access_token(): void {
+  453 $client_secret = $merchant->get_client_secret();
+  455 if ( $client_id && $client_secret ) {
+  456 $token_data = tribe( Client::class )->get_access_token_from_client_credentials( $client_id, $client_secret );
+  458 if ( is_array( $token_data ) && ! empty( $token_data['access_token'] ) ) {
+  459 $merchant->save_access_token_data( $token_data );
+  465 $merchant->set_access_token( '' );
+  467 $merchant->delete_access_token_data();

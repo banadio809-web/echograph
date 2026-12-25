@@ -1,0 +1,42 @@
+{
+  "candidates": 1,
+  "entrypoints": 3,
+  "handlers_resolved": 3,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 0,
+  "name_control_counts": {
+    "value_only": 1
+  },
+  "out_of_scope_actor": 1,
+  "php_files": 17,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 60000,
+      "actor": "above_low",
+      "candidate_id": "cand-813d495b558284e6",
+      "entrypoint": "wp_ajax_wmufs_admin_notice_ajax_object_save",
+      "guards": [
+        "nonce:wmufs_notice_status",
+        "capability:manage_options"
+      ],
+      "name_control": null,
+      "name_expr": "'wmufs_notice_disable_time'",
+      "option_name": "wmufs_notice_disable_time",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "wp-maximum-upload-file-size",
+      "score": 108.1,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "wp-maximum-upload-file-size/inc/hooks.php:68",
+      "source_path": "data",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    }
+  ],
+  "unique_sinks": 1,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

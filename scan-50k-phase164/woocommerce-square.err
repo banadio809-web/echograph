@@ -1,0 +1,130 @@
+{
+  "candidates": 5,
+  "entrypoints": 32,
+  "handlers_resolved": 32,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 0,
+  "name_control_counts": {
+    "value_only": 5
+  },
+  "out_of_scope_actor": 5,
+  "php_files": 183,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 80000,
+      "actor": "above_low",
+      "candidate_id": "cand-60a300cc1022ec0f",
+      "entrypoint": "$this->namespace/wc_square/cash_app_settings",
+      "guards": [
+        "capability:manage_woocommerce"
+      ],
+      "name_control": null,
+      "name_expr": "self::SQUARE_CASH_APP_SETTINGS_OPTION_NAME",
+      "option_name": "woocommerce_square_cash_app_pay_settings",
+      "permission_callback": "array( $this, 'check_permission' )",
+      "permission_unresolved": false,
+      "plugin_slug": "woocommerce-square",
+      "score": 112.6,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "woocommerce-square/includes/Admin/Rest/WC_REST_Square_Cash_App_Settings_Controller.php:152",
+      "source_path": "rest_param",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 80000,
+      "actor": "above_low",
+      "candidate_id": "cand-7252a735ab0310e4",
+      "entrypoint": "$this->namespace/wc_square/payment_settings",
+      "guards": [
+        "capability:manage_woocommerce"
+      ],
+      "name_control": null,
+      "name_expr": "self::SQUARE_PAYMENT_SETTINGS_OPTION_NAME",
+      "option_name": "woocommerce_square_credit_card_settings",
+      "permission_callback": "array( $this, 'check_permission' )",
+      "permission_unresolved": false,
+      "plugin_slug": "woocommerce-square",
+      "score": 112.6,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "woocommerce-square/includes/Admin/Rest/WC_REST_Square_Credit_Card_Payment_Settings_Controller.php:184",
+      "source_path": "rest_param",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 80000,
+      "actor": "above_low",
+      "candidate_id": "cand-b110631122a274ec",
+      "entrypoint": "$this->namespace/wc_square/settings",
+      "guards": [
+        "capability:manage_woocommerce"
+      ],
+      "name_control": null,
+      "name_expr": "self::SQUARE_GATEWAY_SETTINGS_OPTION_NAME",
+      "option_name": "wc_square_settings",
+      "permission_callback": "array( $this, 'check_permission' )",
+      "permission_unresolved": false,
+      "plugin_slug": "woocommerce-square",
+      "score": 112.6,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "woocommerce-square/includes/Admin/Rest/WC_REST_Square_Settings_Controller.php:232",
+      "source_path": "rest_param",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 80000,
+      "actor": "above_low",
+      "candidate_id": "cand-6726bebdd0828fef",
+      "entrypoint": "$this->namespace/wc_square/gift_cards_settings",
+      "guards": [
+        "capability:manage_woocommerce"
+      ],
+      "name_control": null,
+      "name_expr": "Gift_Card::SQUARE_PAYMENT_SETTINGS_OPTION_NAME",
+      "option_name": null,
+      "permission_callback": "array( $this, 'check_permission' )",
+      "permission_unresolved": false,
+      "plugin_slug": "woocommerce-square",
+      "score": 111.1,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "woocommerce-square/includes/Admin/Rest/WC_REST_Square_Gift_Cards_Settings_Controller.php:128",
+      "source_path": "rest_param",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 80000,
+      "actor": "above_low",
+      "candidate_id": "cand-7157d5a8433558fe",
+      "entrypoint": "wp_ajax_wc_square_handle_sync_records",
+      "guards": [
+        "capability:edit_others_shop_orders",
+        "nonce:handle-sync-with-square-records"
+      ],
+      "name_control": null,
+      "name_expr": "self::$records_option_key",
+      "option_name": null,
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "woocommerce-square",
+      "score": 108.6,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "woocommerce-square/includes/Sync/Records.php:321",
+      "source_path": "id",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    }
+  ],
+  "unique_sinks": 5,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

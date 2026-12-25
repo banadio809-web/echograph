@@ -1,0 +1,42 @@
+{
+  "candidates": 1,
+  "entrypoints": 4,
+  "handlers_resolved": 3,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 0,
+  "name_control_counts": {
+    "value_only": 1
+  },
+  "out_of_scope_actor": 1,
+  "php_files": 5,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 50000,
+      "actor": "above_low",
+      "candidate_id": "cand-171604ea02096cd4",
+      "entrypoint": "wp_ajax_postmark_save",
+      "guards": [
+        "capability:manage_options",
+        "nonce:postmark_nonce"
+      ],
+      "name_control": null,
+      "name_expr": "'postmark_settings'",
+      "option_name": "postmark_settings",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "postmark-approved-wordpress-plugin",
+      "score": 111.8,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "postmark-approved-wordpress-plugin/postmark.php:355",
+      "source_path": "data",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    }
+  ],
+  "unique_sinks": 1,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

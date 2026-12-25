@@ -40,6 +40,7 @@ include = [
     "cog5_agent*",
     "cog6_export*",
     "npm_leg*",
+    "scope*",
     "php_worker",
     "runtime_lab",
 ]

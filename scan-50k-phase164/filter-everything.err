@@ -1,0 +1,108 @@
+{
+  "candidates": 4,
+  "entrypoints": 11,
+  "handlers_resolved": 11,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 3,
+  "name_control_counts": {
+    "value_only": 4
+  },
+  "out_of_scope_actor": 1,
+  "php_files": 161,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 50000,
+      "actor": "subscriber",
+      "candidate_id": "cand-8336074c09545f5b",
+      "entrypoint": "admin_post_wpc_seo_settings",
+      "guards": [
+        "nonce:wpc_seo_settings"
+      ],
+      "name_control": null,
+      "name_expr": "'wpc_filter_permalinks'",
+      "option_name": "wpc_filter_permalinks",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "filter-everything",
+      "score": 121.8,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "filter-everything/src/wpc-default-hooks.php:18",
+      "source_path": "wpc_filter_permalinks",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 50000,
+      "actor": "subscriber",
+      "candidate_id": "cand-ce3b1f73cd84ce79",
+      "entrypoint": "admin_post_wpc_seo_settings",
+      "guards": [
+        "nonce:wpc_seo_settings"
+      ],
+      "name_control": null,
+      "name_expr": "'wpc_seo_rules_settings'",
+      "option_name": "wpc_seo_rules_settings",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "filter-everything",
+      "score": 121.8,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "filter-everything/src/wpc-default-hooks.php:19",
+      "source_path": "wpc_seo_rules_settings",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 50000,
+      "actor": "subscriber",
+      "candidate_id": "cand-664c248c3c6d6e6c",
+      "entrypoint": "admin_post_wpc_seo_settings",
+      "guards": [
+        "nonce:wpc_seo_settings"
+      ],
+      "name_control": null,
+      "name_expr": "'wpc_indexing_deep_settings'",
+      "option_name": "wpc_indexing_deep_settings",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "filter-everything",
+      "score": 121.8,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "filter-everything/src/wpc-default-hooks.php:20",
+      "source_path": "wpc_indexing_deep_settings",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 50000,
+      "actor": "above_low",
+      "candidate_id": "cand-540acbcd96ec11b0",
+      "entrypoint": "wp_ajax_flrt_messages_consent",
+      "guards": [
+        "capability:manage_options",
+        "nonce:flrt_messages"
+      ],
+      "name_control": null,
+      "name_expr": "self::CONSENT_OPTION",
+      "option_name": "flrt_messages_consent",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "filter-everything",
+      "score": 111.8,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "filter-everything/src/Admin/Messages.php:122",
+      "source_path": "answer",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    }
+  ],
+  "unique_sinks": 4,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

@@ -1,0 +1,64 @@
+{
+  "candidates": 2,
+  "entrypoints": 2,
+  "handlers_resolved": 2,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 0,
+  "name_control_counts": {
+    "value_only": 2
+  },
+  "out_of_scope_actor": 2,
+  "php_files": 8,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 90000,
+      "actor": "above_low",
+      "candidate_id": "cand-bc15e26b4ffa2a34",
+      "entrypoint": "admin_post_save_sticky_anything_options",
+      "guards": [
+        "capability:manage_options",
+        "nonce:sticky_anything"
+      ],
+      "name_control": null,
+      "name_expr": "'sticky_anything_options'",
+      "option_name": "sticky_anything_options",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "sticky-menu-or-anything-on-scroll",
+      "score": 112.8,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "sticky-menu-or-anything-on-scroll/sticky-menu-or-anything.php:644",
+      "source_path": "post",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 90000,
+      "actor": "above_low",
+      "candidate_id": "cand-1aede735eac2e2d0",
+      "entrypoint": "wp_ajax_sticky_dismiss_notice",
+      "guards": [
+        "nonce:sticky_dismiss_notice"
+      ],
+      "name_control": null,
+      "name_expr": "'sticky_dismissed_notices'",
+      "option_name": "sticky_dismissed_notices",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "sticky-menu-or-anything-on-scroll",
+      "score": 108.8,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "sticky-menu-or-anything-on-scroll/sticky-menu-or-anything.php:871",
+      "source_path": "notice_name",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    }
+  ],
+  "unique_sinks": 2,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

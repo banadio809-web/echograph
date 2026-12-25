@@ -1,0 +1,88 @@
+{
+  "candidates": 3,
+  "entrypoints": 10,
+  "handlers_resolved": 10,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 0,
+  "name_control_counts": {
+    "value_only": 3
+  },
+  "out_of_scope_actor": 3,
+  "php_files": 25,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 200000,
+      "actor": "above_low",
+      "candidate_id": "cand-54463ca25cd3a39b",
+      "entrypoint": "wp_ajax_edit_clarity_project_id",
+      "guards": [
+        "capability:manage_options",
+        "nonce:wp_ajax_edit_clarity_project_id"
+      ],
+      "name_control": null,
+      "name_expr": "'clarity_project_id'",
+      "option_name": "clarity_project_id",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "microsoft-clarity",
+      "score": 113.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "microsoft-clarity/includes/brandagent-wordpress.php:156",
+      "source_path": "new_value",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 200000,
+      "actor": "above_low",
+      "candidate_id": "cand-f535a9b63525f778",
+      "entrypoint": "wp_ajax_edit_agent_enabled_status",
+      "guards": [
+        "capability:manage_options",
+        "nonce:wp_ajax_edit_clarity_project_id"
+      ],
+      "name_control": null,
+      "name_expr": "'BAOauthSuccess'",
+      "option_name": "BAOauthSuccess",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "microsoft-clarity",
+      "score": 113.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "microsoft-clarity/clarity-page.php:725",
+      "source_path": "new_value",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 200000,
+      "actor": "above_low",
+      "candidate_id": "cand-a18467cbdd0e8738",
+      "entrypoint": "wp_ajax_clarity_dismiss_update_notice",
+      "guards": [
+        "capability:update_plugins",
+        "nonce:clarity_dismiss_update_notice"
+      ],
+      "name_control": null,
+      "name_expr": "'clarity_dismissed_update_version'",
+      "option_name": "clarity_dismissed_update_version",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "microsoft-clarity",
+      "score": 109.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "microsoft-clarity/clarity-page.php:876",
+      "source_path": "request",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    }
+  ],
+  "unique_sinks": 3,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

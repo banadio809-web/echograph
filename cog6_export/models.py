@@ -91,6 +91,7 @@ class EligibilityDecision:
     version_bounds: str = ""
     exclusion_reason: str = ""
     policy_snapshot_at: str = ""
+    raw: dict[str, Any] = field(default_factory=dict, repr=False, compare=False)
 
     @classmethod
     def from_dict(cls, raw: dict[str, Any]) -> EligibilityDecision:
@@ -101,6 +102,7 @@ class EligibilityDecision:
             version_bounds=str(raw.get("version_bounds", "")),
             exclusion_reason=str(raw.get("exclusion_reason", "")),
             policy_snapshot_at=str(raw.get("policy_snapshot_at", "")),
+            raw=dict(raw),
         )
 
 
@@ -114,6 +116,7 @@ class WorkspaceManifest:
     wp_target_version: str = ""
     vcs_ref: str = "HEAD"
     file_index: tuple[str, ...] = field(default_factory=tuple)
+    raw: dict[str, Any] = field(default_factory=dict, repr=False, compare=False)
 
     def permalink_for(self, file_path: str, line_start: int, line_end: int | None = None) -> str:
         """Build a read-only code reference URL pinned to vcs_ref when repo_url is present."""
@@ -134,6 +137,7 @@ class WorkspaceManifest:
             wp_target_version=str(raw.get("wp_target_version", "")),
             vcs_ref=str(raw.get("vcs_ref", "HEAD")),
             file_index=tuple(str(f) for f in files),
+            raw=dict(raw),
         )
 
 

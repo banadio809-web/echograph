@@ -1,0 +1,89 @@
+{
+  "candidates": 3,
+  "entrypoints": 50,
+  "handlers_resolved": 49,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 0,
+  "name_control_counts": {
+    "full": 1,
+    "value_only": 2
+  },
+  "out_of_scope_actor": 3,
+  "php_files": 1478,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 60000,
+      "actor": "above_low",
+      "candidate_id": "cand-c980f94a7b14519b",
+      "entrypoint": "wp_ajax_wpdatatables_save_plugin_settings",
+      "guards": [
+        "capability:manage_options",
+        "nonce:wdtSettingsNonce"
+      ],
+      "name_control": "full",
+      "name_expr": "$key",
+      "option_name": null,
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "wpdatatables",
+      "score": 127.6,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "wpdatatables/source/class.wdtsettingscontroller.php:78",
+      "source_path": "settings",
+      "strength": "arbitrary",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 60000,
+      "actor": "above_low",
+      "candidate_id": "cand-8852b553872c116c",
+      "entrypoint": "wp_ajax_wpdatatables_save_plugin_settings",
+      "guards": [
+        "capability:manage_options",
+        "nonce:wdtSettingsNonce"
+      ],
+      "name_control": null,
+      "name_expr": "'wpdatatables_usage_tracking_settings_optout_notice_handled'",
+      "option_name": "wpdatatables_usage_tracking_settings_optout_notice_handled",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "wpdatatables",
+      "score": 108.1,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "wpdatatables/controllers/wdt_admin_ajax_actions.php:135",
+      "source_path": "settings",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 60000,
+      "actor": "above_low",
+      "candidate_id": "cand-4ac0a1d5d8fb73f0",
+      "entrypoint": "wp_ajax_wdt_remove_ivyforms_promo_notice",
+      "guards": [
+        "capability:manage_options",
+        "nonce:wdt_ivyforms_promo_dismiss"
+      ],
+      "name_control": null,
+      "name_expr": "'wdtShowIvyFormsBanner'",
+      "option_name": "wdtShowIvyFormsBanner",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "wpdatatables",
+      "score": 108.1,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "wpdatatables/controllers/wdt_functions.php:479",
+      "source_path": "request",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    }
+  ],
+  "unique_sinks": 3,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

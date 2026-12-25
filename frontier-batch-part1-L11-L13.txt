@@ -1,0 +1,806 @@
+REMAINING SAMPLES
+L11 google-analytics-dashboard-for-wp 10.3.1 169.0 
+L12 userfeedback-lite 1.13.0 169.0 
+L13 custom-facebook-feed 4.18.0 118.0 
+L14 mailin 3.4.0 118.0 
+L15 capability-manager-enhanced 2.55.2 113.0 
+L16 event-tickets 5.31.4 168.0 
+L17 suretriggers 1.1.46 168.0 
+L18 greenshift-animation-and-page-builder-blocks 13.2.5 168.0 
+L19 events-manager 7.10.2 164.0 
+L20 wp-live-chat-support 10.0.19 163.0 
+
+======================================================================
+L11
+======================================================================
+sample: L11 google-analytics-dashboard-for-wp 10.3.1 score 169.0 bucket anonymous rank1 3
+source zip: C:\Users\ACER\Downloads\wp-audit-harness-complete-2026-12-20\plugins\google-analytics-dashboard-for-wp.10.3.1.zip 21375843 files 234
+actor: anonymous guard_state: none verdict: in_scope_weak option_relevance: sensitive
+entrypoint: {'callback': 'get_connect_url', 'callback_state': 'resolved', 'id': 'exactmetrics/v1/onboarding/connect-url', 'kind': 'rest', 'permission_callback': "array( $this, 'validate_onboarding_request' )"}
+sink: {'context_hint': 'option_value', 'site': 'google-analytics-dashboard-for-wp/includes/connect.php:56', 'target': 'update_option'}
+literals: {'name_expr': "'exactmetrics_connect_token'", 'option_name': 'exactmetrics_connect_token', 'value_expr': '$oth'}
+source: {'kind': 'rest_param', 'path': 'license_key', 'type': 'string'} parameters: [{'name': 'license_key', 'required': True, 'type': 'string'}]
+sanitizers: [] static_path: ['request:license_key', 'helper:generate_connect_url_data', 'update_option']
+
+context callback definition google-analytics-dashboard-for-wp/includes/admin/class-exactmetrics-onboarding.php:382 key= google-analytics-dashboard-for-wp/includes/admin/class-exactmetrics-onboarding.php
+  352   						break;
+  353   					case 'mkt_addon':
+  354   						$installed = $this->install_addon( $plugin['installation_path'] );
+  355   						break;
+  356   					case 'activation':
+  357   						activate_plugin( $plugin['installation_path'], '', $is_network, true );
+  358   						exactmetrics_suppress_wpforms_first_run( $plugin['installation_path'] );
+  359   						$activated_plugins[] = $plugin['title'];
+  360   						break;
+  361   				}
+  362   				if ( $installed ) {
+  363   					activate_plugin( $installed, '', $is_network, true );
+  364   					exactmetrics_suppress_wpforms_first_run( $installed );
+  365   					$activated_plugins[] = $plugin['title'];
+  366   				}
+  367   			}
+  368   			//Delete addons transient to update them to the latest status.
+  369   			delete_transient( '_exactmetrics_addons' );
+  370   		}
+  371   		return new WP_REST_Response( array(
+  372   			'success' => true
+  373   		), 200 );
+  374   	}
+  375   
+  376   	/**
+  377   	 * Get connect URL for ExactMetrics authentication
+  378   	 *
+  379   	 * @param WP_REST_Request $request Request object.
+  380   	 * @return WP_REST_Response|WP_Error Response with connect URL or error.
+  381   	 */
+  382 > 	public function get_connect_url( $request ) {
+  383   		if ( ! class_exists( 'ExactMetrics_Connect' ) ) {
+  384   			require_once EXACTMETRICS_PLUGIN_DIR . 'includes/connect.php';
+  385   		}
+  386   
+  387   		$key = $request->get_param( 'license_key' );
+  388   		$network = is_network_admin();
+  389   		if ( empty( $key ) ) {
+  390   			return new WP_Error(
+  391   				'missing_key',
+  392   				esc_html__( 'Please enter your license key to connect.', 'google-analytics-dashboard-for-wp' ),
+  393   				array( 'status' => 400 )
+  394   			);
+  395   		}
+  396   		$url_data = ExactMetrics_Connect::generate_connect_url_data( $key, $network );
+  397   		if ( empty( $url_data ) ) {
+  398   			return new WP_Error(
+  399   				'url_generation_failed',
+  400   				esc_html__( 'Failed to generate connect URL.', 'google-analytics-dashboard-for-wp' ),
+  401   				array( 'status' => 500 )
+  402   			);
+  403   		}
+  404   
+  405   		return new WP_REST_Response(
+  406   			array(
+  407   				'url' => $url_data['url'],
+  408   			),
+  409   			200
+  410   		);
+  411   	}
+  412   
+
+context sink google-analytics-dashboard-for-wp/includes/connect.php:56 key= google-analytics-dashboard-for-wp/includes/connect.php
+   21   	 */
+   22   	public function __construct() {
+   23   		$this->hooks();
+   24   	}
+   25   
+   26   	/**
+   27   	 * Add hooks for Connect.
+   28   	 */
+   29   	public function hooks() {
+   30   
+   31   		add_action( 'wp_ajax_exactmetrics_connect_url', array( $this, 'generate_connect_url' ) );
+   32   		add_action( 'wp_ajax_nopriv_exactmetrics_connect_process', array( $this, 'process' ) );
+   33   	}
+   34   
+   35   	/**
+   36   	 * Generate the connect URL with the given key and network status
+   37   	 *
+   38   	 * @param string $key License key
+   39   	 * @param bool $network Whether this is a network-wide connection
+   40   	 * @return array Array containing the URL and the one time hash
+   41   	 */
+   42   	public static function generate_connect_url_data( $key, $network = false ) {
+   43   		if ( empty( $key ) ) {
+   44   			return false;
+   45   		}
+   46   
+   47   		// Generate and store hash
+   48   		$oth = hash( 'sha512', wp_rand() );
+   49   		$hashed_oth = hash_hmac( 'sha512', $oth, wp_salt() );
+   50   		
+   51   		update_option( 'exactmetrics_connect', array(
+   52   			'key'     => $key,
+   53   			'time'    => time(),
+   54   			'network' => $network,
+   55   		));
+   56 > 		update_option( 'exactmetrics_connect_token', $oth );
+   57   		
+   58   		// Generate URL
+   59   		$version  = ExactMetrics()->version;
+   60   		$siteurl  = admin_url();
+   61   		$endpoint = admin_url( 'admin-ajax.php' );
+   62   		$redirect = $network ? network_admin_url( 'admin.php?page=exactmetrics_network' ) : admin_url( 'admin.php?page=exactmetrics_settings' );
+   63   
+   64   		$url = add_query_arg(
+   65   			array(
+   66   				'key'      => $key,
+   67   				'oth'      => $hashed_oth,
+   68   				'endpoint' => $endpoint,
+   69   				'version'  => $version,
+   70   				'siteurl'  => $siteurl,
+   71   				'homeurl'  => home_url(),
+   72   				'redirect' => rawurldecode( base64_encode( $redirect ) ),
+   73   				'v'        => 2,
+   74   			),
+   75   			'https://upgrade.exactmetrics.com'
+   76   		);
+   77   
+   78   		return array(
+   79   			'url' => $url,
+   80   			'oth' => $oth,
+   81   		);
+   82   	}
+   83   
+   84   	/**
+   85   	 * Generates and returns ExactMetrics Connect URL.
+   86   	 */
+   87   	public function generate_connect_url() {
+   88   		check_ajax_referer( 'mi-admin-nonce', 'nonce' );
+   89   
+   90   		// Check for permissions.
+   91   		if ( ! exactmetrics_can_install_plugins() ) {
+
+context evidence google-analytics-dashboard-for-wp/includes/connect.php:56 key= google-analytics-dashboard-for-wp/includes/connect.php
+skipped, overlaps earlier context at line 56
+
+context evidence google-analytics-dashboard-for-wp/includes/admin/class-exactmetrics-onboarding.php:55 key= google-analytics-dashboard-for-wp/includes/admin/class-exactmetrics-onboarding.php
+   39   						return ! empty( $param );
+   40   					},
+   41   				),
+   42   			),
+   43   			array(
+   44   				'methods'             => WP_REST_Server::READABLE,
+   45   				'callback'            => array( $this, 'get_info' ),
+   46   				'permission_callback' => array( $this, 'validate_onboarding_request' ),
+   47   			),
+   48   			array(
+   49   				'methods'             => WP_REST_Server::CREATABLE,
+   50   				'callback'            => array( $this, 'store_settings' ),
+   51   				'permission_callback' => array( $this, 'validate_onboarding_request' ),
+   52   			),
+   53   		) );
+   54   
+   55 > 		register_rest_route(
+   56   			$namespace,
+   57   			'/onboarding/connect-url',
+   58   			array(
+   59   				'methods'             => WP_REST_Server::READABLE,
+   60   				'callback'            => array( $this, 'get_connect_url' ),
+   61   				'permission_callback' => array( $this, 'validate_onboarding_request' ),
+   62   				'args'               => array(
+   63   					'license_key'     => array(
+   64   						'required'          => true,
+   65   						'type'             => 'string',
+   66   						'sanitize_callback' => 'sanitize_text_field',
+   67   					),
+   68   					'onboarding_key' => array(
+   69   						'required'          => true,
+   70   						'type'             => 'string',
+   71   						'sanitize_callback' => 'sanitize_text_field',
+
+pattern searches:
+
+ action 'exactmetrics/v1/onboarding/connect-url' hits 0
+
+ callback 'get_connect_url' hits 2
+  google-analytics-dashboard-for-wp/includes/admin/class-exactmetrics-onboarding.php:60 'callback'            => array( $this, 'get_connect_url' ),
+  google-analytics-dashboard-for-wp/includes/admin/class-exactmetrics-onboarding.php:382 public function get_connect_url( $request ) {
+
+ option 'exactmetrics_connect_token' hits 3
+  google-analytics-dashboard-for-wp/includes/connect.php:56 update_option( 'exactmetrics_connect_token', $oth );
+  google-analytics-dashboard-for-wp/includes/connect.php:158 $oth = get_option( 'exactmetrics_connect_token' );
+  google-analytics-dashboard-for-wp/includes/connect.php:166 delete_option( 'exactmetrics_connect_token' );
+
+ permission 'permission_callback' hits 9
+  google-analytics-dashboard-for-wp/includes/admin/class-exactmetrics-onboarding.php:46 'permission_callback' => array( $this, 'validate_onboarding_request' ),
+  google-analytics-dashboard-for-wp/includes/admin/class-exactmetrics-onboarding.php:51 'permission_callback' => array( $this, 'validate_onboarding_request' ),
+  google-analytics-dashboard-for-wp/includes/admin/class-exactmetrics-onboarding.php:61 'permission_callback' => array( $this, 'validate_onboarding_request' ),
+  google-analytics-dashboard-for-wp/includes/admin/class-exactmetrics-onboarding.php:79 'permission_callback' => array( $this, 'validate_onboarding_request' ),
+  google-analytics-dashboard-for-wp/includes/admin/class-exactmetrics-onboarding.php:96 'permission_callback' => array( $this, 'validate_onboarding_request' ),
+  google-analytics-dashboard-for-wp/includes/admin/feature-feedback/class-monsterInsights-feature-feedback.php:70 'permission_callback'   => [$this, 'exactmetrics_permissions_callback'],
+  google-analytics-dashboard-for-wp/lite/includes/popular-posts/class-popular-posts-ajax.php:44 'permission_callback' => function () {
+  google-analytics-dashboard-for-wp/lite/includes/popular-posts/class-popular-posts-ajax.php:55 'permission_callback' => function () {
+  google-analytics-dashboard-for-wp/lite/includes/popular-posts/class-popular-posts-ajax.php:66 'permission_callback' => function () {
+
+registration lines for: ['exactmetrics/v1/onboarding/connect-url', 'get_connect_url']
+registration hits: 0
+
+guard terms in sink file: google-analytics-dashboard-for-wp/includes/connect.php
+  31 add_action( 'wp_ajax_exactmetrics_connect_url', array( $this, 'generate_connect_url' ) );
+  32 add_action( 'wp_ajax_nopriv_exactmetrics_connect_process', array( $this, 'process' ) );
+  56 update_option( 'exactmetrics_connect_token', $oth );
+  88 check_ajax_referer( 'mi-admin-nonce', 'nonce' );
+  149 // verify params present (oth & download link).
+  158 $oth = get_option( 'exactmetrics_connect_token' );
+  166 delete_option( 'exactmetrics_connect_token' );
+
+======================================================================
+L12
+======================================================================
+sample: L12 userfeedback-lite 1.13.0 score 169.0 bucket anonymous rank1 4
+source zip: C:\Users\ACER\Downloads\wp-audit-harness-complete-2026-12-20\plugins\userfeedback-lite.1.13.0.zip 5799876 files 183
+actor: anonymous guard_state: none verdict: in_scope_weak option_relevance: sensitive
+entrypoint: {'callback': 'process', 'callback_state': 'resolved', 'id': 'wp_ajax_nopriv_userfeedback_connect_process', 'kind': 'ajax'}
+sink: {'context_hint': 'option_value', 'site': 'userfeedback-lite/lite/includes/admin/class-userfeedback-connect.php:186', 'target': 'update_option'}
+literals: {'name_expr': "'userfeedback_over_time'", 'option_name': 'userfeedback_over_time', 'value_expr': '$over_time'}
+source: {'kind': 'superglobal', 'path': 'request', 'type': 'string'} parameters: [{'name': 'request', 'required': True, 'type': 'string'}]
+sanitizers: ['sanitize_text_field', 'esc_url_raw'] static_path: ['request:request', 'update_option']
+
+context callback definition userfeedback-lite/includes/admin/class-userfeedback-notifications.php:269 key= userfeedback-lite/includes/admin/class-userfeedback-notifications.php
+  239   					'success' => false,
+  240   					// translators: %1$s is the method name, %2$s is the class name.
+  241   					'message' => sprintf( __( 'Method %1$s does not exist in class %2$s', 'userfeedback-lite' ), $method_name, $class ),
+  242   				),
+  243   				404
+  244   			);
+  245   		}
+  246   
+  247   		// Call action method in class
+  248   		$class_instance = new $class();
+  249   		$result         = (method_exists($class_instance, $method_name)) ? $class_instance->$method_name() : array();
+  250   
+  251   		$result = array_merge(
+  252   			array(
+  253   				'success' => true,
+  254   			),
+  255   			$result
+  256   		);
+  257   
+  258   		return new WP_REST_Response( $result, 200 );
+  259   	}
+  260   
+  261   	// ----------------------
+  262   
+  263   	/**
+  264   	 * Verify notifications
+  265   	 *
+  266   	 * @param $notifications
+  267   	 * @return array|UserFeedback_Notification_External[]
+  268   	 */
+  269 > 	public function process_feed_notifications( $notifications ) {
+  270   		$active_feed = array();
+  271   
+  272   		foreach ( $notifications as $raw_notification ) {
+  273   			$notification = UserFeedback_Notification_External::make( $raw_notification );
+  274   			if ( $notification->should_display() ) {
+  275   				$active_feed[] = $notification;
+  276   			}
+  277   		}
+  278   
+  279   		return $active_feed;
+  280   	}
+  281   
+  282   	/**
+  283   	 * Fetch remote notifications feed
+  284   	 *
+  285   	 * @return array
+  286   	 */
+  287   	public function fetch_feed() {
+  288   		$res = wp_remote_get( self::REMOTE_SOURCE_URL );
+  289   
+  290   		if ( is_wp_error( $res ) ) {
+  291   			return array();
+  292   		}
+  293   
+  294   		$body = wp_remote_retrieve_body( $res );
+  295   
+  296   		if ( empty( $body ) ) {
+  297   			return array();
+  298   		}
+  299   
+
+context callback definition userfeedback-lite/includes/db/class-userfeedback-db.php:811 key= userfeedback-lite/includes/db/class-userfeedback-db.php
+  781   	 * Get a single result item
+  782   	 *
+  783   	 * @return mixed
+  784   	 */
+  785   	public function single() {
+  786   		global $wpdb;
+  787   
+  788   		$sql = "{$this->sql()} LIMIT 1";
+  789   
+  790   		// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- 
+  791   		$raw_item = $wpdb->get_row( $sql );
+  792   
+  793   		return $raw_item ? $this->process_item( $raw_item ) : null;
+  794   	}
+  795   
+  796   	/**
+  797   	 * Get Query object count
+  798   	 *
+  799   	 * @return int
+  800   	 */
+  801   	public function get_count() {
+  802   		return self::count( $this->query->get_where_query() );
+  803   	}
+  804   
+  805   	/**
+  806   	 * Process result item, parsing JSON attributes and including any requested relations or aggregates
+  807   	 *
+  808   	 * @param $item
+  809   	 * @return mixed
+  810   	 */
+  811 > 	protected function process_item( $item ) {
+  812   
+  813   		if ( empty( $item->id ) ) {
+  814   			return $item;
+  815   		}
+  816   
+  817   		$item = $this->populate_relations( $item );
+  818   
+  819   		if ( $this->is_grouping ) {
+  820   			return $item;
+  821   		}
+  822   
+  823   		$item = $this->cast_entity_attributes( $item );
+  824   		$item = $this->populate_aggregates( $item );
+  825   
+  826   		return $item;
+  827   	}
+  828   
+  829   	/**
+  830   	 * Get current Query SQL
+  831   	 *
+  832   	 * @return string
+  833   	 */
+  834   	public function sql() {
+  835   		return $this->query->get_sql();
+  836   	}
+  837   
+  838   	/**
+  839   	 * Drop DB Table
+  840   	 *
+  841   	 * @return void
+
+context sink userfeedback-lite/lite/includes/admin/class-userfeedback-connect.php:186 key= userfeedback-lite/lite/includes/admin/class-userfeedback-connect.php
+  151   		// We do not need any extra credentials if we have gotten this far, so let's install the plugin.
+  152   		userfeedback_require_upgrader();
+  153   		// Do not allow WordPress to search/download translations, as this will break JS output.
+  154   		remove_action( 'upgrader_process_complete', array( 'Language_Pack_Upgrader', 'async_upgrade' ), 20 );
+  155   		// Create the plugin upgrader with our custom skin.
+  156   		$installer = new UserFeedback_Plugin_Upgrader( new UserFeedback_Skin() );
+  157   		// Error check.
+  158   		if ( ! method_exists( $installer, 'install' ) ) {
+  159   			wp_send_json_error( $error );
+  160   		}
+  161   
+  162   		// Check license key.
+  163   		if ( empty( $license['key'] ) ) {
+  164   			wp_send_json_error( new WP_Error( '403', esc_html__( 'You are not licensed.', 'userfeedback-lite' ) ) );
+  165   		}
+  166   
+  167   		$installer->install($post_url); // phpcs:ignore
+  168   		// Flush the cache and return the newly installed plugin basename.
+  169   		wp_cache_flush();
+  170   
+  171   		if ( $installer->plugin_info() ) {
+  172   			$plugin_basename = $installer->plugin_info();
+  173   
+  174   			// Deactivate the lite version first.
+  175   			deactivate_plugins( plugin_basename( USERFEEDBACK_PLUGIN_FILE ), false, $network );
+  176   
+  177   			// Activate the plugin silently.
+  178   			$activated = activate_plugin( $plugin_basename, '', $network, true );
+  179   			if ( ! is_wp_error( $activated ) ) {
+  180   				$this->verify_key( $license['key'] );
+  181   				// Pro upgrade successful.
+  182   				$over_time = get_option( 'userfeedback_over_time', array() );
+  183   
+  184   				if ( empty( $over_time['installed_pro'] ) ) {
+  185   					$over_time['installed_pro'] = time();
+  186 > 					update_option( 'userfeedback_over_time', $over_time );
+  187   				}
+  188   
+  189   				wp_send_json_success( esc_html__( 'Plugin installed & activated.', 'userfeedback-lite' ) );
+  190   			} else {
+  191   				// Reactivate the lite plugin if pro activation failed.
+  192   				activate_plugin( plugin_basename( USERFEEDBACK_PLUGIN_FILE ), '', $network, true );
+  193   				wp_send_json_error( esc_html__( 'Pro version installed but needs to be activated from the Plugins page inside your WordPress admin.', 'userfeedback-lite' ) );
+  194   			}
+  195   		}
+  196   		wp_send_json_error( $error );
+  197   	}
+  198   
+  199   	private function verify_key( $key ) {
+  200   		// Perform a request to verify the key.
+  201   		$verify = $this->verify_license_remote_request( 'verify-key', $key );
+  202   
+  203   		// If it returns false, send back a generic error message and return.
+  204   		if ( ! $verify ) {
+  205   			return false;
+  206   		}
+  207   
+  208   		// If an error is returned, set the error and return.
+  209   		if ( ! empty( $verify->error ) ) {
+  210   			return false;
+  211   		}
+  212   
+  213   		// Otherwise, our request has been done successfully. Update the option and set the success message.
+  214   		$option                = UserFeedback()->license->get_site_license();
+  215   		$option['key']         = trim( $key );
+  216   		$option['type']        = isset( $verify->type ) ? $verify->type : $option['type'];
+  217   		$option['is_expired']  = false;
+  218   		$option['is_disabled'] = false;
+  219   		$option['is_invalid']  = false;
+  220   		
+  221   		UserFeedback()->license->set_site_license( $option );
+
+context evidence userfeedback-lite/lite/includes/admin/class-userfeedback-connect.php:186 key= userfeedback-lite/lite/includes/admin/class-userfeedback-connect.php
+skipped, overlaps earlier context at line 186
+
+context evidence userfeedback-lite/lite/includes/admin/class-userfeedback-connect.php:12 key= userfeedback-lite/lite/includes/admin/class-userfeedback-connect.php
+    1   <?php
+    2   
+    3   if ( ! defined( 'ABSPATH' ) ) {
+    4   	exit;
+    5   }
+    6   
+    7   class UserFeedback_Connect {
+    8   
+    9   
+   10   	public function __construct() {
+   11   		 add_action( 'wp_ajax_userfeedback_connect_url', array( $this, 'generate_connect_url' ) );
+   12 > 		add_action( 'wp_ajax_nopriv_userfeedback_connect_process', array( $this, 'process' ) );
+   13   	}
+   14   
+   15   	/**
+   16   	 * Generates and returns UserFeedback connect URL
+   17   	 */
+   18   	public function generate_connect_url() {
+   19   		check_ajax_referer( 'uf-admin-nonce', 'nonce' );
+   20   		$post_data = $_POST;
+   21   		// Check for permissions.
+   22   		if ( ! userfeedback_can_install_plugins() ) {
+   23   			wp_send_json_error( array( 'message' => esc_html__( 'You are not allowed to install plugins.', 'userfeedback-lite' ) ) );
+   24   		}
+   25   
+   26   		if ( userfeedback_is_dev_url( home_url() ) ) {
+   27   			wp_send_json_success(
+   28   				array(
+
+pattern searches:
+
+ action 'userfeedback_connect_process' hits 1
+  userfeedback-lite/lite/includes/admin/class-userfeedback-connect.php:12 add_action( 'wp_ajax_nopriv_userfeedback_connect_process', array( $this, 'process' ) );
+
+ option 'userfeedback_over_time' hits 6
+  userfeedback-lite/includes/admin/class-userfeedback-review.php:47 $activated = get_option( 'userfeedback_over_time', array() );
+  userfeedback-lite/includes/admin/class-userfeedback-review.php:62 update_option( 'userfeedback_over_time', $data, false );
+  userfeedback-lite/includes/admin/class-userfeedback-tracking.php:63 $data['over_time']      = get_option( 'userfeedback_over_time', array() );
+  userfeedback-lite/includes/class-userfeedback-install.php:169 update_option( 'userfeedback_over_time', $data, false );
+  userfeedback-lite/lite/includes/admin/class-userfeedback-connect.php:182 $over_time = get_option( 'userfeedback_over_time', array() );
+  userfeedback-lite/lite/includes/admin/class-userfeedback-connect.php:186 update_option( 'userfeedback_over_time', $over_time );
+
+registration lines for: ['userfeedback_connect_process']
+registration hits: 1
+  userfeedback-lite/lite/includes/admin/class-userfeedback-connect.php:12 add_action( 'wp_ajax_nopriv_userfeedback_connect_process', array( $this, 'process' ) );
+
+guard terms in sink file: userfeedback-lite/lite/includes/admin/class-userfeedback-connect.php
+  11 add_action( 'wp_ajax_userfeedback_connect_url', array( $this, 'generate_connect_url' ) );
+  12 add_action( 'wp_ajax_nopriv_userfeedback_connect_process', array( $this, 'process' ) );
+  19 check_ajax_referer( 'uf-admin-nonce', 'nonce' );
+  70 update_option( 'userfeedback_connect_token', $oth );
+  103 // verify params present (oth & download link).
+  112 $oth = get_option( 'userfeedback_connect_token' );
+  116 if ( ! hash_equals( $oth, $post_oth ) ) {
+  120 delete_option( 'userfeedback_connect_token' );
+  180 $this->verify_key( $license['key'] );
+  199 private function verify_key( $key ) {
+  200 // Perform a request to verify the key.
+  201 $verify = $this->verify_license_remote_request( 'verify-key', $key );
+  204 if ( ! $verify ) {
+  209 if ( ! empty( $verify->error ) ) {
+  216 $option['type']        = isset( $verify->type ) ? $verify->type : $option['type'];
+  226 private function verify_license_remote_request( $action, $key ) {
+
+======================================================================
+L13
+======================================================================
+sample: L13 custom-facebook-feed 4.18.0 score 118.0 bucket weak_cap rank1 
+source zip: C:\Users\ACER\Downloads\wp-audit-harness-complete-2026-12-20\plugins\custom-facebook-feed.4.18.0.zip 6017743 files 229
+actor: subscriber guard_state: capability_dominating verdict: in_scope_weak option_relevance: sensitive
+entrypoint: {'callback': 'cff_activate_license', 'callback_state': 'resolved', 'id': 'wp_ajax_cff_activate_license', 'kind': 'ajax'}
+sink: {'arg': 1, 'context_hint': 'option_value', 'site': 'custom-facebook-feed/inc/Admin/CFF_Global_Settings.php:132', 'target': 'update_option'}
+literals: {'name_expr': "'cff_license_key'", 'nonce_action': 'cff_admin_nonce', 'option_name': 'cff_license_key', 'value_expr': '$license_key'}
+source: {'kind': 'superglobal', 'path': 'license_key', 'type': 'string'} parameters: [{'name': 'license_key', 'required': True, 'type': 'string'}]
+sanitizers: ['sanitize_text_field'] static_path: ['request:license_key', 'update_option']
+guard: {'kind': 'capability', 'detail': 'manage_custom_facebook_feed_options', 'dominates': True}
+guard: {'kind': 'capability', 'detail': 'dynamic:$cap', 'dominates': True}
+guard: {'kind': 'nonce', 'detail': 'cff_admin_nonce', 'dominates': True, 'exposure': 'unknown'}
+ mint: {'caps': [], 'classification': 'unknown', 'function': 'builder_enqueue_admin_scripts', 'site': 'custom-facebook-feed/inc/Builder/CFF_Feed_Builder.php:261'}
+
+context callback definition custom-facebook-feed/inc/Admin/CFF_Global_Settings.php:104 key= custom-facebook-feed/inc/Admin/CFF_Global_Settings.php
+   74   
+   75   		// The shared sb-common Settings page renders this plugin's Settings screen.
+   76   		if (class_exists('\FacebookFeed\Vendor\Smashballoon\Framework\Packages\Settings\Takeover')) {
+   77   			\FacebookFeed\Vendor\Smashballoon\Framework\Packages\Settings\Takeover::claim('facebook');
+   78   		}
+   79   
+   80   		add_action('admin_menu', [$this, 'register_menu']);
+   81   		add_action('in_admin_header', [$this, 'maybe_remove_admin_footer']);
+   82   
+   83   		add_action('wp_ajax_cff_activate_license', [$this, 'cff_activate_license']);
+   84   		add_action('wp_ajax_cff_deactivate_license', [$this, 'cff_deactivate_license']);
+   85   		add_action('wp_ajax_cff_activate_extension_license', [$this, 'cff_activate_extension_license']);
+   86   		add_action('wp_ajax_cff_deactivate_extension_license', [$this, 'cff_deactivate_extension_license']);
+   87   		add_action('wp_ajax_cff_test_connection', [$this, 'cff_test_connection']);
+   88   		add_action('wp_ajax_cff_import_settings_json', [$this, 'cff_import_settings_json']);
+   89   		add_action('wp_ajax_cff_export_settings_json', [$this, 'cff_export_settings_json']);
+   90   		add_action('wp_ajax_cff_clear_cache', [$this, 'cff_clear_cache']);
+   91   		add_action('wp_ajax_cff_clear_image_resize_cache', [$this, 'cff_clear_image_resize_cache']);
+   92   		add_action('wp_ajax_cff_dpa_reset', [$this, 'cff_dpa_reset']);
+   93   
+   94   		CFF_Upgrader::hooks();
+   95   	}
+   96   
+   97   	/**
+   98   	 * CFF Activate License Key
+   99   	 *
+  100   	 * @since 4.0
+  101   	 *
+  102   	 * @return CFF_Response
+  103   	 */
+  104 > 	public function cff_activate_license()
+  105   	{
+  106   		// Security Checks
+  107   		check_ajax_referer('cff_admin_nonce', 'nonce');
+  108   
+  109   		$cap = current_user_can('manage_custom_facebook_feed_options') ? 'manage_custom_facebook_feed_options' : 'manage_options';
+  110   		$cap = apply_filters('cff_settings_pages_capability', $cap);
+  111   		if (! current_user_can($cap)) {
+  112   			wp_send_json_error(); // This auto-dies.
+  113   		}
+  114   
+  115   		// do the form validation to check if license_key is not empty
+  116   		if (empty($_POST[ 'license_key' ])) {
+  117   			$response = new CFF_Response(false, array(
+  118   				'message' => __('License key required!', 'custom-facebook-feed'),
+  119   			));
+  120   			$response->send();
+  121   		}
+  122   		$license_key = sanitize_text_field($_POST[ 'license_key' ]);
+  123   		// make the remote api call and get license data
+  124   		$cff_license_data = $this->get_license_data($license_key, 'activate_license', WPW_SL_ITEM_NAME);
+  125   		// No answer from the license server (HTTP error): report it instead of storing an empty status.
+  126   		if (empty($cff_license_data)) {
+  127   			$response = new CFF_Response(false, array());
+  128   			$response->send();
+  129   		}
+  130   		update_option('cff_license_data', $cff_license_data);
+  131   		// update the licnese key only when the license status is activated
+  132   		update_option('cff_license_key', $license_key);
+  133   		// update the license status
+  134   		update_option('cff_license_status', isset($cff_license_data['license']) ? $cff_license_data['license'] : null);
+
+context sink custom-facebook-feed/inc/Admin/CFF_Global_Settings.php:132 key= custom-facebook-feed/inc/Admin/CFF_Global_Settings.php
+skipped, overlaps earlier context at line 104
+
+context evidence custom-facebook-feed/inc/Admin/CFF_Global_Settings.php:132 key= custom-facebook-feed/inc/Admin/CFF_Global_Settings.php
+  116   		if (empty($_POST[ 'license_key' ])) {
+  117   			$response = new CFF_Response(false, array(
+  118   				'message' => __('License key required!', 'custom-facebook-feed'),
+  119   			));
+  120   			$response->send();
+  121   		}
+  122   		$license_key = sanitize_text_field($_POST[ 'license_key' ]);
+  123   		// make the remote api call and get license data
+  124   		$cff_license_data = $this->get_license_data($license_key, 'activate_license', WPW_SL_ITEM_NAME);
+  125   		// No answer from the license server (HTTP error): report it instead of storing an empty status.
+  126   		if (empty($cff_license_data)) {
+  127   			$response = new CFF_Response(false, array());
+  128   			$response->send();
+  129   		}
+  130   		update_option('cff_license_data', $cff_license_data);
+  131   		// update the licnese key only when the license status is activated
+  132 > 		update_option('cff_license_key', $license_key);
+  133   		// update the license status
+  134   		update_option('cff_license_status', isset($cff_license_data['license']) ? $cff_license_data['license'] : null);
+  135   
+  136   		// Check if there is any error in the license key then handle it
+  137   		$cff_license_data = CFF_Global_Settings::get_license_error_message($cff_license_data);
+  138   
+  139   		// Send ajax response back to client end
+  140   		$data = array(
+  141   			'licenseStatus' => isset($cff_license_data['license']) ? $cff_license_data['license'] : null,
+  142   			'licenseData' => $cff_license_data
+  143   		);
+  144   		$response = new CFF_Response(true, $data);
+  145   		$response->send();
+  146   	}
+  147   
+  148   	/**
+
+context evidence custom-facebook-feed/inc/Admin/CFF_Global_Settings.php:83 key= custom-facebook-feed/inc/Admin/CFF_Global_Settings.php
+   67   			return;
+   68   		}
+   69   
+   70   		// if cff_cache_cron exists and it's free version then remove cff_cache_cron schedule
+   71   		if (wp_get_schedule('cff_cache_cron') && !CFF_Utils::cff_is_pro_version()) {
+   72   			wp_clear_scheduled_hook('cff_cache_cron');
+   73   		}
+   74   
+   75   		// The shared sb-common Settings page renders this plugin's Settings screen.
+   76   		if (class_exists('\FacebookFeed\Vendor\Smashballoon\Framework\Packages\Settings\Takeover')) {
+   77   			\FacebookFeed\Vendor\Smashballoon\Framework\Packages\Settings\Takeover::claim('facebook');
+   78   		}
+   79   
+   80   		add_action('admin_menu', [$this, 'register_menu']);
+   81   		add_action('in_admin_header', [$this, 'maybe_remove_admin_footer']);
+   82   
+   83 > 		add_action('wp_ajax_cff_activate_license', [$this, 'cff_activate_license']);
+   84   		add_action('wp_ajax_cff_deactivate_license', [$this, 'cff_deactivate_license']);
+   85   		add_action('wp_ajax_cff_activate_extension_license', [$this, 'cff_activate_extension_license']);
+   86   		add_action('wp_ajax_cff_deactivate_extension_license', [$this, 'cff_deactivate_extension_license']);
+   87   		add_action('wp_ajax_cff_test_connection', [$this, 'cff_test_connection']);
+   88   		add_action('wp_ajax_cff_import_settings_json', [$this, 'cff_import_settings_json']);
+   89   		add_action('wp_ajax_cff_export_settings_json', [$this, 'cff_export_settings_json']);
+   90   		add_action('wp_ajax_cff_clear_cache', [$this, 'cff_clear_cache']);
+   91   		add_action('wp_ajax_cff_clear_image_resize_cache', [$this, 'cff_clear_image_resize_cache']);
+   92   		add_action('wp_ajax_cff_dpa_reset', [$this, 'cff_dpa_reset']);
+   93   
+   94   		CFF_Upgrader::hooks();
+   95   	}
+   96   
+   97   	/**
+   98   	 * CFF Activate License Key
+   99   	 *
+
+context mint unknown builder_enqueue_admin_scripts custom-facebook-feed/inc/Builder/CFF_Feed_Builder.php:261 key= custom-facebook-feed/inc/Builder/CFF_Feed_Builder.php
+  245   			$license_key = get_option('cff_license_key');
+  246   		}
+  247   		$upgrade_url = 'https://smashballoon.com/custom-facebook-feed/facebook-lite-upgrade/?utm_campaign=facebook-free&utm_source=settings&utm_medium=footer-banner';
+  248   
+  249   		$newly_retrieved_source_connection_data = CFF_Source::maybe_source_connection_data();
+  250   		$active_extensions = $this->get_active_extensions();
+  251   		$installed_plugins = get_plugins();
+  252   		$cff_builder = array(
+  253   			'ajax_handler'		=> 	admin_url('admin-ajax.php'),
+  254   			'pluginType' 		=> $this->get_plugin_type(),
+  255   			'licenseType'		=> CFF_Utils::cff_is_pro_version() ? 'pro' : 'free',
+  256   			'builderUrl'		=> admin_url('admin.php?page=cff-feed-builder'),
+  257   			'isSetupPage'			=> Util::current_page_is('cff-setup') === true ? 'true' : 'false',
+  258   			'setUpUrl'           => admin_url('admin.php?page=cff-setup'),
+  259   			'supportPageUrl'    => admin_url('admin.php?page=cff-support'),
+  260   			'nonce'				=> wp_create_nonce('cff-admin'),
+  261 > 			'admin_nonce'		=> wp_create_nonce('cff_admin_nonce'),
+  262   
+  263   			'upgradeUrl'		=> $upgrade_url,
+  264   			'groupSourcesNumber' => CFF_Db::check_group_source(),
+  265   			'genericText'       => self::get_generic_text(),
+  266   			'embedModalSupported' => version_compare(get_bloginfo('version'), '5.8', '>='),
+  267   			'welcomeScreen' => array(
+  268   				'mainHeading' => __('All Feeds', 'custom-facebook-feed'),
+  269   				'createFeed' => __('Create your Feed', 'custom-facebook-feed'),
+  270   				'createFeedDescription' => __('Select your feed type and connect your Facebook page or group', 'custom-facebook-feed'),
+  271   				'customizeFeed' => __('Customize your feed type', 'custom-facebook-feed'),
+  272   				'customizeFeedDescription' => __('Choose layouts, color schemes, and more', 'custom-facebook-feed'),
+  273   				'embedFeed' => __('Embed your feed', 'custom-facebook-feed'),
+  274   				'embedFeedDescription' => __('Easily add the feed anywhere on your website', 'custom-facebook-feed'),
+  275   				'customizeImgPath' => CFF_BUILDER_URL . 'assets/img/welcome-1.png',
+  276   				'embedImgPath' => CFF_BUILDER_URL . 'assets/img/welcome-2.png',
+  277   			),
+
+pattern searches:
+
+ action 'cff_activate_license' hits 2
+  custom-facebook-feed/inc/Admin/CFF_Global_Settings.php:83 add_action('wp_ajax_cff_activate_license', [$this, 'cff_activate_license']);
+  custom-facebook-feed/inc/Admin/CFF_Global_Settings.php:104 public function cff_activate_license()
+
+ callback 'cff_activate_license' hits 2
+  custom-facebook-feed/inc/Admin/CFF_Global_Settings.php:83 add_action('wp_ajax_cff_activate_license', [$this, 'cff_activate_license']);
+  custom-facebook-feed/inc/Admin/CFF_Global_Settings.php:104 public function cff_activate_license()
+
+ capability 'manage_custom_facebook_feed_options' hits 76
+  custom-facebook-feed/admin/admin-functions.php:222 $cap = current_user_can('manage_custom_facebook_feed_options') ? 'manage_custom_facebook_feed_options' : 'manage_options';
+  custom-facebook-feed/admin/admin-functions.php:239 $cap = current_user_can('manage_custom_facebook_feed_options') ? 'manage_custom_facebook_feed_options' : 'manage_options';
+  custom-facebook-feed/admin/admin-functions.php:454 $wp_roles->add_cap('administrator', 'manage_custom_facebook_feed_options');
+  custom-facebook-feed/admin/admin-functions.php:466 $cap = current_user_can('manage_custom_facebook_feed_options') ? 'manage_custom_facebook_feed_options' : 'manage_options';
+  custom-facebook-feed/admin/admin-functions.php:492 if (! current_user_can('manage_custom_facebook_feed_options')) {
+  custom-facebook-feed/admin/admin-functions.php:501 if (! isset($_GET['_wpnonce']) || ! wp_verify_nonce(sanitize_key(wp_unslash($_GET['_wpnonce'])), 'cff-dismiss-notice') || ! current_user_can('manage_custom_facebook_fe
+  custom-facebook-feed/admin/admin-functions.php:548 $cap = current_user_can('manage_custom_facebook_feed_options') ? 'manage_custom_facebook_feed_options' : 'manage_options';
+  custom-facebook-feed/admin/admin-functions.php:566 $cap = current_user_can('manage_custom_facebook_feed_options') ? 'manage_custom_facebook_feed_options' : 'manage_options';
+  custom-facebook-feed/admin/admin-functions.php:835 function cff_current_user_can($cap = 'manage_custom_facebook_feed_options')
+  custom-facebook-feed/admin/admin-functions.php:837 $resolved = current_user_can('manage_custom_facebook_feed_options') ? 'manage_custom_facebook_feed_options' : 'manage_options';
+  custom-facebook-feed/admin/enqueu-script.php:20 $cap = current_user_can('manage_custom_facebook_feed_options') ? 'manage_custom_facebook_feed_options' : 'manage_options';
+  custom-facebook-feed/inc/Abilities/Abilities/CFF_Ability.php:59 return cff_current_user_can('manage_custom_facebook_feed_options') ? true : CFF_Ability_Response::forbidden();
+
+ capability 'dynamic:$cap' hits 0
+
+ nonce 'cff_admin_nonce' hits 15
+  custom-facebook-feed/inc/Admin/CFF_Global_Settings.php:107 check_ajax_referer('cff_admin_nonce', 'nonce');
+  custom-facebook-feed/inc/Admin/CFF_Global_Settings.php:158 check_ajax_referer('cff_admin_nonce', 'nonce');
+  custom-facebook-feed/inc/Admin/CFF_Global_Settings.php:200 check_ajax_referer('cff_admin_nonce', 'nonce');
+  custom-facebook-feed/inc/Admin/CFF_Global_Settings.php:249 check_ajax_referer('cff_admin_nonce', 'nonce');
+  custom-facebook-feed/inc/Admin/CFF_Global_Settings.php:292 check_ajax_referer('cff_admin_nonce', 'nonce');
+  custom-facebook-feed/inc/Admin/CFF_Global_Settings.php:336 check_ajax_referer('cff_admin_nonce', 'nonce');
+  custom-facebook-feed/inc/Admin/CFF_Global_Settings.php:388 if (check_ajax_referer('cff_admin_nonce', 'nonce', false) || check_ajax_referer('cff-admin', 'nonce', false)) {
+  custom-facebook-feed/inc/Admin/CFF_Global_Settings.php:421 check_ajax_referer('cff_admin_nonce', 'nonce');
+  custom-facebook-feed/inc/Admin/CFF_Global_Settings.php:513 check_ajax_referer('cff_admin_nonce', 'nonce');
+  custom-facebook-feed/inc/Admin/CFF_Global_Settings.php:751 check_ajax_referer('cff_admin_nonce', 'nonce');
+  custom-facebook-feed/inc/Admin/CFF_Upgrader.php:99 check_ajax_referer('cff_admin_nonce', 'nonce');
+  custom-facebook-feed/inc/Builder/CFF_Feed_Builder.php:261 'admin_nonce'		=> wp_create_nonce('cff_admin_nonce'),
+
+ option 'cff_license_key' hits 17
+  custom-facebook-feed/inc/Admin/CFF_Global_Settings.php:132 update_option('cff_license_key', $license_key);
+  custom-facebook-feed/inc/Admin/CFF_Global_Settings.php:166 $license_key = trim(get_option('cff_license_key'));
+  custom-facebook-feed/inc/Admin/CFF_Global_Settings.php:226 update_option('cff_license_key_' . $extension_name, $license_key);
+  custom-facebook-feed/inc/Admin/CFF_Global_Settings.php:259 $license_key = get_option('cff_license_key_' . $extension_name);
+  custom-facebook-feed/inc/Admin/CFF_Global_Settings.php:300 $license_key = get_option('cff_license_key');
+  custom-facebook-feed/inc/Admin/CFF_Global_Settings.php:584 if (get_option('cff_license_key')) {
+  custom-facebook-feed/inc/Admin/CFF_Global_Settings.php:585 $license_key = get_option('cff_license_key');
+  custom-facebook-feed/inc/Admin/CFF_Support.php:406 $cff_license_key = get_option('cff_license_key');
+  custom-facebook-feed/inc/Admin/CFF_Support.php:415 if ($cff_license_key) {
+  custom-facebook-feed/inc/Admin/CFF_Support.php:416 $output .= $cff_license_key;
+  custom-facebook-feed/inc/Admin/CFF_Support.php:702 $license_key = get_option('cff_license_key');
+  custom-facebook-feed/inc/Admin/CFF_Upgrader.php:170 update_option('cff_license_key', $license);
+
+registration lines for: ['cff_activate_license', 'cff_activate_license', 'builder_enqueue_admin_scripts']
+registration hits: 3
+  custom-facebook-feed/inc/Admin/CFF_Global_Settings.php:83 add_action('wp_ajax_cff_activate_license', [$this, 'cff_activate_license']);
+  custom-facebook-feed/inc/Admin/CFF_Onboarding_Wizard.php:104 add_action('load-' . $feed_builder, array( $this, 'builder_enqueue_admin_scripts' ));
+  custom-facebook-feed/inc/Builder/CFF_Feed_Builder.php:227 add_action('load-' . $feed_builder, [$this,'builder_enqueue_admin_scripts']);
+
+guard terms in sink file: custom-facebook-feed/inc/Admin/CFF_Global_Settings.php
+  80 add_action('admin_menu', [$this, 'register_menu']);
+  81 add_action('in_admin_header', [$this, 'maybe_remove_admin_footer']);
+  83 add_action('wp_ajax_cff_activate_license', [$this, 'cff_activate_license']);
+  84 add_action('wp_ajax_cff_deactivate_license', [$this, 'cff_deactivate_license']);
+  85 add_action('wp_ajax_cff_activate_extension_license', [$this, 'cff_activate_extension_license']);
+  86 add_action('wp_ajax_cff_deactivate_extension_license', [$this, 'cff_deactivate_extension_license']);
+  87 add_action('wp_ajax_cff_test_connection', [$this, 'cff_test_connection']);
+  88 add_action('wp_ajax_cff_import_settings_json', [$this, 'cff_import_settings_json']);
+  89 add_action('wp_ajax_cff_export_settings_json', [$this, 'cff_export_settings_json']);
+  90 add_action('wp_ajax_cff_clear_cache', [$this, 'cff_clear_cache']);
+  91 add_action('wp_ajax_cff_clear_image_resize_cache', [$this, 'cff_clear_image_resize_cache']);
+  92 add_action('wp_ajax_cff_dpa_reset', [$this, 'cff_dpa_reset']);
+  107 check_ajax_referer('cff_admin_nonce', 'nonce');
+  109 $cap = current_user_can('manage_custom_facebook_feed_options') ? 'manage_custom_facebook_feed_options' : 'manage_options';
+  111 if (! current_user_can($cap)) {
+  158 check_ajax_referer('cff_admin_nonce', 'nonce');
+  160 $cap = current_user_can('manage_custom_facebook_feed_options') ? 'manage_custom_facebook_feed_options' : 'manage_options';
+  162 if (! current_user_can($cap)) {
+  200 check_ajax_referer('cff_admin_nonce', 'nonce');
+  202 $cap = current_user_can('manage_custom_facebook_feed_options') ? 'manage_custom_facebook_feed_options' : 'manage_options';
+  204 if (! current_user_can($cap)) {
+  249 check_ajax_referer('cff_admin_nonce', 'nonce');
+  251 $cap = current_user_can('manage_custom_facebook_feed_options') ? 'manage_custom_facebook_feed_options' : 'manage_options';
+  253 if (! current_user_can($cap)) {
+  292 check_ajax_referer('cff_admin_nonce', 'nonce');
+  294 $cap = current_user_can('manage_custom_facebook_feed_options') ? 'manage_custom_facebook_feed_options' : 'manage_options';
+  296 if (! current_user_can($cap)) {
+  309 'sslverify' => false
+  336 check_ajax_referer('cff_admin_nonce', 'nonce');
+  338 $cap = current_user_can('manage_custom_facebook_feed_options') ? 'manage_custom_facebook_feed_options' : 'manage_options';
+  340 if (! current_user_can($cap)) {
+  388 if (check_ajax_referer('cff_admin_nonce', 'nonce', false) || check_ajax_referer('cff-admin', 'nonce', false)) {
+  389 $cap = current_user_can('manage_custom_facebook_feed_options') ? 'manage_custom_facebook_feed_options' : 'manage_options';
+  391 if (! current_user_can($cap)) {
+  421 check_ajax_referer('cff_admin_nonce', 'nonce');
+  423 $cap = current_user_can('manage_custom_facebook_feed_options') ? 'manage_custom_facebook_feed_options' : 'manage_options';
+  425 if (! current_user_can($cap)) {
+  513 check_ajax_referer('cff_admin_nonce', 'nonce');
+  515 $cap = current_user_can('manage_custom_facebook_feed_options') ? 'manage_custom_facebook_feed_options' : 'manage_options';
+  517 if (! current_user_can($cap)) {
+  527 \cff_main()->cff_error_reporter->add_action_log('Reset resizing tables.');
+  556 'sslverify' => false
+  668 $cap = current_user_can('manage_custom_facebook_feed_options') ? 'manage_custom_facebook_feed_options' : 'manage_options';
+  701 . (current_user_can('update_plugins') ? ' | <a href="' . esc_url(admin_url('plugins.php')) . '">' . esc_html__('Go to Plugins', 'custom-facebook-feed') . '</a>' : '')
+... guard terms truncated ...

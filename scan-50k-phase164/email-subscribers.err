@@ -1,0 +1,63 @@
+{
+  "candidates": 2,
+  "entrypoints": 47,
+  "handlers_resolved": 46,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 2,
+  "name_control_counts": {
+    "value_only": 2
+  },
+  "out_of_scope_actor": 0,
+  "php_files": 353,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 50000,
+      "actor": "subscriber",
+      "candidate_id": "cand-13e8de1099a33d91",
+      "entrypoint": "wp_ajax_ig_es_save_upsell_flow",
+      "guards": [
+        "nonce:ig-es-admin-ajax-nonce"
+      ],
+      "name_control": null,
+      "name_expr": "'ig_es_upsell_flow'",
+      "option_name": "ig_es_upsell_flow",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "email-subscribers",
+      "score": 121.8,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "email-subscribers/lite/admin/class-email-subscribers-admin.php:2164",
+      "source_path": "flow",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 50000,
+      "actor": "subscriber",
+      "candidate_id": "cand-e12db67df421bb15",
+      "entrypoint": "wp_ajax_es_klawoo_subscribe",
+      "guards": [
+        "nonce:ig-es-admin-ajax-nonce (non-dominating)"
+      ],
+      "name_control": null,
+      "name_expr": "'ig_es_onboarding_status'",
+      "option_name": "ig_es_onboarding_status",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "email-subscribers",
+      "score": 117.8,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "email-subscribers/lite/admin/class-email-subscribers-admin.php:724",
+      "source_path": "post",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    }
+  ],
+  "unique_sinks": 2,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

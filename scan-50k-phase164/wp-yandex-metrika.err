@@ -1,0 +1,39 @@
+{
+  "candidates": 1,
+  "entrypoints": 5,
+  "handlers_resolved": 5,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 1,
+  "name_control_counts": {
+    "value_only": 1
+  },
+  "out_of_scope_actor": 0,
+  "php_files": 21,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 60000,
+      "actor": "subscriber",
+      "candidate_id": "cand-902f0c3e2e318f7a",
+      "entrypoint": "wp_ajax_yam_dismiss_message",
+      "guards": [],
+      "name_control": null,
+      "name_expr": "'yam_messages'",
+      "option_name": "yam_messages",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "wp-yandex-metrika",
+      "score": 118.1,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "wp-yandex-metrika/includes/class.ya-metrika.php:226",
+      "source_path": "messageId",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    }
+  ],
+  "unique_sinks": 1,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

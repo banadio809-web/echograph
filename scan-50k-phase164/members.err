@@ -1,0 +1,203 @@
+{
+  "candidates": 8,
+  "entrypoints": 14,
+  "handlers_resolved": 14,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 3,
+  "name_control_counts": {
+    "value_only": 8
+  },
+  "out_of_scope_actor": 5,
+  "php_files": 127,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 300000,
+      "actor": "above_low",
+      "candidate_id": "cand-b404ef77551076ec",
+      "entrypoint": "wp_ajax_members_reset_roles",
+      "guards": [
+        "capability:manage_options",
+        "nonce:members_reset_roles"
+      ],
+      "name_control": null,
+      "name_expr": "'default_role'",
+      "option_name": "default_role",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "members",
+      "score": 121.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "members/members.php:561",
+      "source_path": "request",
+      "strength": "sensitive_value",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 300000,
+      "actor": "subscriber",
+      "candidate_id": "cand-77161b2c97a22474",
+      "entrypoint": "wp_ajax_members_notification_dismiss",
+      "guards": [
+        "nonce:members-admin-notifications",
+        "capability:manage_options (non-dominating)"
+      ],
+      "name_control": null,
+      "name_expr": "'members_notifications'",
+      "option_name": "members_notifications",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "members",
+      "score": 119.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "members/admin/class-notifications.php:723",
+      "source_path": "id",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 300000,
+      "actor": "subscriber",
+      "candidate_id": "cand-c85475032b346b5c",
+      "entrypoint": "wp_ajax_members_dismiss_review_prompt",
+      "guards": [
+        "nonce:members_dismiss_review_prompt"
+      ],
+      "name_control": null,
+      "name_expr": "'members_settings'",
+      "option_name": "members_settings",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "members",
+      "score": 119.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "members/admin/class-review-prompt.php:29",
+      "source_path": "request",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 300000,
+      "actor": "subscriber",
+      "candidate_id": "cand-13a2d4bcedd6fd53",
+      "entrypoint": "wp_ajax_members_dismiss_review_prompt",
+      "guards": [
+        "nonce:members_dismiss_review_prompt"
+      ],
+      "name_control": null,
+      "name_expr": "'members_review_prompt_delay'",
+      "option_name": "members_review_prompt_delay",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "members",
+      "score": 119.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "members/admin/class-review-prompt.php:35",
+      "source_path": "request",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 300000,
+      "actor": "above_low",
+      "candidate_id": "cand-b0613b9cdc88c5f0",
+      "entrypoint": "admin_post_members_import_roles_confirm",
+      "guards": [
+        "capability:edit_roles",
+        "capability:create_roles",
+        "nonce:members_import_roles_confirm"
+      ],
+      "name_control": null,
+      "name_expr": "'members_created_roles'",
+      "option_name": "members_created_roles",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "members",
+      "score": 113.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "members/inc/functions-roles.php:605",
+      "source_path": "members_import_rename",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 300000,
+      "actor": "above_low",
+      "candidate_id": "cand-184f099a668629c2",
+      "entrypoint": "members/v1/ai",
+      "guards": [
+        "capability:manage_options"
+      ],
+      "name_control": null,
+      "name_expr": "self::OPTION",
+      "option_name": "members_mcp_settings",
+      "permission_callback": "array( $this, 'permission' )",
+      "permission_unresolved": false,
+      "plugin_slug": "members",
+      "score": 113.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "members/inc/abilities/class-settings.php:60",
+      "source_path": "rest_param",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 300000,
+      "actor": "above_low",
+      "candidate_id": "cand-8e04c740984de0b8",
+      "entrypoint": "admin_post_members_import_roles_confirm",
+      "guards": [
+        "capability:edit_roles",
+        "capability:create_roles",
+        "nonce:members_import_roles_confirm",
+        "capability:manage_options"
+      ],
+      "name_control": null,
+      "name_expr": "'members_settings'",
+      "option_name": "members_settings",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "members",
+      "score": 109.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "members/admin/class-role-import.php:356",
+      "source_path": "members_import_action",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 300000,
+      "actor": "above_low",
+      "candidate_id": "cand-68d48094ee6b18bc",
+      "entrypoint": "wp_ajax_members_dismiss_upgrade_header",
+      "guards": [
+        "capability:manage_options",
+        "nonce:members_dismiss_upgrade_header"
+      ],
+      "name_control": null,
+      "name_expr": "'members_dismiss_upgrade_header'",
+      "option_name": "members_dismiss_upgrade_header",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "members",
+      "score": 109.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "members/admin/functions-admin.php:275",
+      "source_path": "request",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    }
+  ],
+  "unique_sinks": 8,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

@@ -1,0 +1,88 @@
+{
+  "candidates": 3,
+  "entrypoints": 31,
+  "handlers_resolved": 31,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 0,
+  "name_control_counts": {
+    "value_only": 3
+  },
+  "out_of_scope_actor": 3,
+  "php_files": 109,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 50000,
+      "actor": "above_low",
+      "candidate_id": "cand-7c56f56887ede867",
+      "entrypoint": "wp_ajax_wp_ulike_dismissed_notice",
+      "guards": [
+        "capability:manage_options",
+        "nonce:_notice_nonce"
+      ],
+      "name_control": null,
+      "name_expr": "'wp_ulike_dismissed_notices'",
+      "option_name": "wp_ulike_dismissed_notices",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "wp-ulike",
+      "score": 111.8,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "wp-ulike/admin/admin-functions.php:302",
+      "source_path": "expiration",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 50000,
+      "actor": "above_low",
+      "candidate_id": "cand-72357e4729df5e27",
+      "entrypoint": "admin_post_wp_ulike_import_settings",
+      "guards": [
+        "capability:manage_options",
+        "nonce:wp_ulike_import_settings"
+      ],
+      "name_control": null,
+      "name_expr": "'wp_ulike_settings'",
+      "option_name": "wp_ulike_settings",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "wp-ulike",
+      "score": 111.8,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "wp-ulike/includes/classes/class-wp-ulike-overview.php:1645",
+      "source_path": "settings_file",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 50000,
+      "actor": "above_low",
+      "candidate_id": "cand-f3220d598ff81b9a",
+      "entrypoint": "admin_post_wp_ulike_import_settings",
+      "guards": [
+        "capability:manage_options",
+        "nonce:wp_ulike_import_settings"
+      ],
+      "name_control": null,
+      "name_expr": "'wp_ulike_customize'",
+      "option_name": "wp_ulike_customize",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "wp-ulike",
+      "score": 111.8,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "wp-ulike/includes/classes/class-wp-ulike-overview.php:1662",
+      "source_path": "settings_file",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    }
+  ],
+  "unique_sinks": 3,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

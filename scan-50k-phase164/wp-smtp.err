@@ -1,0 +1,16 @@
+{
+  "candidates": 0,
+  "entrypoints": 11,
+  "handlers_resolved": 10,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 0,
+  "name_control_counts": {},
+  "out_of_scope_actor": 0,
+  "php_files": 50,
+  "plugins_scanned": 1,
+  "top": [],
+  "unique_sinks": 0,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

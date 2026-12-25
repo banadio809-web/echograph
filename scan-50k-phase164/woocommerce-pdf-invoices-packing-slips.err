@@ -1,0 +1,64 @@
+{
+  "candidates": 2,
+  "entrypoints": 23,
+  "handlers_resolved": 23,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 2,
+  "name_control_counts": {
+    "embedded": 1,
+    "suffixed": 1
+  },
+  "out_of_scope_actor": 0,
+  "php_files": 124,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 300000,
+      "actor": "subscriber",
+      "candidate_id": "cand-43b45dcc2ce80449",
+      "entrypoint": "wp_ajax_wpo_wcpdf_numbers_data",
+      "guards": [
+        "nonce:wpo_wcpdf_debug_nonce"
+      ],
+      "name_control": "suffixed",
+      "name_expr": "$option_name . '::last_time'",
+      "option_name": "wpo_wcpdf_settings_debug::last_time",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "woocommerce-pdf-invoices-packing-slips",
+      "score": 122.5,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "woocommerce-pdf-invoices-packing-slips/includes/Settings/SettingsDebug.php:1769",
+      "source_path": "post",
+      "strength": "prefixed",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 300000,
+      "actor": "subscriber",
+      "candidate_id": "cand-33a6bd60bddfff36",
+      "entrypoint": "wp_ajax_wpo_wcpdf_numbers_data",
+      "guards": [
+        "nonce:wpo_wcpdf_debug_nonce"
+      ],
+      "name_control": "embedded",
+      "name_expr": "$option_name",
+      "option_name": "wpo_wcpdf_settings_debug",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "woocommerce-pdf-invoices-packing-slips",
+      "score": 122.5,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "woocommerce-pdf-invoices-packing-slips/includes/Settings/SettingsDebug.php:1775",
+      "source_path": "post",
+      "strength": "prefixed",
+      "verdict": "in_scope_weak"
+    }
+  ],
+  "unique_sinks": 2,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

@@ -1,0 +1,42 @@
+{
+  "candidates": 1,
+  "entrypoints": 8,
+  "handlers_resolved": 8,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 0,
+  "name_control_counts": {
+    "value_only": 1
+  },
+  "out_of_scope_actor": 1,
+  "php_files": 33,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 200000,
+      "actor": "above_low",
+      "candidate_id": "cand-953d67f8d5671ec7",
+      "entrypoint": "wp_ajax_health-check-loopback-individual-plugins",
+      "guards": [
+        "capability:view_site_health_checks",
+        "nonce:health-check-loopback-individual-plugins"
+      ],
+      "name_control": null,
+      "name_expr": "'health-check-disable-plugin-hash'",
+      "option_name": "health-check-disable-plugin-hash",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "health-check",
+      "score": 109.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "health-check/HealthCheck/class-health-check-loopback.php:273",
+      "source_path": "plugin",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    }
+  ],
+  "unique_sinks": 1,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

@@ -1,0 +1,42 @@
+{
+  "candidates": 1,
+  "entrypoints": 35,
+  "handlers_resolved": 35,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 0,
+  "name_control_counts": {
+    "full": 1
+  },
+  "out_of_scope_actor": 1,
+  "php_files": 535,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 400000,
+      "actor": "above_low",
+      "candidate_id": "cand-2cffd18e62d6baec",
+      "entrypoint": "self::ROUTE_NAMESPACE/save_site_option",
+      "guards": [
+        "capability:backwpup_jobs_edit",
+        "capability:backwpup_settings"
+      ],
+      "name_control": "full",
+      "name_expr": "$key",
+      "option_name": null,
+      "permission_callback": "function () {\n\t\t\t\t\treturn current_user_can( Capability::JOBS_EDIT ) || current_user_can( Capability::SETTINGS );\n\t\t\t\t}",
+      "permission_unresolved": false,
+      "plugin_slug": "backwpup",
+      "score": 128.5,
+      "sink": "update_site_option",
+      "sink_entrypoints": 1,
+      "site": "backwpup/src/Jobs/API/Rest.php:818",
+      "source_path": "rest_param",
+      "strength": "arbitrary",
+      "verdict": "out_of_scope_actor"
+    }
+  ],
+  "unique_sinks": 1,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

@@ -1,0 +1,42 @@
+{
+  "candidates": 1,
+  "entrypoints": 6,
+  "handlers_resolved": 6,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 0,
+  "name_control_counts": {
+    "allowlisted": 1
+  },
+  "out_of_scope_actor": 1,
+  "php_files": 16,
+  "plugins_scanned": 2,
+  "top": [
+    {
+      "active_installs": 200000,
+      "actor": "above_low",
+      "candidate_id": "cand-9e69a4b4ed39b9a9",
+      "entrypoint": "wp_ajax_SS88_2FAVE_DISMISS_NOTICE",
+      "guards": [
+        "capability:manage_options",
+        "nonce:ss88_2fave_dismiss"
+      ],
+      "name_control": "allowlisted",
+      "name_expr": "'SS88_2FAVE_notice_dismissed_' . $Type",
+      "option_name": null,
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "two-factor",
+      "score": 108.5,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "two-factor-2fa-via-email/ss88-two-factor-via-email.php:110",
+      "source_path": "type",
+      "strength": "allowlisted",
+      "verdict": "out_of_scope_actor"
+    }
+  ],
+  "unique_sinks": 1,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

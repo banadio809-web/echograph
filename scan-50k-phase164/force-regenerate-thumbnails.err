@@ -1,0 +1,111 @@
+{
+  "candidates": 4,
+  "entrypoints": 2,
+  "handlers_resolved": 2,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 4,
+  "name_control_counts": {
+    "value_only": 4
+  },
+  "out_of_scope_actor": 0,
+  "php_files": 3,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 200000,
+      "actor": "subscriber",
+      "candidate_id": "cand-46f7917e5f4c4d7b",
+      "entrypoint": "wp_ajax_regeneratethumbnail",
+      "guards": [
+        "capability:dynamic:$this->capability (non-dominating)",
+        "nonce:force-regenerate-attachment (non-dominating)"
+      ],
+      "name_control": null,
+      "name_expr": "'frt_last_regenerated'",
+      "option_name": "frt_last_regenerated",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "force-regenerate-thumbnails",
+      "score": 123.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "force-regenerate-thumbnails/class-forceregeneratethumbnails.php:604",
+      "source_path": "id",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 200000,
+      "actor": "subscriber",
+      "candidate_id": "cand-c9e3260b6358b5ec",
+      "entrypoint": "wp_ajax_regeneratethumbnail",
+      "guards": [
+        "capability:dynamic:$this->capability (non-dominating)",
+        "nonce:force-regenerate-attachment (non-dominating)"
+      ],
+      "name_control": null,
+      "name_expr": "'frt_last_regenerated'",
+      "option_name": "frt_last_regenerated",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "force-regenerate-thumbnails",
+      "score": 123.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "force-regenerate-thumbnails/class-forceregeneratethumbnails.php:628",
+      "source_path": "id",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 200000,
+      "actor": "subscriber",
+      "candidate_id": "cand-7fc439823b78dc71",
+      "entrypoint": "wp_ajax_regeneratethumbnail",
+      "guards": [
+        "capability:dynamic:$this->capability (non-dominating)",
+        "nonce:force-regenerate-attachment (non-dominating)"
+      ],
+      "name_control": null,
+      "name_expr": "'frt_last_regenerated'",
+      "option_name": "frt_last_regenerated",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "force-regenerate-thumbnails",
+      "score": 123.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "force-regenerate-thumbnails/class-forceregeneratethumbnails.php:884",
+      "source_path": "id",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 200000,
+      "actor": "subscriber",
+      "candidate_id": "cand-76a54245d1ddec99",
+      "entrypoint": "wp_ajax_regeneratethumbnail",
+      "guards": [
+        "capability:dynamic:$this->capability (non-dominating)",
+        "nonce:force-regenerate-attachment (non-dominating)"
+      ],
+      "name_control": null,
+      "name_expr": "'frt_last_regenerated'",
+      "option_name": "frt_last_regenerated",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "force-regenerate-thumbnails",
+      "score": 123.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "force-regenerate-thumbnails/class-forceregeneratethumbnails.php:894",
+      "source_path": "id",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    }
+  ],
+  "unique_sinks": 4,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

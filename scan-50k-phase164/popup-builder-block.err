@@ -1,0 +1,88 @@
+{
+  "candidates": 3,
+  "entrypoints": 7,
+  "handlers_resolved": 5,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 0,
+  "name_control_counts": {
+    "suffixed": 3
+  },
+  "out_of_scope_actor": 3,
+  "php_files": 79,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 60000,
+      "actor": "above_low",
+      "candidate_id": "cand-cbafb58e72383be2",
+      "entrypoint": "wp_ajax_wpmet_rating_never_show_message",
+      "guards": [
+        "capability:manage_options",
+        "nonce:wpmet_rating"
+      ],
+      "name_control": "suffixed",
+      "name_expr": "$plugin_name . '_never_show'",
+      "option_name": null,
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "popup-builder-block",
+      "score": 111.6,
+      "sink": "add_option",
+      "sink_entrypoints": 1,
+      "site": "popup-builder-block/scoped/packages/wpmet/utility-package/src/Rating/Rating.php:247",
+      "source_path": "plugin_name",
+      "strength": "prefixed",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 60000,
+      "actor": "above_low",
+      "candidate_id": "cand-abf01ae3bccfd774",
+      "entrypoint": "wp_ajax_wpmet_rating_ask_me_later_message",
+      "guards": [
+        "capability:manage_options",
+        "nonce:wpmet_rating"
+      ],
+      "name_control": "suffixed",
+      "name_expr": "$plugin_name . '_ask_me_later'",
+      "option_name": null,
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "popup-builder-block",
+      "score": 111.6,
+      "sink": "add_option",
+      "sink_entrypoints": 1,
+      "site": "popup-builder-block/scoped/packages/wpmet/utility-package/src/Rating/Rating.php:311",
+      "source_path": "plugin_name",
+      "strength": "prefixed",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 60000,
+      "actor": "above_low",
+      "candidate_id": "cand-343a7cfab572292c",
+      "entrypoint": "wp_ajax_wpmet_rating_ask_me_later_message",
+      "guards": [
+        "capability:manage_options",
+        "nonce:wpmet_rating"
+      ],
+      "name_control": "suffixed",
+      "name_expr": "$plugin_name . '_never_show'",
+      "option_name": null,
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "popup-builder-block",
+      "score": 111.6,
+      "sink": "add_option",
+      "sink_entrypoints": 1,
+      "site": "popup-builder-block/scoped/packages/wpmet/utility-package/src/Rating/Rating.php:313",
+      "source_path": "plugin_name",
+      "strength": "prefixed",
+      "verdict": "out_of_scope_actor"
+    }
+  ],
+  "unique_sinks": 3,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

@@ -1,0 +1,64 @@
+{
+  "candidates": 2,
+  "entrypoints": 18,
+  "handlers_resolved": 18,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 1,
+  "name_control_counts": {
+    "prefixed": 1,
+    "value_only": 1
+  },
+  "out_of_scope_actor": 1,
+  "php_files": 61,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 50000,
+      "actor": "subscriber",
+      "candidate_id": "cand-202df8d80aef6205",
+      "entrypoint": "wp_ajax_winp_dismiss_notice",
+      "guards": [
+        "nonce:winp_dismiss_notice_*"
+      ],
+      "name_control": null,
+      "name_expr": "'winp_dismissed_notices'",
+      "option_name": "winp_dismissed_notices",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "insert-php",
+      "score": 117.8,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "insert-php/admin/includes/class.notices.php:414",
+      "source_path": "notice_id",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 50000,
+      "actor": "above_low",
+      "candidate_id": "cand-c93e53d86b3741f0",
+      "entrypoint": "woody/v1/settings",
+      "guards": [
+        "capability:manage_options"
+      ],
+      "name_control": "prefixed",
+      "name_expr": "'wbcr_inp_' . $key",
+      "option_name": null,
+      "permission_callback": "function () {\n\t\t\t\t\t\treturn current_user_can( 'manage_options' );\n\t\t\t\t\t}",
+      "permission_unresolved": false,
+      "plugin_slug": "insert-php",
+      "score": 111.3,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "insert-php/includes/class.rest.php:318",
+      "source_path": "data",
+      "strength": "prefixed",
+      "verdict": "out_of_scope_actor"
+    }
+  ],
+  "unique_sinks": 2,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

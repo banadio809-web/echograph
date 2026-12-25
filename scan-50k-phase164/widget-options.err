@@ -1,0 +1,183 @@
+{
+  "candidates": 7,
+  "entrypoints": 25,
+  "handlers_resolved": 24,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 0,
+  "name_control_counts": {
+    "prefixed": 1,
+    "value_only": 6
+  },
+  "out_of_scope_actor": 7,
+  "php_files": 76,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 100000,
+      "actor": "above_low",
+      "candidate_id": "cand-51058117cf97d0a6",
+      "entrypoint": "wp_ajax_widgetopts_ajax_settings",
+      "guards": [
+        "capability:manage_options",
+        "nonce:widgetopts-settings-nonce"
+      ],
+      "name_control": null,
+      "name_expr": "'widgetopts_settings'",
+      "option_name": "widgetopts_settings",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "widget-options",
+      "score": 113.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "widget-options/includes/admin/settings/register-settings.php:68",
+      "source_path": "method",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 100000,
+      "actor": "above_low",
+      "candidate_id": "cand-f722882493618d97",
+      "entrypoint": "wp_ajax_widgetopts_ajax_settings",
+      "guards": [
+        "capability:manage_options",
+        "nonce:widgetopts-settings-nonce"
+      ],
+      "name_control": "prefixed",
+      "name_expr": "'widgetopts_tabmodule-' . sanitize_text_field($_POST['module'])",
+      "option_name": null,
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "widget-options",
+      "score": 112.5,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "widget-options/includes/ajax-functions.php:42",
+      "source_path": "module",
+      "strength": "prefixed",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 100000,
+      "actor": "above_low",
+      "candidate_id": "cand-8448584bfb7a2275",
+      "entrypoint": "wp_ajax_widgetopts_ajax_settings",
+      "guards": [
+        "capability:manage_options",
+        "nonce:widgetopts-settings-nonce"
+      ],
+      "name_control": null,
+      "name_expr": "'widgetopts_tabmodule-settings'",
+      "option_name": "widgetopts_tabmodule-settings",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "widget-options",
+      "score": 109.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "widget-options/includes/ajax-functions.php:53",
+      "source_path": "data",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 100000,
+      "actor": "above_low",
+      "candidate_id": "cand-d70a81569dfca6b9",
+      "entrypoint": "wp_ajax_widgetopts_ajax_settings",
+      "guards": [
+        "capability:manage_options",
+        "nonce:widgetopts-settings-nonce"
+      ],
+      "name_control": null,
+      "name_expr": "'widgetopts_license_keys'",
+      "option_name": "widgetopts_license_keys",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "widget-options",
+      "score": 109.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "widget-options/includes/ajax-functions.php:86",
+      "source_path": "data",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 100000,
+      "actor": "above_low",
+      "candidate_id": "cand-f46375c82dcd595f",
+      "entrypoint": "wp_ajax_widgetopts_ajax_settings",
+      "guards": [
+        "capability:manage_options",
+        "nonce:widgetopts-settings-nonce"
+      ],
+      "name_control": null,
+      "name_expr": "'widgetopts_upgrade'",
+      "option_name": "widgetopts_upgrade",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "widget-options",
+      "score": 109.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "widget-options/includes/ajax-functions.php:100",
+      "source_path": "data",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 100000,
+      "actor": "above_low",
+      "candidate_id": "cand-761f494164b4d3f8",
+      "entrypoint": "wp_ajax_widgetopts_hideRating",
+      "guards": [
+        "capability:update_plugins",
+        "nonce:widgetopts_ajax_nonce"
+      ],
+      "name_control": null,
+      "name_expr": "'widgetopts_RatingDiv'",
+      "option_name": "widgetopts_RatingDiv",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "widget-options",
+      "score": 109.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "widget-options/includes/ajax-functions.php:137",
+      "source_path": "request",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 100000,
+      "actor": "above_low",
+      "candidate_id": "cand-ab09fdcd767ea98a",
+      "entrypoint": "wp_ajax_widgetopts_migration_delete",
+      "guards": [
+        "capability:manage_options",
+        "capability:edit_others_posts",
+        "nonce:widgetopts_migration_page",
+        "capability:edit_theme_options (non-dominating)"
+      ],
+      "name_control": null,
+      "name_expr": "$option->option_name",
+      "option_name": null,
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "widget-options",
+      "score": 109.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "widget-options/includes/snippets/class-snippets-migration.php:1222",
+      "source_path": "hash",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    }
+  ],
+  "unique_sinks": 7,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

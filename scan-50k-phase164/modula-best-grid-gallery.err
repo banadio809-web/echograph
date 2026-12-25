@@ -1,0 +1,110 @@
+{
+  "candidates": 4,
+  "entrypoints": 131,
+  "handlers_resolved": 128,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 2,
+  "name_control_counts": {
+    "full": 1,
+    "value_only": 3
+  },
+  "out_of_scope_actor": 2,
+  "php_files": 510,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 100000,
+      "actor": "anonymous",
+      "candidate_id": "cand-decce0d9c1790cdb",
+      "entrypoint": "self::NAMESPACE/mcp-connections/switch",
+      "guards": [
+        "capability:manage_options (non-dominating)",
+        "nonce:wp_rest (non-dominating)"
+      ],
+      "name_control": null,
+      "name_expr": "self::OPTION",
+      "option_name": "modula_mcp_connections_enabled",
+      "permission_callback": "array( __CLASS__, 'can_manage' )",
+      "permission_unresolved": false,
+      "plugin_slug": "modula-best-grid-gallery",
+      "score": 133.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "modula-best-grid-gallery/includes/v2/mcp/class-connection-switch.php:40",
+      "source_path": "enabled",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 100000,
+      "actor": "above_low",
+      "candidate_id": "cand-bf0a22cd1a5f6202",
+      "entrypoint": "modula-best-grid-gallery/v1/general-settings",
+      "guards": [
+        "capability:manage_options"
+      ],
+      "name_control": "full",
+      "name_expr": "$option",
+      "option_name": null,
+      "permission_callback": "array( $this, 'settings_permissions_check' )",
+      "permission_unresolved": false,
+      "plugin_slug": "modula-best-grid-gallery",
+      "score": 128.5,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "modula-best-grid-gallery/includes/admin/rest-api/class-modula-rest-api.php:239",
+      "source_path": "rest_param",
+      "strength": "arbitrary",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 100000,
+      "actor": "subscriber",
+      "candidate_id": "cand-037339d3b53b6470",
+      "entrypoint": "wp_ajax_modula_lbu_notice",
+      "guards": [
+        "nonce:modula-ajax-save"
+      ],
+      "name_control": null,
+      "name_expr": "'modula-checks'",
+      "option_name": "modula-checks",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "modula-best-grid-gallery",
+      "score": 119.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "modula-best-grid-gallery/includes/admin/class-modula-admin.php:190",
+      "source_path": "nonce",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 100000,
+      "actor": "above_low",
+      "candidate_id": "cand-d21edfe1abaace43",
+      "entrypoint": "wp_ajax_epsilon_modula_review",
+      "guards": [
+        "capability:manage_options",
+        "nonce:epsilon-modula-review"
+      ],
+      "name_control": null,
+      "name_expr": "'modula-rate-time'",
+      "option_name": "modula-rate-time",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "modula-best-grid-gallery",
+      "score": 109.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "modula-best-grid-gallery/includes/libraries/class-modula-review.php:131",
+      "source_path": "request",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    }
+  ],
+  "unique_sinks": 4,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

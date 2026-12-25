@@ -1,0 +1,195 @@
+{
+  "candidates": 8,
+  "entrypoints": 67,
+  "handlers_resolved": 67,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 1,
+  "name_control_counts": {
+    "value_only": 8
+  },
+  "out_of_scope_actor": 7,
+  "php_files": 446,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 50000,
+      "actor": "anonymous",
+      "candidate_id": "cand-d22c1dfe1480f261",
+      "entrypoint": "user-registration/v1/getting-started/memberships",
+      "guards": [
+        "capability:manage_options (non-dominating)"
+      ],
+      "name_control": null,
+      "name_expr": "'urm_onboarding_membership_ids'",
+      "option_name": "urm_onboarding_membership_ids",
+      "permission_callback": "array( __CLASS__, 'check_admin_permissions' )",
+      "permission_unresolved": false,
+      "plugin_slug": "user-registration",
+      "score": 127.8,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "user-registration/includes/RestApi/controllers/version1/class-ur-getting-started.php:952",
+      "source_path": "memberships",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 50000,
+      "actor": "above_low",
+      "candidate_id": "cand-480d7a3238907bf7",
+      "entrypoint": "user-registration/v1/plugin/activate",
+      "guards": [
+        "capability:manage_options"
+      ],
+      "name_control": null,
+      "name_expr": "'user_registration_enabled_features'",
+      "option_name": "user_registration_enabled_features",
+      "permission_callback": "array( __CLASS__, 'check_admin_permissions' )",
+      "permission_unresolved": false,
+      "plugin_slug": "user-registration",
+      "score": 111.8,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "user-registration/includes/RestApi/controllers/version1/class-ur-modules.php:353",
+      "source_path": "addonData",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 50000,
+      "actor": "above_low",
+      "candidate_id": "cand-31779587b49733c3",
+      "entrypoint": "user-registration/v1/form-templates/favorite",
+      "guards": [
+        "capability:manage_options"
+      ],
+      "name_control": null,
+      "name_expr": "'user_registration_user_favorite_templates'",
+      "option_name": "user_registration_user_favorite_templates",
+      "permission_callback": "array( __CLASS__, 'check_admin_permissions' )",
+      "permission_unresolved": false,
+      "plugin_slug": "user-registration",
+      "score": 107.8,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "user-registration/includes/log-handlers/RestApi/controllers/version1/class-ur-form-templates.php:247",
+      "source_path": "action",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 50000,
+      "actor": "above_low",
+      "candidate_id": "cand-e89ede9dca5106a0",
+      "entrypoint": "user-registration/v1/form-templates/favorite",
+      "guards": [
+        "capability:manage_options"
+      ],
+      "name_control": null,
+      "name_expr": "'user_registration_user_favorite_templates'",
+      "option_name": "user_registration_user_favorite_templates",
+      "permission_callback": "array( __CLASS__, 'check_admin_permissions' )",
+      "permission_unresolved": false,
+      "plugin_slug": "user-registration",
+      "score": 107.8,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "user-registration/includes/RestApi/controllers/version1/class-ur-form-templates.php:284",
+      "source_path": "action",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 50000,
+      "actor": "above_low",
+      "candidate_id": "cand-0e679d3dac8fd017",
+      "entrypoint": "user-registration/v1/plugin/activate",
+      "guards": [
+        "capability:manage_options"
+      ],
+      "name_control": null,
+      "name_expr": "'user_registration_enabled_features'",
+      "option_name": "user_registration_enabled_features",
+      "permission_callback": "array( __CLASS__, 'check_admin_permissions' )",
+      "permission_unresolved": false,
+      "plugin_slug": "user-registration",
+      "score": 107.8,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "user-registration/includes/RestApi/controllers/version1/class-ur-modules.php:733",
+      "source_path": "addonData",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 50000,
+      "actor": "above_low",
+      "candidate_id": "cand-4b7f5b6cdd98a39c",
+      "entrypoint": "user-registration/v1/plugin/activate",
+      "guards": [
+        "capability:manage_options"
+      ],
+      "name_control": null,
+      "name_expr": "'user_registration_enabled_features'",
+      "option_name": "user_registration_enabled_features",
+      "permission_callback": "array( __CLASS__, 'check_admin_permissions' )",
+      "permission_unresolved": false,
+      "plugin_slug": "user-registration",
+      "score": 107.8,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "user-registration/includes/RestApi/controllers/version1/class-ur-modules.php:810",
+      "source_path": "addonData",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 50000,
+      "actor": "above_low",
+      "candidate_id": "cand-8a466fa1b5c99e2b",
+      "entrypoint": "user-registration/v1/plugin/activate",
+      "guards": [
+        "capability:manage_options"
+      ],
+      "name_control": null,
+      "name_expr": "'urm_group_module_installation_flag'",
+      "option_name": "urm_group_module_installation_flag",
+      "permission_callback": "array( __CLASS__, 'check_admin_permissions' )",
+      "permission_unresolved": false,
+      "plugin_slug": "user-registration",
+      "score": 107.8,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "user-registration/includes/RestApi/controllers/version1/class-ur-modules.php:344",
+      "source_path": "addonData",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 50000,
+      "actor": "above_low",
+      "candidate_id": "cand-0b9f56bdd8f09092",
+      "entrypoint": "user-registration/v1/plugin/activate",
+      "guards": [
+        "capability:manage_options"
+      ],
+      "name_control": null,
+      "name_expr": "'user_registration_content_restriction_enable'",
+      "option_name": "user_registration_content_restriction_enable",
+      "permission_callback": "array( __CLASS__, 'check_admin_permissions' )",
+      "permission_unresolved": false,
+      "plugin_slug": "user-registration",
+      "score": 107.8,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "user-registration/includes/RestApi/controllers/version1/class-ur-modules.php:349",
+      "source_path": "addonData",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    }
+  ],
+  "unique_sinks": 8,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

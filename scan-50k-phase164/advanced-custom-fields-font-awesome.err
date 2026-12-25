@@ -1,0 +1,64 @@
+{
+  "candidates": 2,
+  "entrypoints": 5,
+  "handlers_resolved": 5,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 1,
+  "name_control_counts": {
+    "value_only": 2
+  },
+  "out_of_scope_actor": 1,
+  "php_files": 12,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 90000,
+      "actor": "subscriber",
+      "candidate_id": "cand-2d19f27ef127e634",
+      "entrypoint": "wp_ajax_ACFFA_delete_icon_set",
+      "guards": [
+        "nonce:acffa_delete_set_*"
+      ],
+      "name_control": null,
+      "name_expr": "'ACFFA_custom_icon_sets_list'",
+      "option_name": "ACFFA_custom_icon_sets_list",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "advanced-custom-fields-font-awesome",
+      "score": 118.8,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "advanced-custom-fields-font-awesome/admin/class-ACFFA-Admin.php:992",
+      "source_path": "icon_set_name",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 90000,
+      "actor": "above_low",
+      "candidate_id": "cand-dbbb42e08ae4035e",
+      "entrypoint": "wp_ajax_acffa_fa_query",
+      "guards": [
+        "capability:edit_posts",
+        "nonce:acffa_nonce"
+      ],
+      "name_control": null,
+      "name_expr": "'ACFFA_kit_revision'",
+      "option_name": "ACFFA_kit_revision",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "advanced-custom-fields-font-awesome",
+      "score": 112.8,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "advanced-custom-fields-font-awesome/assets/inc/class-ACFFA-Loader-7.php:88",
+      "source_path": "query",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    }
+  ],
+  "unique_sinks": 2,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

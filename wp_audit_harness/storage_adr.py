@@ -1334,7 +1334,18 @@ class _ImmediateTx:
 # ---------------------------------------------------------------------------
 
 
-def _sqlite_logical_sha256(db_path: Path) -> str:
+_VOLATILE_INDEX_METADATA_KEYS = frozenset(
+    {
+        "incremental_fingerprint_v2",
+        "incremental_fingerprint_components_v2",
+        "php_bridge_crash_counts_v1",
+    }
+)
+
+
+def _sqlite_logical_sha256(
+    db_path: Path, *, exclude_volatile_index_metadata: bool = False
+) -> str:
     digest = hashlib.sha256()
     conn = sqlite3.connect(str(db_path))
     try:
@@ -1356,7 +1367,18 @@ def _sqlite_logical_sha256(db_path: Path) -> str:
             if not columns:
                 continue
             order_by = ", ".join('"' + str(column).replace('"', '""') + '"' for column in columns)
-            for row in conn.execute(f"SELECT * FROM {quoted_table} ORDER BY {order_by}"):
+            rows = conn.execute(f"SELECT * FROM {quoted_table} ORDER BY {order_by}")
+            if (
+                exclude_volatile_index_metadata
+                and table_name == "index_metadata"
+                and "key" in columns
+            ):
+                key_index = columns.index("key")
+                rows = [
+                    row for row in rows
+                    if row[key_index] not in _VOLATILE_INDEX_METADATA_KEYS
+                ]
+            for row in rows:
                 canonical_values = [
                     {"blob": value.hex()} if isinstance(value, bytes) else value
                     for value in row
@@ -1425,13 +1447,19 @@ def finalize_graph_shard(
         conn.close()
 
     uncompressed_sha = hashlib.sha256(temp_clean.read_bytes()).hexdigest()
+    reused_existing_graph = False
     if clean_path.exists():
         existing_sha = hashlib.sha256(clean_path.read_bytes()).hexdigest()
         if existing_sha != uncompressed_sha:
-            if _sqlite_logical_sha256(clean_path) != _sqlite_logical_sha256(temp_clean):
+            if _sqlite_logical_sha256(
+                clean_path, exclude_volatile_index_metadata=True
+            ) != _sqlite_logical_sha256(
+                temp_clean, exclude_volatile_index_metadata=True
+            ):
                 temp_clean.unlink(missing_ok=True)
                 raise RuntimeError(f"Immutable graph shard conflict for run {run_id_str}.")
             uncompressed_sha = existing_sha
+            reused_existing_graph = True
         temp_clean.unlink(missing_ok=True)
     else:
         os.replace(temp_clean, clean_path)
@@ -1442,7 +1470,7 @@ def finalize_graph_shard(
         blob_target = dest_dir / "graph.sqlite3.gz"
         compressed = gzip.compress(clean_path.read_bytes(), compresslevel=9, mtime=0)
         if blob_target.exists():
-            if hashlib.sha256(blob_target.read_bytes()).digest() != hashlib.sha256(compressed).digest():
+            if not reused_existing_graph and hashlib.sha256(blob_target.read_bytes()).digest() != hashlib.sha256(compressed).digest():
                 raise RuntimeError(f"Immutable compressed graph shard conflict for run {run_id_str}.")
         else:
             temp_gzip = dest_dir / f".graph-{uuid.uuid4().hex}.tmp.gz"
@@ -1490,11 +1518,19 @@ def finalize_graph_shard(
         "blob_key": receipt.storage_key if receipt is not None else None,
     }
     encoded_manifest = json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    write_manifest = True
     if manifest_path.exists():
         previous_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-        if previous_manifest != manifest:
+        if previous_manifest == manifest:
+            write_manifest = False
+        elif not (
+            previous_manifest.get("run_status") == "incomplete"
+            and manifest.get("run_status") == "completed"
+            and {key: value for key, value in previous_manifest.items() if key != "run_status"}
+            == {key: value for key, value in manifest.items() if key != "run_status"}
+        ):
             raise RuntimeError(f"Immutable graph shard manifest conflict for run {run_id_str}.")
-    else:
+    if write_manifest:
         temp_manifest = dest_dir / f".shard-manifest-{uuid.uuid4().hex}.tmp"
         with temp_manifest.open("wb") as stream:
             stream.write(encoded_manifest)

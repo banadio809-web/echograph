@@ -1,0 +1,83 @@
+{
+  "candidates": 5,
+  "entrypoints": 63,
+  "handlers_resolved": 63,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 5,
+  "name_control_counts": {
+    "value_only": 5
+  },
+  "out_of_scope_actor": 0,
+  "php_files": 871,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 60000,
+      "actor": "anonymous",
+      "candidate_id": "cand-54e2d17c2c1ca66c",
+      "entrypoint": "$ns/register",
+      "guards": [],
+      "name_control": null,
+      "name_expr": "self::OPTION",
+      "option_name": "pixelite_oauth_clients",
+      "permission_callback": "__return_true",
+      "permission_unresolved": false,
+      "plugin_slug": "events-manager",
+      "score": 128.1,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "events-manager/classes/lib/wp-oauth-app-passwords/src/Clients.php:82",
+      "source_path": "rest_param",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 60000,
+      "actor": "subscriber",
+      "candidate_id": "cand-4c0dd981a2b529ec",
+      "entrypoint": "wp_ajax_em_dismiss_admin_notice",
+      "guards": [
+        "nonce:dynamic:$_REQUEST['action'].$_REQUEST['notice'].get_current_user_id("
+      ],
+      "name_control": null,
+      "name_expr": "'dbem_data'",
+      "option_name": "dbem_data",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "events-manager",
+      "score": 122.1,
+      "sink": "update_option",
+      "sink_entrypoints": 2,
+      "site": "events-manager/classes/em-admin-notices.php:80",
+      "source_path": "action",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 60000,
+      "actor": "subscriber",
+      "candidate_id": "cand-d120568ec02532bd",
+      "entrypoint": "wp_ajax_em_dismiss_admin_notice",
+      "guards": [
+        "nonce:dynamic:$_REQUEST['action'].$_REQUEST['notice'].get_current_user_id("
+      ],
+      "name_control": null,
+      "name_expr": "'dbem_admin_notices'",
+      "option_name": "dbem_admin_notices",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "events-manager",
+      "score": 122.1,
+      "sink": "update_option",
+      "sink_entrypoints": 2,
+      "site": "events-manager/classes/em-admin-notices.php:87",
+      "source_path": "action",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    }
+  ],
+  "unique_sinks": 3,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

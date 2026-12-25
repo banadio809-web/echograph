@@ -1,0 +1,200 @@
+{
+  "candidates": 8,
+  "entrypoints": 11,
+  "handlers_resolved": 9,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 0,
+  "name_control_counts": {
+    "value_only": 8
+  },
+  "out_of_scope_actor": 8,
+  "php_files": 101,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 90000,
+      "actor": "above_low",
+      "candidate_id": "cand-a088f86ab0077873",
+      "entrypoint": "folders-settings/v1/save-general-settings",
+      "guards": [
+        "capability:manage_options",
+        "nonce:save_folders_general_settings"
+      ],
+      "name_control": null,
+      "name_expr": "'premio_folders_settings'",
+      "option_name": "premio_folders_settings",
+      "permission_callback": "function () {\n                return current_user_can( 'manage_options' );\n            }",
+      "permission_unresolved": false,
+      "plugin_slug": "folders",
+      "score": 112.8,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "folders/includes/Admin/Settings.php:309",
+      "source_path": "rest_param",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 90000,
+      "actor": "above_low",
+      "candidate_id": "cand-a27c64afe3fed3a6",
+      "entrypoint": "folders-settings/v1/save-general-settings",
+      "guards": [
+        "capability:manage_options",
+        "nonce:save_folders_general_settings"
+      ],
+      "name_control": null,
+      "name_expr": "'folders_settings'",
+      "option_name": "folders_settings",
+      "permission_callback": "function () {\n                return current_user_can( 'manage_options' );\n            }",
+      "permission_unresolved": false,
+      "plugin_slug": "folders",
+      "score": 112.8,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "folders/includes/Admin/Settings.php:310",
+      "source_path": "rest_param",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 90000,
+      "actor": "above_low",
+      "candidate_id": "cand-b49a606a95fe56af",
+      "entrypoint": "folders-settings/v1/save-general-settings",
+      "guards": [
+        "capability:manage_options",
+        "nonce:save_folders_general_settings"
+      ],
+      "name_control": null,
+      "name_expr": "'default_folders'",
+      "option_name": "default_folders",
+      "permission_callback": "function () {\n                return current_user_can( 'manage_options' );\n            }",
+      "permission_unresolved": false,
+      "plugin_slug": "folders",
+      "score": 112.8,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "folders/includes/Admin/Settings.php:311",
+      "source_path": "rest_param",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 90000,
+      "actor": "above_low",
+      "candidate_id": "cand-9656a87c7ba9aa37",
+      "entrypoint": "folders-settings/v1/save-folders-customization",
+      "guards": [
+        "capability:manage_options",
+        "nonce:save_folders_customization"
+      ],
+      "name_control": null,
+      "name_expr": "'premio_folders_settings'",
+      "option_name": "premio_folders_settings",
+      "permission_callback": "function () {\n                return current_user_can( 'manage_options' );\n            }",
+      "permission_unresolved": false,
+      "plugin_slug": "folders",
+      "score": 112.8,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "folders/includes/Admin/Settings.php:377",
+      "source_path": "rest_param",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 90000,
+      "actor": "above_low",
+      "candidate_id": "cand-6fa3d0438a52c76d",
+      "entrypoint": "folders-settings/v1/hide-recommended-plugin-page",
+      "guards": [
+        "capability:manage_options",
+        "nonce:hide_recommended_plugin_page_nonce"
+      ],
+      "name_control": null,
+      "name_expr": "'hide_folder_recommended_plugin'",
+      "option_name": "hide_folder_recommended_plugin",
+      "permission_callback": "function () {\n                return current_user_can( 'manage_options' );\n            }",
+      "permission_unresolved": false,
+      "plugin_slug": "folders",
+      "score": 108.8,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "folders/includes/Admin/Settings.php:400",
+      "source_path": "rest_param",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 90000,
+      "actor": "above_low",
+      "candidate_id": "cand-4ae86fa669520f81",
+      "entrypoint": "wp_ajax_folder_update_status",
+      "guards": [
+        "nonce:folder_update_nonce"
+      ],
+      "name_control": null,
+      "name_expr": "self::$update_message_option",
+      "option_name": null,
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "folders",
+      "score": 108.8,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "folders/includes/Folders/FoldersSignup.php:132",
+      "source_path": "status",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 90000,
+      "actor": "above_low",
+      "candidate_id": "cand-dfb24567c673c203",
+      "entrypoint": "wp_ajax_folder_update_status",
+      "guards": [
+        "nonce:folder_update_nonce"
+      ],
+      "name_control": null,
+      "name_expr": "self::$next_signup_date",
+      "option_name": null,
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "folders",
+      "score": 108.8,
+      "sink": "add_option",
+      "sink_entrypoints": 1,
+      "site": "folders/includes/Folders/FoldersSignup.php:148",
+      "source_path": "status",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 90000,
+      "actor": "above_low",
+      "candidate_id": "cand-7ea89e6497ec145a",
+      "entrypoint": "wp_ajax_folder_update_status",
+      "guards": [
+        "nonce:folder_update_nonce"
+      ],
+      "name_control": null,
+      "name_expr": "self::$update_message_option",
+      "option_name": null,
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "folders",
+      "score": 108.8,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "folders/includes/Folders/FoldersSignup.php:150",
+      "source_path": "status",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    }
+  ],
+  "unique_sinks": 8,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

@@ -1,0 +1,239 @@
+{
+  "candidates": 10,
+  "entrypoints": 7,
+  "handlers_resolved": 7,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 10,
+  "name_control_counts": {
+    "value_only": 10
+  },
+  "out_of_scope_actor": 0,
+  "php_files": 16,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 70000,
+      "actor": "subscriber",
+      "candidate_id": "cand-3c197bd779cef4b3",
+      "entrypoint": "wp_ajax_yikes_woo_save_tab_as_reusable",
+      "guards": [
+        "nonce:yikes_woo_save_tab_as_reusable_nonce (non-dominating)"
+      ],
+      "name_control": null,
+      "name_expr": "'yikes_woo_reusable_products_tabs'",
+      "option_name": "yikes_woo_reusable_products_tabs",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "yikes-inc-easy-custom-woocommerce-product-tabs",
+      "score": 122.4,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "yikes-inc-easy-custom-woocommerce-product-tabs/admin/class.yikes-woo-saved-tabs.php:141",
+      "source_path": "tab_title",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 70000,
+      "actor": "subscriber",
+      "candidate_id": "cand-4d271d4d337e915e",
+      "entrypoint": "wp_ajax_yikes_woo_save_tab_as_reusable",
+      "guards": [
+        "nonce:yikes_woo_save_tab_as_reusable_nonce (non-dominating)"
+      ],
+      "name_control": null,
+      "name_expr": "'yikes_woo_reusable_products_tabs'",
+      "option_name": "yikes_woo_reusable_products_tabs",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "yikes-inc-easy-custom-woocommerce-product-tabs",
+      "score": 122.4,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "yikes-inc-easy-custom-woocommerce-product-tabs/admin/class.yikes-woo-saved-tabs.php:181",
+      "source_path": "tab_title",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 70000,
+      "actor": "subscriber",
+      "candidate_id": "cand-eb88f34f25785bc0",
+      "entrypoint": "wp_ajax_yikes_woo_save_tab_as_reusable",
+      "guards": [
+        "nonce:yikes_woo_save_tab_as_reusable_nonce (non-dominating)"
+      ],
+      "name_control": null,
+      "name_expr": "'yikes_woo_reusable_products_tabs'",
+      "option_name": "yikes_woo_reusable_products_tabs",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "yikes-inc-easy-custom-woocommerce-product-tabs",
+      "score": 122.4,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "yikes-inc-easy-custom-woocommerce-product-tabs/admin/class.yikes-woo-saved-tabs.php:206",
+      "source_path": "tab_title",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 70000,
+      "actor": "subscriber",
+      "candidate_id": "cand-886747eb12a9f76b",
+      "entrypoint": "wp_ajax_yikes_woo_save_tab_as_reusable",
+      "guards": [
+        "nonce:yikes_woo_save_tab_as_reusable_nonce (non-dominating)"
+      ],
+      "name_control": null,
+      "name_expr": "'yikes_woo_reusable_products_tabs_applied'",
+      "option_name": "yikes_woo_reusable_products_tabs_applied",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "yikes-inc-easy-custom-woocommerce-product-tabs",
+      "score": 118.4,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "yikes-inc-easy-custom-woocommerce-product-tabs/admin/class.yikes-woo-saved-tabs.php:254",
+      "source_path": "tab_title",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 70000,
+      "actor": "subscriber",
+      "candidate_id": "cand-3e33b91fa599dd5f",
+      "entrypoint": "wp_ajax_yikes_woo_delete_reusable_tab_handler",
+      "guards": [
+        "nonce:yikes_woo_delete_reusable_tab_nonce (non-dominating)"
+      ],
+      "name_control": null,
+      "name_expr": "'yikes_woo_reusable_products_tabs'",
+      "option_name": "yikes_woo_reusable_products_tabs",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "yikes-inc-easy-custom-woocommerce-product-tabs",
+      "score": 118.4,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "yikes-inc-easy-custom-woocommerce-product-tabs/admin/class.yikes-woo-saved-tabs.php:412",
+      "source_path": "tab_id",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 70000,
+      "actor": "subscriber",
+      "candidate_id": "cand-8accc688397210ee",
+      "entrypoint": "wp_ajax_yikes_woo_delete_reusable_tab_handler",
+      "guards": [
+        "nonce:yikes_woo_delete_reusable_tab_nonce (non-dominating)"
+      ],
+      "name_control": null,
+      "name_expr": "'yikes_woo_reusable_products_tabs_applied'",
+      "option_name": "yikes_woo_reusable_products_tabs_applied",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "yikes-inc-easy-custom-woocommerce-product-tabs",
+      "score": 118.4,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "yikes-inc-easy-custom-woocommerce-product-tabs/admin/class.yikes-woo-saved-tabs.php:474",
+      "source_path": "tab_id",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 70000,
+      "actor": "subscriber",
+      "candidate_id": "cand-633361b5ae35bd25",
+      "entrypoint": "wp_ajax_yikes_woo_save_product_tabs",
+      "guards": [
+        "nonce:yikes_woo_save_product_tabs_nonce (non-dominating)"
+      ],
+      "name_control": null,
+      "name_expr": "'yikes_woo_reusable_products_tabs_applied'",
+      "option_name": "yikes_woo_reusable_products_tabs_applied",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "yikes-inc-easy-custom-woocommerce-product-tabs",
+      "score": 118.4,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "yikes-inc-easy-custom-woocommerce-product-tabs/admin/class.yikes-woo-tabs.php:197",
+      "source_path": "post_id",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 70000,
+      "actor": "subscriber",
+      "candidate_id": "cand-c8792b840927f175",
+      "entrypoint": "wp_ajax_yikes_woo_save_product_tabs",
+      "guards": [
+        "nonce:yikes_woo_save_product_tabs_nonce (non-dominating)"
+      ],
+      "name_control": null,
+      "name_expr": "'yikes_woo_reusable_products_tabs_applied'",
+      "option_name": "yikes_woo_reusable_products_tabs_applied",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "yikes-inc-easy-custom-woocommerce-product-tabs",
+      "score": 118.4,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "yikes-inc-easy-custom-woocommerce-product-tabs/admin/class.yikes-woo-tabs.php:205",
+      "source_path": "post_id",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 70000,
+      "actor": "subscriber",
+      "candidate_id": "cand-81002a392536a4e0",
+      "entrypoint": "wp_ajax_yikes_woo_save_product_tabs",
+      "guards": [
+        "nonce:yikes_woo_save_product_tabs_nonce (non-dominating)"
+      ],
+      "name_control": null,
+      "name_expr": "'yikes_woo_reusable_products_tabs_applied'",
+      "option_name": "yikes_woo_reusable_products_tabs_applied",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "yikes-inc-easy-custom-woocommerce-product-tabs",
+      "score": 118.4,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "yikes-inc-easy-custom-woocommerce-product-tabs/admin/class.yikes-woo-tabs.php:218",
+      "source_path": "post_id",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 70000,
+      "actor": "subscriber",
+      "candidate_id": "cand-e65bc1bbcc5b1563",
+      "entrypoint": "wp_ajax_yikes_woo_save_product_tabs",
+      "guards": [
+        "nonce:yikes_woo_save_product_tabs_nonce (non-dominating)"
+      ],
+      "name_control": null,
+      "name_expr": "'yikes_woo_reusable_products_tabs_applied'",
+      "option_name": "yikes_woo_reusable_products_tabs_applied",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "yikes-inc-easy-custom-woocommerce-product-tabs",
+      "score": 118.4,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "yikes-inc-easy-custom-woocommerce-product-tabs/admin/class.yikes-woo-tabs.php:254",
+      "source_path": "post_id",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    }
+  ],
+  "unique_sinks": 10,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

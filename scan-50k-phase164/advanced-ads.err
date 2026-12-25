@@ -1,0 +1,173 @@
+{
+  "candidates": 7,
+  "entrypoints": 69,
+  "handlers_resolved": 69,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 3,
+  "name_control_counts": {
+    "value_only": 7
+  },
+  "out_of_scope_actor": 4,
+  "php_files": 565,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 90000,
+      "actor": "subscriber",
+      "candidate_id": "cand-50de660e6887b65c",
+      "entrypoint": "wp_ajax_advads-mapi-save-manual-code",
+      "guards": [
+        "nonce:advads-mapi"
+      ],
+      "name_control": null,
+      "name_expr": "self::OPTION_KEY",
+      "option_name": "advanced-ads-adsense-mapi",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "advanced-ads",
+      "score": 118.8,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "advanced-ads/modules/gadsense/includes/class-mapi.php:778",
+      "source_path": "parsed_code",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 90000,
+      "actor": "subscriber",
+      "candidate_id": "cand-fb340f4a218edc2c",
+      "entrypoint": "wp_ajax_advads-mapi-get-alerts",
+      "guards": [
+        "nonce:mapi-alerts (non-dominating)"
+      ],
+      "name_control": null,
+      "name_expr": "self::OPTION_KEY",
+      "option_name": "advanced-ads-adsense-mapi",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "advanced-ads",
+      "score": 118.8,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "advanced-ads/modules/gadsense/includes/class-mapi.php:960",
+      "source_path": "request",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 90000,
+      "actor": "subscriber",
+      "candidate_id": "cand-69545936d83b1882",
+      "entrypoint": "wp_ajax_advads-mapi-get-alerts",
+      "guards": [
+        "nonce:mapi-alerts (non-dominating)"
+      ],
+      "name_control": null,
+      "name_expr": "self::OPTION_KEY",
+      "option_name": "advanced-ads-adsense-mapi",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "advanced-ads",
+      "score": 118.8,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "advanced-ads/modules/gadsense/includes/class-mapi.php:995",
+      "source_path": "request",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 90000,
+      "actor": "above_low",
+      "candidate_id": "cand-eec888d706c1a796",
+      "entrypoint": "Constants::REST_BASE/licenses/autoupdate",
+      "guards": [
+        "capability:update_plugins"
+      ],
+      "name_control": null,
+      "name_expr": "'auto_update_plugins'",
+      "option_name": "auto_update_plugins",
+      "permission_callback": "[ $this, 'can_manage' ]",
+      "permission_unresolved": false,
+      "plugin_slug": "advanced-ads",
+      "score": 112.8,
+      "sink": "update_site_option",
+      "sink_entrypoints": 1,
+      "site": "advanced-ads/includes/updater/class-auto-update.php:73",
+      "source_path": "addonId",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 90000,
+      "actor": "above_low",
+      "candidate_id": "cand-f60d5528976a1ff3",
+      "entrypoint": "Constants::REST_BASE/wizard",
+      "guards": [
+        "capability:manage_options"
+      ],
+      "name_control": null,
+      "name_expr": "ADVADS_SLUG",
+      "option_name": "advanced-ads",
+      "permission_callback": "static function () {\n\t\t\t\t\treturn current_user_can( 'manage_options' );\n\t\t\t\t}",
+      "permission_unresolved": false,
+      "plugin_slug": "advanced-ads",
+      "score": 112.8,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "advanced-ads/includes/wizard/class-routes.php:368",
+      "source_path": "hideFrom",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 90000,
+      "actor": "above_low",
+      "candidate_id": "cand-664d857c5a2021d0",
+      "entrypoint": "Constants::REST_BASE/wizard",
+      "guards": [
+        "capability:manage_options"
+      ],
+      "name_control": null,
+      "name_expr": "Constants::OPTION_DATA_USAGE",
+      "option_name": "_advanced_ads_data_usage",
+      "permission_callback": "static function () {\n\t\t\t\t\treturn current_user_can( 'manage_options' );\n\t\t\t\t}",
+      "permission_unresolved": false,
+      "plugin_slug": "advanced-ads",
+      "score": 112.8,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "advanced-ads/includes/wizard/class-routes.php:383",
+      "source_path": "dataShare",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 90000,
+      "actor": "above_low",
+      "candidate_id": "cand-302f204b45c48415",
+      "entrypoint": "Constants::REST_BASE/whats-new/mark-read",
+      "guards": [
+        "capability:manage_options"
+      ],
+      "name_control": null,
+      "name_expr": "self::OPTION_KEY",
+      "option_name": "advanced_ads_whats_new",
+      "permission_callback": "[ $this, 'can_manage' ]",
+      "permission_unresolved": false,
+      "plugin_slug": "advanced-ads",
+      "score": 108.8,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "advanced-ads/includes/rest/class-whats-new.php:134",
+      "source_path": "ids",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    }
+  ],
+  "unique_sinks": 7,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

@@ -1,0 +1,12 @@
+{"slug": "advanced-woo-search", "zip": "advanced-woo-search.3.76.zip", "rows": 3, "verdicts": {"in_scope_weak": 3}, "seconds": 4.1}
+{"slug": "ajax-search-for-woocommerce", "zip": "ajax-search-for-woocommerce.1.35.0.zip", "rows": 3, "verdicts": {"in_scope_weak": 3}, "seconds": 6.5}
+{"slug": "all-404-redirect-to-homepage", "zip": "all-404-redirect-to-homepage.5.8.zip", "rows": 1, "verdicts": {"out_of_scope_actor": 1}, "seconds": 1.3}
+{"slug": "angie", "zip": "angie.1.1.20.zip", "rows": 4, "verdicts": {"in_scope_weak": 1, "out_of_scope_actor": 3}, "seconds": 5.8}
+{"slug": "anti-spam", "zip": "anti-spam.7.5.7.zip", "rows": 11, "verdicts": {"out_of_scope_actor": 9, "in_scope_weak": 2}, "seconds": 6.0}
+{"slug": "backup-backup", "zip": "backup-backup.2.2.0.zip", "rows": 19, "verdicts": {"out_of_scope_actor": 15, "in_scope_weak": 4}, "seconds": 15.1}
+{"slug": "beaver-builder-lite-version", "zip": "beaver-builder-lite-version.2.12.0.2.zip", "rows": 26, "verdicts": {"out_of_scope_actor": 22, "in_scope_weak": 4}, "seconds": 60.9}
+{"slug": "blocks-animation", "zip": "blocks-animation.3.2.16.zip", "rows": 1, "verdicts": {"out_of_scope_actor": 1}, "seconds": 0.1}
+{"slug": "breeze", "zip": "breeze.2.6.9.zip", "rows": 3, "verdicts": {"out_of_scope_actor": 3}, "seconds": 29.5}
+{"slug": "buttonizer-multifunctional-button", "zip": "buttonizer-multifunctional-button.3.6.1.zip", "rows": 5, "verdicts": {"in_scope_weak": 5}, "seconds": 1.4}
+{"slug": "capability-manager-enhanced", "zip": "capability-manager-enhanced.2.55.2.zip", "rows": 14, "verdicts": {"in_scope_weak": 14}, "seconds": 31.6}
+{"slug": "cartflows", "zip": "cartflows.3.4.0.zip", "rows": 2, "verdicts": {"in_scope_weak": 2}, "seconds": 79.9}

@@ -1,0 +1,178 @@
+{
+  "candidates": 7,
+  "entrypoints": 56,
+  "handlers_resolved": 56,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 2,
+  "name_control_counts": {
+    "value_only": 7
+  },
+  "out_of_scope_actor": 5,
+  "php_files": 466,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 500000,
+      "actor": "subscriber",
+      "candidate_id": "cand-5e85d3a375079ab5",
+      "entrypoint": "ninja-forms-submissions/set-submissions-settings",
+      "guards": [
+        "capability:dynamic:$permissionLevel (non-dominating)"
+      ],
+      "name_control": null,
+      "name_expr": "'ninja_forms_submissions_settings'",
+      "option_name": "ninja_forms_submissions_settings",
+      "permission_callback": "[ $this, 'get_submissions_permission_callback' ]",
+      "permission_unresolved": false,
+      "plugin_slug": "ninja-forms",
+      "score": 119.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "ninja-forms/includes/Routes/Submissions.php:1117",
+      "source_path": "rest_param",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 500000,
+      "actor": "subscriber",
+      "candidate_id": "cand-d739553531c11e8e",
+      "entrypoint": "ninja-forms-submissions/set-submissions-settings",
+      "guards": [
+        "capability:dynamic:$permissionLevel (non-dominating)"
+      ],
+      "name_control": null,
+      "name_expr": "'ninja_forms_submissions_settings'",
+      "option_name": "ninja_forms_submissions_settings",
+      "permission_callback": "[ $this, 'get_submissions_permission_callback' ]",
+      "permission_unresolved": false,
+      "plugin_slug": "ninja-forms",
+      "score": 119.0,
+      "sink": "add_option",
+      "sink_entrypoints": 1,
+      "site": "ninja-forms/includes/Routes/Submissions.php:1122",
+      "source_path": "rest_param",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 500000,
+      "actor": "above_low",
+      "candidate_id": "cand-41a79a1432052bb2",
+      "entrypoint": "wp_ajax_nf_optin",
+      "guards": [
+        "nonce:nf_optin_nonce",
+        "capability:manage_options"
+      ],
+      "name_control": null,
+      "name_expr": "'ninja_forms_optin_email'",
+      "option_name": "ninja_forms_optin_email",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "ninja-forms",
+      "score": 113.0,
+      "sink": "add_option",
+      "sink_entrypoints": 1,
+      "site": "ninja-forms/lib/NF_Tracking.php:167",
+      "source_path": "user_email",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 500000,
+      "actor": "above_low",
+      "candidate_id": "cand-271d67cc208effe9",
+      "entrypoint": "wp_ajax_nf_update_cache_mode",
+      "guards": [
+        "capability:manage_options",
+        "nonce:ninja_forms_dashboard_nonce"
+      ],
+      "name_control": null,
+      "name_expr": "'ninja_forms_cache_mode'",
+      "option_name": "ninja_forms_cache_mode",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "ninja-forms",
+      "score": 113.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "ninja-forms/services/bootstrap.php:18",
+      "source_path": "cache_mode",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 500000,
+      "actor": "above_low",
+      "candidate_id": "cand-5e03650fac6e929e",
+      "entrypoint": "wp_ajax_nf_oauth_connect",
+      "guards": [
+        "capability:manage_options",
+        "nonce:nf-oauth-connect"
+      ],
+      "name_control": null,
+      "name_expr": "'ninja_forms_oauth_client_id'",
+      "option_name": "ninja_forms_oauth_client_id",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "ninja-forms",
+      "score": 113.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "ninja-forms/services/oauth.php:92",
+      "source_path": "client_id",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 500000,
+      "actor": "above_low",
+      "candidate_id": "cand-1e0dbb42f1b50cf8",
+      "entrypoint": "wp_ajax_nf_optin",
+      "guards": [
+        "nonce:nf_optin_nonce",
+        "capability:manage_options"
+      ],
+      "name_control": null,
+      "name_expr": "'ninja_forms_allow_tracking'",
+      "option_name": "ninja_forms_allow_tracking",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "ninja-forms",
+      "score": 109.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "ninja-forms/lib/NF_Tracking.php:147",
+      "source_path": "send_email",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 500000,
+      "actor": "above_low",
+      "candidate_id": "cand-4763e4798f263d1d",
+      "entrypoint": "wp_ajax_nf_optin",
+      "guards": [
+        "nonce:nf_optin_nonce",
+        "capability:manage_options"
+      ],
+      "name_control": null,
+      "name_expr": "'ninja_forms_do_not_allow_tracking'",
+      "option_name": "ninja_forms_do_not_allow_tracking",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "ninja-forms",
+      "score": 109.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "ninja-forms/lib/NF_Tracking.php:148",
+      "source_path": "send_email",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    }
+  ],
+  "unique_sinks": 7,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

@@ -192,16 +192,21 @@ def extract_functions(path: str, text: str) -> list[dict]:
         if end == -1:
             continue
         params = []
+        param_defaults = {}
         for raw in split_args(match.group(2)):
             var = re.search(r"\$([A-Za-z_][A-Za-z0-9_]*)", raw)
             if var:
                 params.append(var.group(1))
+                if "=" in raw:
+                    param_defaults[var.group(1)] = \
+                        raw.split("=", 1)[1].strip()
         owner = None
         for start, stop, class_name in classes:
             if start < match.start() < stop:
                 owner = class_name
         functions.append({
             "name": match.group(1), "params": params,
+            "param_defaults": param_defaults,
             "body": text[brace + 1:end - 1],
             "body_offset": brace + 1, "file": path,
             "text": text, "class": owner,
@@ -999,17 +1004,22 @@ def _atom_matches(cond: str, atom: dict,
                   polarity: bool) -> bool:
     if atom.get("polarity", True) != polarity:
         return False
-    cond = _strip_casts(cond)
+    cond = _strip_casts(cond).lstrip("\\")
     expr = atom.get("expr")
-    if expr and _norm_expr(cond) == _norm_expr(expr):
+    if expr and _norm_expr(cond) == \
+            _norm_expr(expr.lstrip("\\")):
         return True
     needle = atom.get("needle")
     if not needle:
         return False
     if needle.startswith("$"):
         return cond == needle
+    # \wp_verify_nonce(...), Settings_Page::can_manage_settings(),
+    # $this->user_can_manage(): receiver prefix is not part of
+    # the guard identity.
     return bool(re.fullmatch(
-        re.escape(needle) + r"\s*\(.*\)", cond, re.S))
+        r"(?:.*(?:->|::))?" + re.escape(needle) +
+        r"\s*\(.*\)", cond, re.S))
 
 
 def _comparison_parts(expr):
@@ -1195,10 +1205,305 @@ def _guard_dominates(body: str, offset: int,
     return False
 
 
+def _ternary_default_cap(expr):
+    expr = _strip_outer_parens((expr or "").strip())
+    m = re.match(r"(!?)\s*(empty|isset)\s*\(", expr)
+    if m:
+        paren = expr.index("(", m.start())
+        close = match_delim(expr, paren, "(", ")")
+        if close != -1:
+            rest = expr[close + 1:].strip()
+            if rest.startswith("?"):
+                branches = rest[1:]
+                depth = 0
+                quote = None
+                yes = no = None
+                for i, ch in enumerate(branches):
+                    if quote:
+                        if ch == quote:
+                            quote = None
+                    elif ch in "'\"":
+                        quote = ch
+                    elif ch in "([{":
+                        depth += 1
+                    elif ch in ")]}":
+                        depth -= 1
+                    elif ch == ":" and depth == 0:
+                        yes, no = branches[:i], branches[i + 1:]
+                        break
+                if yes is None:
+                    return None
+                default_is_yes = (m.group(2) == "empty") == (not m.group(1))
+                branch = yes if default_is_yes else no
+                return string_literal(branch.strip())
+    m = re.match(r".+?\?:\s*(.+)$", expr, re.S)
+    if m:
+        return string_literal(m.group(1).strip())
+    return None
+
+
+_LOW_ROLES = {"subscriber", "customer", "member", "user",
+              "authenticated", "anonymous", "visitor", "guest"}
+
+
+def _literal_string_list(expr):
+    expr = _strip_outer_parens((expr or "").strip())
+    inner = None
+    m = re.match(r"array\s*\(", expr)
+    if m:
+        paren = expr.index("(")
+        if match_delim(expr, paren, "(", ")") == len(expr):
+            inner = expr[paren + 1:-1]
+    elif expr.startswith("[") and \
+            match_delim(expr, 0, "[", "]") == len(expr):
+        inner = expr[1:-1]
+    if inner is None or not inner.strip():
+        return None
+    values = []
+    for part in split_args(inner):
+        if "=>" in part:
+            part = part.split("=>", 1)[1]
+        value = string_literal(part.strip())
+        if value is None:
+            return None
+        values.append(value)
+    return values
+
+
+
+def _split_ternary(expr):
+    expr = _strip_outer_parens((expr or "").strip())
+    depth, quote, qmark = 0, None, None
+    for i, ch in enumerate(expr):
+        if quote:
+            if ch == quote and expr[i - 1] != "\\":
+                quote = None
+        elif ch in "'\"":
+            quote = ch
+        elif ch in "([{":
+            depth += 1
+        elif ch in ")]}":
+            depth -= 1
+        elif ch == "?" and depth == 0:
+            if expr[i + 1:i + 2] in ("?", ">", ":"):
+                return None
+            qmark = i
+            break
+    if qmark is None:
+        return None
+    branches = expr[qmark + 1:]
+    depth, quote = 0, None
+    for i, ch in enumerate(branches):
+        if quote:
+            if ch == quote and branches[i - 1] != "\\":
+                quote = None
+        elif ch in "'\"":
+            quote = ch
+        elif ch in "([{":
+            depth += 1
+        elif ch in ")]}":
+            depth -= 1
+        elif ch == ":" and depth == 0:
+            return (expr[:qmark].strip(), branches[:i].strip(),
+                    branches[i + 1:].strip())
+    return None
+
+
+def _default_role_list(rhs):
+    """Literal default role list from a settings-backed
+    assignment: get_option(tag, list),
+    isset($s['k']) ? $s['k'] : list, !empty($s['k']) ? $s['k']
+    : list, $s['k'] ?? list, or a bare literal list. The
+    settings branch must be the same expression the isset /
+    empty test guards, so the default is what an unconfigured
+    install actually gets."""
+    rhs = _strip_outer_parens((rhs or "").strip())
+    literal = _literal_string_list(rhs)
+    if literal is not None:
+        return literal
+    call = _parse_call_expr(rhs)
+    if call and call[0] == "apply_filters" and len(call[1]) >= 2:
+        return _default_role_list(call[1][1])
+    if call and call[0] == "get_option" and len(call[1]) >= 2:
+        return _literal_string_list(call[1][1])
+    depth, quote = 0, None
+    for i in range(len(rhs) - 1):
+        ch = rhs[i]
+        if quote:
+            if ch == quote and rhs[i - 1] != "\\":
+                quote = None
+        elif ch in "'\"":
+            quote = ch
+        elif ch in "([{":
+            depth += 1
+        elif ch in ")]}":
+            depth -= 1
+        elif depth == 0 and rhs[i:i + 2] == "??":
+            return _literal_string_list(rhs[i + 2:])
+    ternary = _split_ternary(rhs)
+    if ternary:
+        cond, yes, no = ternary
+        m = re.fullmatch(
+            r"(?:isset|!\s*empty)\s*\((.+)\)", cond, re.S)
+        if m and re.sub(r"\s+", "", m.group(1)) == \
+                re.sub(r"\s+", "", yes):
+            return _literal_string_list(no)
+    return None
+
+
+def _role_access_predicate(body):
+    """True when body returns a role from the intersection of
+    the current user's roles with an option-backed allowed
+    list whose default contains no low role, or false.
+    A subscriber therefore gets false under default config:
+    saswp_current_user_allowed() shape."""
+    if not re.search(r"\b(user_can|current_user_can|"
+                     r"wp_get_current_user|get_current_user_id)"
+                     r"\s*\(|->roles\b", body):
+        return False
+    body = re.sub(r"\breturn\s*;", "return false;", body)
+    assigns = [(m.group(1), m.group(2).strip())
+               for m in re.finditer(
+                   r"\$([A-Za-z_]\w*)\s*=\s*(.+?);",
+                   body, re.S)]
+    returns = [r.strip() for r in
+               re.findall(r"return\s+(.+?);", body, re.S)]
+    # Only variables actually fed to array_intersect can be
+    # the allowed list. Other literal role lists in the body
+    # (e.g. $currentuserrole = array('administrator') in a
+    # caps fallback branch) must not poison the check.
+    intersect_arg_vars = set()
+    exprs = [rhs for _var, rhs in assigns] + returns
+    for expr in exprs:
+        call = _parse_call_expr(expr.strip())
+        if call and call[0] == "reset" and call[1]:
+            call = _parse_call_expr(call[1][0].strip())
+        if not call or call[0] != "array_intersect":
+            continue
+        for arg in call[1]:
+            m = re.fullmatch(r"\$([A-Za-z_]\w*)", arg.strip())
+            if m:
+                intersect_arg_vars.add(m.group(1))
+    roles_vars = set()
+    for var in intersect_arg_vars:
+        # A reassigned allowed list could widen past the
+        # default, so its one assignment must carry it.
+        rhs_list = [rhs for v, rhs in assigns if v == var]
+        if len(rhs_list) != 1:
+            continue
+        default = _default_role_list(rhs_list[0])
+        if default and not any(
+                role.lower() in _LOW_ROLES for role in default):
+            roles_vars.add(var)
+    if not roles_vars:
+        return False
+
+    def is_intersect(expr):
+        call = _parse_call_expr(expr.strip())
+        if not call or call[0] != "array_intersect":
+            return False
+        return any(arg.strip() in ("$" + v for v in roles_vars)
+                   or arg.strip().lstrip("$") in roles_vars
+                   for arg in call[1])
+
+    intersect_vars = {var for var, rhs in assigns
+                      if is_intersect(rhs)}
+    if not returns or "false" not in returns:
+        return False
+    saw_role = False
+    for ret in returns:
+        if ret == "false":
+            continue
+        m = re.fullmatch(r"reset\s*\(\s*\$(\w+)\s*\)", ret)
+        if m and m.group(1) in intersect_vars:
+            saw_role = True
+            continue
+        m = re.fullmatch(r"\$(\w+)\s*\[\s*0\s*\]", ret)
+        if m and m.group(1) in intersect_vars:
+            saw_role = True
+            continue
+        call = _parse_call_expr(ret)
+        if call and call[0] == "reset" and call[1] and \
+                is_intersect(call[1][0]):
+            saw_role = True
+            continue
+        return False
+    return saw_role
+
+
+def _role_access_ternary_cap(expr, functions):
+    """allowed() ? cap_by_role(allowed()) : 'manage_options'
+    prices at the literal: under default config a subscriber
+    is not in the allowed roles, so the predicate is false
+    and the literal branch is the one that prices them. The
+    other branch is only reachable by an allowed role."""
+    if not functions:
+        return None
+    expr = _strip_outer_parens((expr or "").strip())
+    depth, quote, qmark = 0, None, None
+    for i, ch in enumerate(expr):
+        if quote:
+            if ch == quote and expr[i - 1] != "\\":
+                quote = None
+        elif ch in "'\"":
+            quote = ch
+        elif ch in "([{":
+            depth += 1
+        elif ch in ")]}":
+            depth -= 1
+        elif ch == "?" and depth == 0:
+            if expr[i + 1:i + 2] in ("?", ">", ":"):
+                return None
+            qmark = i
+            break
+    if qmark is None:
+        return None
+    cond = _strip_outer_parens(expr[:qmark].strip())
+    branches = expr[qmark + 1:]
+    depth, quote, colon = 0, None, None
+    for i, ch in enumerate(branches):
+        if quote:
+            if ch == quote and branches[i - 1] != "\\":
+                quote = None
+        elif ch in "'\"":
+            quote = ch
+        elif ch in "([{":
+            depth += 1
+        elif ch in ")]}":
+            depth -= 1
+        elif ch == ":" and depth == 0:
+            colon = i
+            break
+    if colon is None:
+        return None
+    yes, no = branches[:colon], branches[colon + 1:]
+    negated = False
+    if cond.startswith("!") and not cond.startswith("!="):
+        negated = True
+        cond = _strip_outer_parens(cond[1:].strip())
+    comp = re.fullmatch(r"(.+?)\s*(===|!==|==|!=)\s*false",
+                        cond, re.S | re.I)
+    if comp:
+        cond = _strip_outer_parens(comp.group(1).strip())
+        if comp.group(2) in ("===", "=="):
+            negated = not negated
+    call = _parse_call_expr(cond)
+    if not call:
+        return None
+    options = functions.get(call[0]) or []
+    if not options or len(options) > 4:
+        return None
+    if not all(_role_access_predicate(fn["body"])
+               for fn in options):
+        return None
+    return string_literal((yes if negated else no).strip())
+
+
 def _capability_detail(expr: str, symbols: dict | None,
                        functions: dict | None = None,
                        class_hint: str | None = None,
-                       _depth: int = 0) -> str:
+                       _depth: int = 0,
+                       bindings: dict | None = None) -> str:
     """Literal cap, resolved property/constant/method cap,
     apply_filters default, or a dynamic: marker scope must
     not treat as above-low."""
@@ -1208,6 +1513,41 @@ def _capability_detail(expr: str, symbols: dict | None,
     literal = string_literal(expr)
     if literal is not None:
         return literal
+    bound_var = re.fullmatch(r"\$([A-Za-z_][A-Za-z0-9_]*)", expr)
+    if bound_var and bindings and bound_var.group(1) in bindings \
+            and _depth <= 3:
+        bound = _capability_detail(
+            bindings[bound_var.group(1)], symbols, functions,
+            class_hint, _depth + 1, bindings)
+        if not bound.startswith("dynamic:"):
+            return bound
+    # Settings-backed cap with a literal default:
+    # empty($s->level) ? 'manage_options' : $s->level,
+    # !empty($s->level) ? $s->level : 'manage_options',
+    # $s->level ?: 'manage_options'. Default configuration
+    # prices at the literal.
+    ternary = _ternary_default_cap(expr)
+    if ternary is not None:
+        return ternary
+    # is_multisite() ? 'manage_network_options' : 'manage_options':
+    # whichever branch runs, the actor holds one of the two.
+    split = _split_ternary(expr)
+    if split and _depth <= 3:
+        _cond, yes, no = split
+        yes_cap = _capability_detail(
+            yes, symbols, functions, class_hint, _depth + 1,
+            bindings)
+        no_cap = _capability_detail(
+            no, symbols, functions, class_hint, _depth + 1,
+            bindings)
+        if not yes_cap.startswith(("dynamic:", "any_of:")) and \
+                not no_cap.startswith(("dynamic:", "any_of:")):
+            caps = sorted({yes_cap, no_cap})
+            return caps[0] if len(caps) == 1 else \
+                "any_of:" + "|".join(caps)
+    role_access = _role_access_ternary_cap(expr, functions)
+    if role_access is not None:
+        return role_access
     # apply_filters('trp_settings_capability', 'manage_options')
     filt = re.match(r"apply_filters\s*\(", expr)
     if filt:
@@ -1225,7 +1565,8 @@ def _capability_detail(expr: str, symbols: dict | None,
     # definition yields the same literal cap. Any other
     # return shape poisons resolution.
     call = re.fullmatch(
-        r"(?:([A-Za-z_][A-Za-z0-9_\\]*)::|\$this->)"
+        r"(?:([A-Za-z_][A-Za-z0-9_\\]*)::|"
+        r"\$[A-Za-z_]\w*(?:->[A-Za-z_]\w*)?->)"
         r"([A-Za-z_]\w*)\s*\(.*\)"
         r"|([A-Za-z_]\w*)\s*\(.*\)", expr, re.S)
     if call and functions and _depth <= 3:
@@ -1234,12 +1575,67 @@ def _capability_detail(expr: str, symbols: dict | None,
                         "get_option", "sprintf"):
             cls = (call.group(1) or "").split("\\")[-1]
             if cls in ("self", "static", "parent") or \
-                    (not cls and expr.startswith("$this->")):
+                    (not cls and expr.startswith("$this->")
+                     and expr.count("->") == 1):
                 cls = class_hint or ""
             options = functions.get(name) or []
             if cls:
                 options = [f for f in options
                            if f.get("class") == cls]
+            # Capability provider passthrough:
+            # seopress_capability('manage_options', ...) where the
+            # provider returns its first parameter, possibly through
+            # apply_filters. Prices at the literal argument.
+            paren = expr.find("(")
+            close = match_delim(expr, paren, "(", ")") \
+                if paren != -1 else -1
+            call_args = split_args(expr[paren + 1:close - 1]) \
+                if close != -1 else []
+            first_literal = string_literal(call_args[0]) \
+                if call_args else None
+            if first_literal and options and len(options) <= 4:
+                passthrough = True
+                for fn in options:
+                    params = fn.get("params") or []
+                    if not params:
+                        passthrough = False
+                        break
+                    returns = re.findall(
+                        r"return\s+(.+?);", fn["body"], re.S)
+                    if not returns:
+                        passthrough = False
+                        break
+                    # Variables holding the filtered parameter:
+                    # $newcap = apply_filters('x', $cap, $ctx);
+                    filtered_vars = set()
+                    for assign in re.finditer(
+                            r"\$([A-Za-z_]\w*)\s*=\s*(.+?);",
+                            fn["body"], re.S):
+                        filt = _parse_call_expr(
+                            assign.group(2).strip())
+                        if filt and filt[0] == "apply_filters" and \
+                                len(filt[1]) >= 2 and \
+                                filt[1][1].strip() == \
+                                "$" + params[0]:
+                            filtered_vars.add(assign.group(1))
+                    for ret in returns:
+                        ret = ret.strip()
+                        if ret == "$" + params[0]:
+                            continue
+                        if ret.startswith("$") and \
+                                ret[1:] in filtered_vars:
+                            continue
+                        filt = _parse_call_expr(ret)
+                        if filt and filt[0] == "apply_filters" and \
+                                len(filt[1]) >= 2 and \
+                                filt[1][1].strip() == "$" + params[0]:
+                            continue
+                        passthrough = False
+                        break
+                    if not passthrough:
+                        break
+                if passthrough:
+                    return first_literal
             values = set()
             unresolved = not options or len(options) > 4
             for fn in options[:4]:
@@ -1249,8 +1645,16 @@ def _capability_detail(expr: str, symbols: dict | None,
                     unresolved = True
                     continue
                 for ret in returns:
+                    ret = ret.strip()
+                    var = re.fullmatch(r"\$([A-Za-z_]\w*)", ret)
+                    if var:
+                        rhs = [m.group(1) for m in re.finditer(
+                            r"\$" + var.group(1) +
+                            r"\s*=\s*(.+?);", fn["body"], re.S)]
+                        if len(rhs) == 1:
+                            ret = rhs[0].strip()
                     value = _capability_detail(
-                        ret.strip(), symbols, functions,
+                        ret, symbols, functions,
                         fn.get("class") or class_hint,
                         _depth + 1)
                     if value.startswith("dynamic:") or \
@@ -1381,7 +1785,7 @@ def guards_before(body: str, offset: int,
 
 GUARD_NAME_RE = re.compile(
     r"check|verify|guard|auth|permission|nonce|capabilit|"
-    r"require|is_admin|can_manage|can_edit|token|api_key|"
+    r"require|is_admin|can_|allowed|access|token|api_key|"
     r"secret", re.I)
 
 
@@ -1440,7 +1844,10 @@ def _body_capability_guards(body: str, dominates: bool,
                             class_hint: str | None = None,
                             filter_registry: list | None = None,
                             hierarchy: dict | None = None,
-                            require_guarantee: bool = True
+                            require_guarantee: bool = True,
+                            bindings: dict | None = None,
+                            context: str | None = None,
+                            _depth: int = 0
                             ) -> list[dict]:
     guards = []
     for match in re.finditer(r"current_user_can\s*\(", body):
@@ -1455,12 +1862,14 @@ def _body_capability_guards(body: str, dominates: bool,
                 "expr": body[match.start():end],
                 "needle": "current_user_can", "polarity": True}
         guarantee = any(
-            _body_guard_guarantee(body, variant)
+            _body_guard_guarantee(body, variant, bindings,
+                                  context)
             for variant in _atom_variants(body, atom)) \
             if require_guarantee else True
         guard = {"kind": "capability",
                  "detail": _capability_detail(
-                     args[0], symbols, functions, class_hint),
+                     args[0], symbols, functions, class_hint,
+                     bindings=bindings),
                  "dominates": dominates and guarantee,
                  "via": via}
         wrapper = _enclosing_apply_filters(
@@ -1500,7 +1909,8 @@ def _body_capability_guards(body: str, dominates: bool,
                 "expr": body[match.start():end],
                 "needle": "wp_verify_nonce", "polarity": True}
         guarantee = any(
-            _body_guard_guarantee(body, variant)
+            _body_guard_guarantee(body, variant, bindings,
+                                  context)
             for variant in _atom_variants(body, atom)) \
             if require_guarantee else True
         guards.append({
@@ -1516,6 +1926,88 @@ def _body_capability_guards(body: str, dominates: bool,
         guard = dict(guard)
         guard["dominates"] = dominates and guard["dominates"]
         guards.append(guard)
+    # Delegation: permission body calls self::current_user_can()
+    # or $this->can_manage(); credit the callee's guards when
+    # every true path of this body implies the call.
+    if functions and _depth < 3:
+        pattern = re.compile(
+            r"(?:(\$[A-Za-z_]\w*(?:->[A-Za-z_]\w*)?|"
+            r"[A-Za-z_][A-Za-z0-9_\\]*)"
+            r"\s*(?:->|::)|(?<![\w$>:-]))"
+            r"([A-Za-z_][A-Za-z0-9_]*)\s*\(")
+        for match in pattern.finditer(body):
+            name = match.group(2)
+            if name not in functions:
+                continue
+            if name != "current_user_can" and \
+                    not GUARD_NAME_RE.search(name):
+                continue
+            paren = match.end() - 1
+            call_end = match_delim(body, paren, "(", ")")
+            if call_end == -1:
+                continue
+            call_args = split_args(body[paren + 1:call_end - 1])
+            if name == "current_user_can" and call_args and \
+                    call_args[0].strip():
+                continue  # direct cap check, handled above
+            prefix = match.group(1) or ""
+            cls = prefix.split("\\")[-1]
+            if prefix.startswith("$this->"):
+                cls = _property_class_from_functions(
+                    functions, prefix.split("->")[-1],
+                    class_hint, hierarchy) or ""
+                if not cls:
+                    continue
+            elif prefix == "$this" or cls in (
+                    "self", "static", "parent"):
+                cls = class_hint or ""
+            elif prefix.startswith("$"):
+                continue
+            options = list(functions[name])
+            if cls:
+                allowed = {cls} | set(
+                    _class_ancestors(hierarchy, cls)) | set(
+                    _class_descendants(hierarchy, cls))
+                narrowed = [f for f in options
+                            if f.get("class") in allowed]
+                if narrowed:
+                    options = narrowed
+                elif prefix:
+                    continue
+            if len(options) > 2:
+                cap_sets = [set(re.findall(
+                    r"current_user_can\s*\(\s*['\"]([a-z_]+)",
+                    f["body"])) for f in options]
+                if not cap_sets or not all(
+                        s == cap_sets[0] and s
+                        for s in cap_sets):
+                    continue
+                options = options[:1]
+            call_atom = {"kind": "helper",
+                         "expr": body[match.start():call_end],
+                         "needle": name, "polarity": True}
+            outer = any(
+                _body_guard_guarantee(body, variant, bindings,
+                                      context)
+                for variant in _atom_variants(body, call_atom)) \
+                if require_guarantee else True
+            for callee in options:
+                callee_bindings = _call_bindings(
+                    callee, call_args, bindings)
+                for guard in _body_capability_guards(
+                        callee["body"], dominates=True, via=via,
+                        symbols=symbols, functions=functions,
+                        class_hint=callee.get("class"),
+                        filter_registry=filter_registry,
+                        hierarchy=hierarchy,
+                        bindings=callee_bindings,
+                        context=context, _depth=_depth + 1):
+                    guard = dict(guard)
+                    guard["dominates"] = bool(
+                        dominates and outer and
+                        guard["dominates"])
+                    guard["delegated_via"] = name
+                    guards.append(guard)
     return guards
 
 
@@ -1525,7 +2017,8 @@ def _guard_helper_guards(body: str, offset: int,
                          symbols: dict | None = None,
                          class_hint: str | None = None,
                          filter_registry: list | None = None,
-                         hierarchy: dict | None = None
+                         hierarchy: dict | None = None,
+                         context: str | None = None
                          ) -> list[dict]:
     """Guards enforced by a helper the handler calls first,
     e.g. $this->verify_request() that dies on failure, or
@@ -1537,7 +2030,7 @@ def _guard_helper_guards(body: str, offset: int,
     head = body[:offset]
     guards = []
     for match in re.finditer(
-            r"(?:(\$this(?:->[A-Za-z_]\w*)?|"
+            r"(?:(\$[A-Za-z_]\w*(?:->[A-Za-z_]\w*)?|"
             r"[A-Za-z_][A-Za-z0-9_\\]*)"
             r"\s*(?:->|::)|(?<![\w$>:-]))"
             r"([A-Za-z_][A-Za-z0-9_]*)\s*\(", head):
@@ -1552,7 +2045,15 @@ def _guard_helper_guards(body: str, offset: int,
             continue
         prefix = match.group(1) or ""
         cls = prefix.split("\\")[-1]
-        if prefix.startswith("$this->"):
+        unknown_receiver = prefix.startswith("$") and \
+            not prefix.startswith("$this")
+        if unknown_receiver:
+            # Global singleton receiver, e.g.
+            # $wpgmza->isUserAllowedToEdit(). Class unknown;
+            # resolution below requires a unique definition or
+            # agreement across definitions.
+            cls = ""
+        elif prefix.startswith("$this->"):
             cls = _property_class_from_functions(
                 functions, prefix.split("->")[-1],
                 class_hint, hierarchy) or ""
@@ -1575,7 +2076,16 @@ def _guard_helper_guards(body: str, offset: int,
         same = [f for f in options if f["file"] == file] \
             if file else []
         helpers = same or options[:2]
-        if not same and len(options) > 1:
+        if unknown_receiver:
+            helpers = options[:4]
+            if len(options) > 1:
+                cap_sets = [set(re.findall(
+                    r"current_user_can\s*\(\s*['\"]([a-z_]+)",
+                    f["body"])) for f in options]
+                if not cap_sets or not all(
+                        s == cap_sets[0] and s for s in cap_sets):
+                    continue
+        elif not same and len(options) > 1:
             cap_sets = [set(re.findall(
                 r"current_user_can\s*\(\s*['\"]([a-z_]+)",
                 f["body"])) for f in options]
@@ -1598,12 +2108,16 @@ def _guard_helper_guards(body: str, offset: int,
             enforcing_context = dies and \
                 _unconditional_before(
                     body, match.start(), offset)
+            call_args = split_args(
+                body[paren + 1:call_end - 1])
             for guard in _body_capability_guards(
                     helper_body, dominates=True, via=name,
                     symbols=symbols, functions=functions,
                     class_hint=helper.get("class"),
                     filter_registry=filter_registry,
-                    hierarchy=hierarchy):
+                    hierarchy=hierarchy,
+                    bindings=_call_bindings(helper, call_args),
+                    context=context):
                 guard = dict(guard)
                 guard["dominates"] = bool(
                     guard["dominates"] and
@@ -1650,7 +2164,7 @@ def _permission_guards(entry: dict, functions: dict,
             symbols, functions,
             class_hint=body.get("class"),
             filter_registry=filter_registry,
-            hierarchy=hierarchy))
+            hierarchy=hierarchy, context="rest"))
     if len(bodies) == 1:
         only = bodies[0]["body"]
         dominating = [guard for guard in guards
@@ -1794,7 +2308,8 @@ def analyze_body(body: str, file: str, text: str,
                  symbols: dict | None = None,
                  class_hint: str | None = None,
                  filter_registry: list | None = None,
-                 hierarchy: dict | None = None
+                 hierarchy: dict | None = None,
+                 context: str | None = None
                  ) -> list[dict]:
     """Option sink findings in one handler/helper body."""
     tainted = compute_taint(body, initial_taint)
@@ -1872,7 +2387,7 @@ def analyze_body(body: str, file: str, text: str,
                 + _guard_helper_guards(
                     body, match.start(), functions, file,
                     symbols, class_hint, filter_registry,
-                    hierarchy)),
+                    hierarchy, context=context)),
             "sanitizers": sanitizers,
             "name_expr": name_expr[:120],
             "value_expr": value_expr[:120],
@@ -2037,14 +2552,18 @@ def _die_short_circuit(body, start, end):
     span_start = span["start"] if span else start
     span_end = span["end"] if span else end
     after = body[span_end:span_end + 80]
-    if re.match(r"\s*(\|\||or)\s*(wp_die|die|exit)\b", after):
+    if re.match(r"\s*(\|\||or)\s*(wp_send_json_error|"
+                r"wp_send_json_success|wp_send_json|wp_die|"
+                r"die|exit)\b", after):
         return True
     stmt_start = max(body.rfind(";", 0, span_start),
                      body.rfind("{", 0, span_start),
                      body.rfind("}", 0, span_start))
     before = body[stmt_start + 1:span_start]
     if "!" in before and re.match(
-            r"\s*(&&|and)\s*(wp_die|die|exit)\b", after):
+            r"\s*(&&|and)\s*(wp_send_json_error|"
+            r"wp_send_json_success|wp_send_json|wp_die|"
+            r"die|exit)\b", after):
         return True
     return False
 
@@ -2201,29 +2720,232 @@ def _atom_variants(body, atom, upto=None):
     return variants
 
 
-def _body_guard_guarantee(body, atom):
+
+def _call_bindings(fn, call_args, outer_bindings=None):
+    """Param -> argument expression, falling back to the
+    declared default; outer bindings substitute $var args."""
+    bindings = {}
+    defaults = fn.get("param_defaults") or {}
+    for index, param in enumerate(fn.get("params") or []):
+        if index < len(call_args) and call_args[index].strip():
+            expr = call_args[index].strip()
+        elif param in defaults:
+            expr = defaults[param]
+        else:
+            continue
+        var = re.fullmatch(r"\$([A-Za-z_][A-Za-z0-9_]*)", expr)
+        if var and outer_bindings and \
+                var.group(1) in outer_bindings:
+            expr = outer_bindings[var.group(1)]
+        bindings[param] = expr
+    return bindings
+
+
+def _expr_truth(expr, bindings=None):
+    """True/False when an expression is a known literal or a
+    bound parameter, else None."""
+    expr = _strip_casts((expr or "").strip())
+    lowered = re.sub(r"\s+", "", expr.lower())
+    if lowered in ("null", "false", "0", "''", '""',
+                   "array()", "[]"):
+        return False
+    if lowered == "true" or re.fullmatch(r"[1-9][0-9]*", lowered):
+        return True
+    if string_literal(expr):
+        return True
+    if re.match(r"(?:array\s*\(|\[)", expr) and \
+            len(expr) > 2:
+        return True
+    var = re.fullmatch(r"\$([A-Za-z_][A-Za-z0-9_]*)", expr)
+    if var and bindings and var.group(1) in bindings:
+        return _expr_truth(bindings[var.group(1)], bindings)
+    return None
+
+
+def _known_truth(cond, bindings=None, context=None):
+    """Truth of a condition in a web entrypoint context:
+    bound parameters, DOING_AJAX by entry kind, cron/WP-CLI
+    false, core function existence true."""
+    cond = _strip_casts((cond or "").strip())
+    if not cond:
+        return None
+    ors = _reg_split_bool(cond, "||")
+    if ors:
+        values = [_known_truth(part, bindings, context)
+                  for part in ors]
+        if any(v is True for v in values):
+            return True
+        if all(v is False for v in values):
+            return False
+        return None
+    ands = _reg_split_bool(cond, "&&")
+    if ands:
+        values = [_known_truth(part, bindings, context)
+                  for part in ands]
+        if any(v is False for v in values):
+            return False
+        if all(v is True for v in values):
+            return True
+        return None
+    if cond.startswith("!") and not cond.startswith("!="):
+        inner = _known_truth(cond[1:], bindings, context)
+        return None if inner is None else not inner
+    truth = _expr_truth(cond, bindings)
+    if truth is not None:
+        return truth
+    empty = re.fullmatch(r"empty\s*\((.+)\)", cond, re.S)
+    if empty:
+        inner = _expr_truth(empty.group(1), bindings)
+        return None if inner is None else not inner
+    isset = re.fullmatch(r"isset\s*\((.+)\)", cond, re.S)
+    if isset:
+        inner = _expr_truth(isset.group(1), bindings)
+        if inner is False:
+            return False
+        return None
+    defined = re.fullmatch(
+        r"defined\s*\(\s*['\"]([A-Z_]+)['\"]\s*\)", cond)
+    if defined:
+        name = defined.group(1)
+        if name == "DOING_AJAX":
+            return context == "ajax"
+        if name in ("WP_CLI", "DOING_CRON"):
+            return False
+        return None
+    if cond in ("DOING_AJAX", "\\DOING_AJAX"):
+        return context == "ajax"
+    if cond in ("WP_CLI", "DOING_CRON"):
+        return False
+    if re.fullmatch(r"\\?wp_doing_cron\s*\(\s*\)", cond):
+        return False
+    exists = re.fullmatch(
+        r"function_exists\s*\(\s*['\"]([a-z_]+)['\"]\s*\)",
+        cond)
+    if exists and exists.group(1) in (
+            "wp_verify_nonce", "current_user_can", "wp_die",
+            "check_ajax_referer"):
+        return True
+    return None
+
+
+def _enclosing_conds(body, offset):
+    out = []
+    for cond, start, stop, block in _if_blocks(body, offset + 1):
+        if start <= offset < stop:
+            out.append((cond, False))
+        else_span = _else_block(body, stop)
+        if else_span and else_span[0] <= offset < else_span[1]:
+            out.append((cond, True))
+    return out
+
+
+def _dead_offset(body, offset, bindings=None, context=None):
+    for cond, in_else in _enclosing_conds(body, offset):
+        known = _known_truth(cond, bindings, context)
+        if known is False and not in_else:
+            return True
+        if known is True and in_else:
+            return True
+    return False
+
+
+def _is_error_return(expr):
+    return bool(re.match(
+        r"new\s+\\?WP_Error\s*\(", (expr or "").strip()))
+
+
+def _cache_return_proven(body, expr, variants, bindings=None,
+                         context=None):
+    """return $loader->user_can_manage; where every assignment
+    to that property in the body is false, dead in context, or
+    dominated by the guard atom."""
+    prop = re.search(r"->([A-Za-z_][A-Za-z0-9_]*)$",
+                     (expr or "").strip())
+    if not prop:
+        return False
+    assigns = list(re.finditer(
+        r"->" + re.escape(prop.group(1)) +
+        r"\s*=(?![=>])\s*([^;]+);", body))
+    if not assigns:
+        return False
+    for assign in assigns:
+        value = assign.group(1).strip()
+        if _expr_truth(value, bindings) is False:
+            continue
+        if _dead_offset(body, assign.start(), bindings, context):
+            continue
+        if any(_implies_true(value, variant)
+               for variant in variants):
+            continue
+        if any(_guard_dominates(body, assign.start(), [variant])
+               for variant in variants):
+            continue
+        if any(_implies_true(cond, variant)
+               for cond, in_else in
+               _enclosing_conds(body, assign.start())
+               if not in_else
+               for variant in variants):
+            continue
+        return False
+    return True
+
+
+def _body_guard_guarantee(body, atom, bindings=None,
+                          context=None):
     """True when every true-return path of a predicate body
     implies the guard atom, or a negated guard branch exits
     before the end of an enforcing body. A return-true bypass
     anywhere poisons the guarantee."""
     returns = _return_exprs(body)
     variants = _atom_variants(body, atom)
-    if returns:
-        saw_true_path = False
-        for offset, expr in returns:
-            if not expr or _reg_expr_never_true(expr):
-                continue
-            saw_true_path = True
-            if any(_implies_true(expr, variant)
+    saw_true_path = False
+    for offset, expr in returns:
+        if _dead_offset(body, offset, bindings, context):
+            continue
+        if not expr or _reg_expr_never_true(expr) or \
+                _is_error_return(expr):
+            continue
+        saw_true_path = True
+        if any(_implies_true(expr, variant)
+               for variant in variants):
+            continue
+        if _cache_return_proven(body, expr, variants,
+                                bindings, context):
+            continue
+        if any(_guard_dominates(body, offset, [variant])
+               for variant in variants):
+            continue
+        return False
+    if saw_true_path:
+        return True
+    # Enforcing body: no true return; the guard must dominate
+    # the end of the body, possibly inside the branch that
+    # bound parameters / context select.
+    if any(_guard_dominates(body, len(body), [variant])
+           for variant in variants):
+        return True
+    for cond, start, stop, block in _if_blocks(body, len(body)):
+        known = _known_truth(cond, bindings, context)
+        else_span = _else_block(body, stop)
+        if known is False and else_span:
+            else_text = body[else_span[0]:else_span[1]].strip()
+            if else_text.startswith("{") and \
+                    else_text.endswith("}"):
+                else_text = else_text[1:-1]
+            if any(_guard_dominates(else_text, len(else_text),
+                                    [variant])
                    for variant in variants):
-                continue
-            if any(_guard_dominates(body, offset, [variant])
+                return True
+        if known is True:
+            block_text = block.strip()
+            if block_text.startswith("{") and \
+                    block_text.endswith("}"):
+                block_text = block_text[1:-1]
+            if any(_guard_dominates(block_text, len(block_text),
+                                    [variant])
                    for variant in variants):
-                continue
-            return False
-        return saw_true_path
-    return any(_guard_dominates(body, len(body), [variant])
-               for variant in variants)
+                return True
+    return False
 
 
 # ----------------------------------------------------------------
@@ -2926,8 +3648,10 @@ def _expr_nonempty_proof(expr, predicate, body, offset,
         if re.search(
                 r"if\s*\(\s*(?:empty\s*\(\s*" + escaped +
                 r"\s*\)|!\s*" + escaped + r")\s*\)\s*"
-                r"(?:\{[^}]*\b(?:return|wp_die|die|exit|throw)\b|"
-                r"\b(?:return|wp_die|die|exit|throw)\b)",
+                r"(?:\{[^}]*\b(?:return|wp_send_json_error|"
+                r"wp_send_json|wp_die|die|exit|throw)\b|"
+                r"\b(?:return|wp_send_json_error|wp_send_json|"
+                r"wp_die|die|exit|throw)\b)",
                 prior, re.S):
             return True
         if re.search(
@@ -3141,7 +3865,8 @@ def _token_guards_in_body(body, via, symbols=None,
                 hierarchy, class_hint):
             variants = _atom_variants(body, guard["_atom"])
             dominates = any(
-                _body_guard_guarantee(body, variant)
+                _body_guard_guarantee(body, variant, bindings,
+                                  context)
                 for variant in variants)
             guard = dict(guard)
             guard["dominates"] = dominates
@@ -3223,6 +3948,8 @@ def _registration_index(texts, functions, hierarchy=None,
                     "hook": fn_name,
                     "cap": string_literal(args[cap_index])
                     if len(args) > cap_index else None,
+                    "cap_expr": args[cap_index]
+                    if len(args) > cap_index else None,
                 }, path, match.start())
     return {"by_function": by_function, "closures": closures}
 
@@ -3260,6 +3987,17 @@ def _classify_registration(registration, texts, functions,
                            symbols, registry, hierarchy):
     if registration["kind"] == "menu":
         cap = registration.get("cap")
+        if not cap and registration.get("cap_expr"):
+            registering = registration.get("registering_function")
+            resolved = _capability_detail(
+                registration["cap_expr"], symbols, functions,
+                registering.get("class") if registering else None)
+            if resolved and not resolved.startswith("dynamic:"):
+                cap = resolved
+            else:
+                # A menu page gated by an unresolved capability
+                # expression is not proven exposed.
+                return "unknown", []
         if cap and cap not in _LOW_CAPS_157:
             return "admin_only", [cap]
         return "exposed", []
@@ -3330,17 +4068,280 @@ def _classify_mint_function(fn, texts, functions, symbols,
     return "unknown", []
 
 
+def _combine_mint_results(results):
+    if results and all(r[0] == "admin_only" for r in results):
+        return "admin_only", sorted(
+            {cap for _, caps in results for cap in caps})
+    if any(r[0] == "exposed" for r in results):
+        return "exposed", []
+    return "unknown", []
+
+
+def _classify_closure_hook_site(path, offset, texts, functions,
+                                symbols, registry, hierarchy,
+                                index):
+    """Factory/mint site inside an add_action closure: classify
+    by the custom hook's firing sites. Core hooks that fire for
+    low actors are exposed; a custom hook with no firing site
+    in the plugin stays unknown."""
+    text = texts[path]
+    for match in re.finditer(r"\b(add_action|add_filter)\s*\(",
+                             text):
+        paren = match.end() - 1
+        end = match_delim(text, paren, "(", ")")
+        if end == -1 or not (match.start() <= offset < end):
+            continue
+        args = split_args(text[paren + 1:end - 1])
+        hook = string_literal(args[0]) if args else None
+        if not hook:
+            return "unknown", []
+        if hook in _FRONTEND_HOOKS or \
+                hook.startswith(("wp_ajax_", "admin_post_",
+                                 "admin_")) or \
+                hook in ("admin_menu", "admin_init",
+                         "admin_enqueue_scripts"):
+            return "exposed", []
+        results = []
+        for other_path, other_text in texts.items():
+            for fire in re.finditer(
+                    r"\bdo_action\s*\(\s*['\"]" +
+                    re.escape(hook) + r"['\"]", other_text):
+                closure = _classify_closure_hook_site(
+                    other_path, fire.start(), texts, functions,
+                    symbols, registry, hierarchy, index)
+                if closure[0] != "unknown":
+                    results.append(closure)
+                    continue
+                caps = _site_above_low_caps(
+                    other_path, fire.start(), texts, functions,
+                    symbols, registry, hierarchy)
+                if caps:
+                    results.append(("admin_only", caps))
+                    continue
+                caller = _reg_enclosing(
+                    functions, other_path, fire.start())
+                if caller:
+                    results.append(_classify_mint_function(
+                        caller, texts, functions, symbols,
+                        registry, hierarchy, index))
+                else:
+                    results.append(_classify_closure_hook_site(
+                        other_path, fire.start(), texts,
+                        functions, symbols, registry, hierarchy,
+                        index))
+        return _combine_mint_results(results)
+    return "unknown", []
+
+
+def _classify_factory_sites(cls, texts, functions, symbols,
+                            registry, hierarchy, index):
+    """Call sites that instantiate cls, directly or through a
+    createInstance factory, classified by their enclosing
+    function. Empty when no site is found."""
+    results = []
+    patterns = [
+        r"\b\\?" + re.escape(cls) +
+        r"\s*::\s*createInstance\s*\(",
+        r"\bnew\s+\\?" + re.escape(cls) + r"\s*\(",
+    ]
+    for path, text in texts.items():
+        for pattern in patterns:
+            for match in re.finditer(pattern, text):
+                caps = _site_above_low_caps(
+                    path, match.start(), texts, functions,
+                    symbols, registry, hierarchy)
+                if caps:
+                    results.append(("admin_only", caps))
+                    continue
+                caller = _reg_enclosing(
+                    functions, path, match.start())
+                if caller:
+                    results.append(_classify_mint_function(
+                        caller, texts, functions, symbols,
+                        registry, hierarchy, index))
+                else:
+                    results.append(_classify_closure_hook_site(
+                        path, match.start(), texts, functions,
+                        symbols, registry, hierarchy, index))
+    return results
+
+
+def _classify_template_mint(path, texts, functions, symbols,
+                            registry, hierarchy, index):
+    """File-scope mint in a template: classify by the functions
+    that reference the template by name, e.g.
+    loadPHPFile(getTemplate('installer-page.html.php')) in a
+    page constructor reached through a factory from a menu
+    callback."""
+    basename = path.rsplit("/", 1)[-1]
+    if "." not in basename:
+        return "unknown", []
+    results = []
+    for other_path, text in texts.items():
+        if other_path == path or basename not in text:
+            continue
+        for match in re.finditer(
+                r"['\"][^'\"]*" + re.escape(basename) +
+                r"['\"]", text):
+            fn = _reg_enclosing(functions, other_path,
+                                match.start())
+            if not fn:
+                continue
+            caps = _site_above_low_caps(
+                other_path, match.start(), texts, functions,
+                symbols, registry, hierarchy)
+            if caps:
+                results.append(("admin_only", caps))
+                continue
+            if fn["name"] == "__construct" and fn.get("class"):
+                factory = _classify_factory_sites(
+                    fn["class"], texts, functions, symbols,
+                    registry, hierarchy, index)
+                if factory:
+                    results.extend(factory)
+                    continue
+            results.append(_classify_mint_function(
+                fn, texts, functions, symbols, registry,
+                hierarchy, index))
+    return _combine_mint_results(results)
+
+
+def _call_args_at(text, offset, name):
+    match = re.search(re.escape(name) + r"\s*\(",
+                      text[offset:offset + 300])
+    if not match:
+        return None
+    paren = offset + match.end() - 1
+    end = match_delim(text, paren, "(", ")")
+    if end == -1:
+        return None
+    return split_args(text[paren + 1:end - 1])
+
+
+def _param_literal_domain(fn, param_index, texts, functions,
+                          depth=0, seen=None):
+    """Literal values a parameter can take across every found
+    call site, following variable passthrough one caller up.
+    None when any call site is unresolved: exclusion requires
+    a complete domain."""
+    if depth > 2:
+        return None
+    seen = seen or set()
+    if id(fn) in seen:
+        return None
+    sites = _reg_call_sites(fn, functions, texts)
+    if not sites:
+        return None
+    values = set()
+    for site in sites:
+        args = _call_args_at(texts[site["file"]],
+                             site["offset"], fn["name"])
+        if not args or len(args) <= param_index:
+            return None
+        arg = args[param_index].strip()
+        literal = string_literal(arg)
+        if literal is not None:
+            values.add(literal)
+            continue
+        var = re.fullmatch(r"\$([A-Za-z_]\w*)", arg)
+        caller = site.get("enclosing")
+        if var and caller and var.group(1) in (
+                caller.get("params") or []):
+            sub = _param_literal_domain(
+                caller,
+                caller["params"].index(var.group(1)),
+                texts, functions, depth + 1, seen | {id(fn)})
+            if sub is None:
+                return None
+            values |= sub
+            continue
+        return None
+    return values or None
+
+
+def _mint_domain_excludes(action, mint_expr, enclosing,
+                          texts, functions):
+    """Dynamic mint 'prefix' . $param where $param's complete
+    literal domain cannot produce this action, e.g.
+    wp_create_nonce('wpgmza_' . $route) with $route ranging
+    over registered route literals only."""
+    if not enclosing:
+        return False
+    parts = _split_top((mint_expr or "").strip(), ".")
+    if len(parts) != 2:
+        return False
+    prefix = string_literal(parts[0].strip())
+    suffix = string_literal(parts[1].strip())
+    if prefix is not None:
+        var = re.fullmatch(r"\$([A-Za-z_]\w*)",
+                           parts[1].strip())
+        make = lambda value: prefix + value
+    elif suffix is not None:
+        var = re.fullmatch(r"\$([A-Za-z_]\w*)",
+                           parts[0].strip())
+        make = lambda value: value + suffix
+    else:
+        return False
+    if not var or var.group(1) not in (
+            enclosing.get("params") or []):
+        return False
+    domain = _param_literal_domain(
+        enclosing,
+        enclosing["params"].index(var.group(1)),
+        texts, functions)
+    if domain is None:
+        return False
+    if action.endswith("*"):
+        return all(not make(value).startswith(action[:-1])
+                   for value in domain)
+    return all(make(value) != action for value in domain)
+
+
+CORE_NONCE_ACTIONS = {
+    "wp_rest", "log-out", "verify-theme-editor-email",
+    "update-core", "upgrade-core", "delete-user",
+    "remove-user", "promote-user", "delete-site",
+    "archive-site", "unarchive-site", "spam-site",
+    "unspam-site", "deactivate-site", "activate-site",
+    "setup-network", "upgrade-network",
+}
+CORE_NONCE_PREFIXES = (
+    "bulk-", "activate-plugin_", "deactivate-plugin_",
+    "upgrade-plugin_", "delete-plugin_", "install-plugin_",
+    "activate-theme_", "switch-theme_", "delete-theme_",
+    "install-theme_", "edit-theme_", "edit-plugin_",
+    "trash-post_", "untrash-post_", "delete-post_",
+    "delete-page_", "delete-comment_", "approve-comment_",
+    "spam-comment_", "unspam-comment_", "trash-comment_",
+    "untrash-comment_",
+)
+
+
+def _is_core_nonce_action(action):
+    return action in CORE_NONCE_ACTIONS or \
+        action.startswith(CORE_NONCE_PREFIXES)
+
+
 def _nonce_exposure(action, texts, functions, symbols,
                     registry, hierarchy, index):
     prefix = action[:-1] if action.endswith("*") else None
+    if prefix is None and _is_core_nonce_action(action):
+        # Core mints this action outside the plugin; a plugin
+        # mint site behind admin caps does not make it
+        # admin-only, and no plugin mint does not make it
+        # unminted.
+        return {"exposure": "unknown", "mint_caps": [],
+                "mint_sites": []}
     sites = []
     mint_patterns = [
-        (r"\bwp_create_nonce\s*\(", 0),
-        (r"\bwp_nonce_field\s*\(", 0),
-        (r"\bwp_nonce_url\s*\(", 1),
+        (r"\bwp_create_nonce\s*\(", 0, ""),
+        (r"\bwp_nonce_field\s*\(", 0, ""),
+        (r"\bwp_nonce_url\s*\(", 1, ""),
+        # settings_fields($group) mints "{$group}-options".
+        (r"\bsettings_fields\s*\(", 0, "-options"),
     ]
     for path, text in texts.items():
-        for pattern, arg_index in mint_patterns:
+        for pattern, arg_index, mint_suffix in mint_patterns:
             for match in re.finditer(pattern, text):
                 paren = match.end() - 1
                 end = match_delim(text, paren, "(", ")")
@@ -3350,6 +4351,14 @@ def _nonce_exposure(action, texts, functions, symbols,
                 if len(args) <= arg_index:
                     continue
                 minted = _tag_pattern(args[arg_index], symbols)
+                if mint_suffix:
+                    minted = {
+                        "literal": minted["literal"] + mint_suffix
+                        if minted["literal"] else None,
+                        "prefix": minted["prefix"],
+                        "suffix": minted["suffix"] + mint_suffix,
+                        "dynamic": minted["dynamic"],
+                    }
                 if prefix is not None:
                     possible = bool(
                         minted["literal"] and
@@ -3370,6 +4379,10 @@ def _nonce_exposure(action, texts, functions, symbols,
                     continue
                 enclosing = _reg_enclosing(functions, path,
                                            match.start())
+                if _mint_domain_excludes(
+                        action, args[arg_index], enclosing,
+                        texts, functions):
+                    continue
                 classification, caps = "unknown", []
                 direct_caps = _site_above_low_caps(
                     path, match.start(), texts, functions,
@@ -3382,7 +4395,13 @@ def _nonce_exposure(action, texts, functions, symbols,
                             enclosing, texts, functions, symbols,
                             registry, hierarchy, index)
                 else:
+                    classification, caps = \
+                        _classify_template_mint(
+                            path, texts, functions, symbols,
+                            registry, hierarchy, index)
                     for registration in index["closures"]:
+                        if classification != "unknown":
+                            break
                         if registration["file"] == path and \
                                 registration["offset"] <= \
                                 match.start():
@@ -3405,6 +4424,8 @@ def _nonce_exposure(action, texts, functions, symbols,
     elif any(site["classification"] == "exposed"
              for site in sites):
         exposure = "exposed"
+    elif not sites:
+        exposure = "unminted"
     else:
         exposure = "unknown"
     caps = sorted({cap for site in sites for cap in site["caps"]})
@@ -3436,7 +4457,8 @@ _REG_NON_GATE_CONSTS = {
     "WP_PLUGIN_DIR", "TRUE", "FALSE", "NULL",
 }
 _REG_TERMINATOR_RE = re.compile(
-    r"\b(return|wp_die|die|exit|throw)\b")
+    r"\b(return|wp_send_json_error|wp_send_json_success|"
+    r"wp_send_json|wp_die|die|exit|throw)\b")
 _REG_ADMIN_CAPS = {
     "manage_options", "install_plugins", "activate_plugins",
     "delete_plugins", "install_themes", "switch_themes",
@@ -4049,10 +5071,11 @@ def scan_plugin(slug: str, version: str, files: dict[str, str],
                 functions=functions, symbols=symbols,
                 class_hint=handler.get("class"),
                 filter_registry=filter_registry,
-                hierarchy=hierarchy)
+                hierarchy=hierarchy, context=entry.get("kind"))
             findings.extend(_helper_findings(
                 handler, functions, symbols,
-                filter_registry, hierarchy))
+                filter_registry, hierarchy,
+                context=entry.get("kind")))
             for finding in findings:
                 for guard in list(
                         entry.get("permission_guards") or []) + \
@@ -4087,7 +5110,8 @@ def _helper_findings(handler: dict,
                      functions: dict[str, list[dict]],
                      symbols: dict | None = None,
                      filter_registry: list | None = None,
-                     hierarchy: dict | None = None
+                     hierarchy: dict | None = None,
+                     context: str | None = None
                      ) -> list[dict]:
     """One level: handler calls helper(tainted) and helper
     sinks, or handler dispatches to a method that reads its
@@ -4159,7 +5183,7 @@ def _helper_findings(handler: dict,
                     functions=functions, symbols=symbols,
                     class_hint=helper.get("class"),
                     filter_registry=filter_registry,
-                    hierarchy=hierarchy):
+                    hierarchy=hierarchy, context=context):
                 finding["via_helper"] = name
                 finding["guards"] = _dedupe_guards(
                     guards_before(

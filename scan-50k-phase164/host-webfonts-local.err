@@ -1,0 +1,90 @@
+{
+  "candidates": 3,
+  "entrypoints": 9,
+  "handlers_resolved": 9,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 0,
+  "name_control_counts": {
+    "value_only": 3
+  },
+  "out_of_scope_actor": 3,
+  "php_files": 68,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 300000,
+      "actor": "above_low",
+      "candidate_id": "cand-fadf6cab77175acb",
+      "entrypoint": "wp_ajax_omgf_hide_notice",
+      "guards": [
+        "capability:manage_options",
+        "nonce:optimize-webfonts"
+      ],
+      "name_control": null,
+      "name_expr": "Settings::OMGF_HIDDEN_NOTICES",
+      "option_name": "omgf_hidden_notices",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "host-webfonts-local",
+      "score": 113.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "host-webfonts-local/src/Admin/Ajax.php:55",
+      "source_path": "warning_id",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 300000,
+      "actor": "above_low",
+      "candidate_id": "cand-20e07799c4ee97a2",
+      "entrypoint": "omgf/v1/adminbar-menu/status",
+      "guards": [
+        "capability:manage_options (non-dominating)",
+        "nonce:wp_rest (non-dominating)",
+        "capability:manage_options"
+      ],
+      "name_control": null,
+      "name_expr": "Settings::OMGF_DB_GOOGLE_FONTS_CHECKER_RESULTS",
+      "option_name": "omgf_google_fonts_checker_results",
+      "permission_callback": "[ $this, 'get_permission' ]",
+      "permission_unresolved": false,
+      "plugin_slug": "host-webfonts-local",
+      "score": 113.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "host-webfonts-local/src/API/AdminbarMenu.php:204",
+      "source_path": "rest_param",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 300000,
+      "actor": "above_low",
+      "candidate_id": "cand-931854db4926af21",
+      "entrypoint": "omgf/v1/adminbar-menu/status",
+      "guards": [
+        "capability:manage_options (non-dominating)",
+        "nonce:wp_rest (non-dominating)",
+        "capability:manage_options"
+      ],
+      "name_control": null,
+      "name_expr": "Settings::OMGF_DB_PERF_CHECK",
+      "option_name": "omgf_perf_check",
+      "permission_callback": "[ $this, 'get_permission' ]",
+      "permission_unresolved": false,
+      "plugin_slug": "host-webfonts-local",
+      "score": 113.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "host-webfonts-local/src/API/AdminbarMenu.php:275",
+      "source_path": "rest_param",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    }
+  ],
+  "unique_sinks": 3,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

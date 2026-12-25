@@ -1,0 +1,62 @@
+{
+  "candidates": 2,
+  "entrypoints": 16,
+  "handlers_resolved": 16,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 1,
+  "name_control_counts": {
+    "value_only": 2
+  },
+  "out_of_scope_actor": 1,
+  "php_files": 79,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 500000,
+      "actor": "subscriber",
+      "candidate_id": "cand-0fbf702998f078ba",
+      "entrypoint": "wc/v1/'/' . $this->rest_base",
+      "guards": [],
+      "name_control": null,
+      "name_expr": "'wcshipping_migration_state'",
+      "option_name": "wcshipping_migration_state",
+      "permission_callback": "array( $this, 'check_permission' )",
+      "permission_unresolved": false,
+      "plugin_slug": "woocommerce-services",
+      "score": 123.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "woocommerce-services/classes/class-wc-rest-connect-migration-flag-controller.php:66",
+      "source_path": "rest_param",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 500000,
+      "actor": "above_low",
+      "candidate_id": "cand-551c3e9e6fb9bac5",
+      "entrypoint": "admin_post_register_woocommerce_services_jetpack",
+      "guards": [
+        "capability:manage_woocommerce",
+        "nonce:wcs_nux_notice"
+      ],
+      "name_control": null,
+      "name_expr": "self::SHOULD_SHOW_AFTER_CXN_BANNER",
+      "option_name": "should_display_nux_after_jp_cxn_banner",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "woocommerce-services",
+      "score": 109.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "woocommerce-services/classes/class-wc-connect-nux.php:986",
+      "source_path": "redirect_url",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    }
+  ],
+  "unique_sinks": 2,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

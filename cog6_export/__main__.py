@@ -14,6 +14,7 @@ from cog6_export.lab_pack import scaffold_lab_pack
 from cog6_export.models import load_eligibility, load_manifest, load_survivors
 from cog6_export.packets import PatchstackPacketBuilder, WordfencePacketBuilder
 from cog6_export.sarif_export import export_remediation_jsonl, export_sarif
+from cog6_export.scope_routing import evaluate_scope_routing
 from cog6_export.workflow import WorkflowDB, WorkflowState
 
 
@@ -88,6 +89,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--scaffold-lab-packs", action="store_true",
                         help="Generate lab/<finding>/ dirs+README for dedupe-clear eligible findings (no execution)")
     parser.add_argument("--state-db", default=None, help="Optional SQLite path for human sign-off state DB")
+    parser.add_argument("--scope-ledger", default=None, help="Optional scope submission ledger JSONL; locked fingerprints block packaging for the other program")
+    parser.add_argument("--wordfence-tier", default="standard", choices=["standard", "resourceful", "1337"], help="Wordfence researcher tier for scope routing")
+    parser.add_argument("--wordfence-pending", type=int, default=0, help="Pending Wordfence submissions for scope routing")
     return parser
 
 
@@ -104,6 +108,9 @@ def run_pipeline(
     osv_cache: str | None = None,
     github_cache: str | None = None,
     scaffold_lab_packs: bool = False,
+    scope_ledger_path: Path | str | None = None,
+    wordfence_tier: str = "standard",
+    wordfence_pending: int = 0,
     raw_analyzer_reports: dict[str, dict[str, object]] | None = None,
     raw_analyzer_root: Path | None = None,
 ) -> dict[str, object]:
@@ -161,6 +168,14 @@ def run_pipeline(
                     )
 
             breaker_warnings: dict[str, list[str]] = {}
+            scope_routing = None
+            if result.verdict == DedupeVerdict.CLEAR and eligibility.in_scope_flag:
+                scope_routing = evaluate_scope_routing(
+                    finding, manifest, eligibility,
+                    wordfence_tier=wordfence_tier,
+                    wordfence_pending=wordfence_pending,
+                    ledger_path=scope_ledger_path,
+                )
             if (scaffold_lab_packs and result.verdict == DedupeVerdict.CLEAR
                     and eligibility.in_scope_flag):
                 lab_packs.append(scaffold_lab_pack(
@@ -172,6 +187,9 @@ def run_pipeline(
                     status = db.check_circuit_breaker(prog)
                     if status.blocked:
                         breaker_warnings[prog] = list(status.reasons)
+                        continue
+                    if scope_routing and prog in scope_routing.get("blocked_programs", []):
+                        breaker_warnings[prog] = [f"Scope ledger lock blocks packaging for {prog}"]
                         continue
                     if prog == "wordfence":
                         pkt = wf_builder.build(finding, manifest, result, local_lab_verified=False)
@@ -188,6 +206,7 @@ def run_pipeline(
                     "state": db.get_state(finding.finding_id).value,
                     "dedupe": result.to_dict(),
                     "breaker_warnings": breaker_warnings,
+                    "scope_routing": scope_routing,
                 }
             )
 
@@ -229,6 +248,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         osv_cache=args.osv_cache,
         github_cache=args.github_cache,
         scaffold_lab_packs=args.scaffold_lab_packs,
+        scope_ledger_path=args.scope_ledger,
+        wordfence_tier=args.wordfence_tier,
+        wordfence_pending=args.wordfence_pending,
     )
     return 0
 

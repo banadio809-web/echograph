@@ -1,0 +1,66 @@
+{
+  "candidates": 2,
+  "entrypoints": 6,
+  "handlers_resolved": 6,
+  "in_scope": 1,
+  "in_scope_by_plugin": {
+    "disable-xml-rpc-api": 1
+  },
+  "in_scope_weak": 1,
+  "name_control_counts": {
+    "full": 1,
+    "prefixed": 1
+  },
+  "out_of_scope_actor": 0,
+  "php_files": 67,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 100000,
+      "actor": "subscriber",
+      "candidate_id": "cand-171350992f7c4d6b",
+      "entrypoint": "wp_ajax_skelet-import",
+      "guards": [
+        "nonce:skelet_backup_nonce"
+      ],
+      "name_control": "full",
+      "name_expr": "$unique",
+      "option_name": null,
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "disable-xml-rpc-api",
+      "score": 138.5,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "disable-xml-rpc-api/lib/skelet/functions/actions.php:118",
+      "source_path": "unique",
+      "strength": "arbitrary",
+      "verdict": "in_scope"
+    },
+    {
+      "active_installs": 100000,
+      "actor": "subscriber",
+      "candidate_id": "cand-6af27c956008c6d1",
+      "entrypoint": "wp_ajax_dismiss_admin_notice",
+      "guards": [
+        "nonce:dismissible-notice"
+      ],
+      "name_control": "prefixed",
+      "name_expr": "$cache_key",
+      "option_name": null,
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "disable-xml-rpc-api",
+      "score": 122.5,
+      "sink": "update_site_option",
+      "sink_entrypoints": 1,
+      "site": "disable-xml-rpc-api/lib/admin-notices/persist-admin-notices-dismissal.php:180",
+      "source_path": "option_name",
+      "strength": "prefixed",
+      "verdict": "in_scope_weak"
+    }
+  ],
+  "unique_sinks": 2,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

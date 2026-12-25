@@ -1,0 +1,67 @@
+{
+  "candidates": 2,
+  "entrypoints": 4,
+  "handlers_resolved": 4,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 2,
+  "name_control_counts": {
+    "value_only": 2
+  },
+  "out_of_scope_actor": 0,
+  "php_files": 757,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 500000,
+      "actor": "subscriber",
+      "candidate_id": "cand-c5beb5dd866b92a6",
+      "entrypoint": "wp_ajax_wp_statistics_update_post_type_db",
+      "guards": [
+        "nonce:update_post_type",
+        "capability:dynamic:$capability (non-dominating)",
+        "capability:dynamic:self::ExistCapability($capability) (non-dominating)"
+      ],
+      "name_control": null,
+      "name_expr": "'wp_statistics_update_page_type'",
+      "option_name": "wp_statistics_update_page_type",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "wp-statistics",
+      "score": 119.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "wp-statistics/includes/class-wp-statistics-install.php:72",
+      "source_path": "number_all",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 500000,
+      "actor": "subscriber",
+      "candidate_id": "cand-fd352db1707fc90f",
+      "entrypoint": "wp_ajax_wp_statistics_update_post_type_db",
+      "guards": [
+        "nonce:update_post_type",
+        "capability:dynamic:$capability (non-dominating)",
+        "capability:dynamic:self::ExistCapability($capability) (non-dominating)"
+      ],
+      "name_control": null,
+      "name_expr": "'wp_statistics_update_page_type'",
+      "option_name": "wp_statistics_update_page_type",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "wp-statistics",
+      "score": 119.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "wp-statistics/includes/class-wp-statistics-install.php:77",
+      "source_path": "number_all",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    }
+  ],
+  "unique_sinks": 2,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

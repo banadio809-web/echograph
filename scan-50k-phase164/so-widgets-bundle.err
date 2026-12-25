@@ -1,0 +1,110 @@
+{
+  "candidates": 4,
+  "entrypoints": 25,
+  "handlers_resolved": 25,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 1,
+  "name_control_counts": {
+    "value_only": 4
+  },
+  "out_of_scope_actor": 3,
+  "php_files": 230,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 400000,
+      "actor": "subscriber",
+      "candidate_id": "cand-5361c245239c3da4",
+      "entrypoint": "wp_ajax_so_installer_status",
+      "guards": [
+        "nonce:siteorigin_installer_status"
+      ],
+      "name_control": null,
+      "name_expr": "'siteorigin_installer'",
+      "option_name": "siteorigin_installer",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "so-widgets-bundle",
+      "score": 123.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "so-widgets-bundle/base/inc/installer/siteorigin-installer.php:80",
+      "source_path": "status",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 400000,
+      "actor": "above_low",
+      "candidate_id": "cand-569a5b17199531a7",
+      "entrypoint": "wp_ajax_so_widgets_block_migration_notice_consent",
+      "guards": [
+        "capability:manage_options",
+        "nonce:so_block_migration_consent (non-dominating)"
+      ],
+      "name_control": null,
+      "name_expr": "'sowb_block_migration'",
+      "option_name": "sowb_block_migration",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "so-widgets-bundle",
+      "score": 109.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "so-widgets-bundle/compat/block-editor/widget-block.php:1563",
+      "source_path": "request",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 400000,
+      "actor": "above_low",
+      "candidate_id": "cand-c3bd4e9494e3258c",
+      "entrypoint": "wp_ajax_so_widgets_bundle_manage",
+      "guards": [
+        "capability:manage_options",
+        "nonce:manage_so_widget"
+      ],
+      "name_control": null,
+      "name_expr": "'siteorigin_widgets_active'",
+      "option_name": "siteorigin_widgets_active",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "so-widgets-bundle",
+      "score": 109.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "so-widgets-bundle/so-widgets-bundle.php:666",
+      "source_path": "widget",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 400000,
+      "actor": "above_low",
+      "candidate_id": "cand-2859404d23bfc625",
+      "entrypoint": "wp_ajax_so_widgets_bundle_manage",
+      "guards": [
+        "capability:manage_options",
+        "nonce:manage_so_widget"
+      ],
+      "name_control": null,
+      "name_expr": "'siteorigin_widgets_active'",
+      "option_name": "siteorigin_widgets_active",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "so-widgets-bundle",
+      "score": 109.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "so-widgets-bundle/so-widgets-bundle.php:725",
+      "source_path": "widget",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    }
+  ],
+  "unique_sinks": 4,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

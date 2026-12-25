@@ -1,0 +1,65 @@
+{
+  "candidates": 2,
+  "entrypoints": 2,
+  "handlers_resolved": 2,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 0,
+  "name_control_counts": {
+    "value_only": 2
+  },
+  "out_of_scope_actor": 2,
+  "php_files": 24,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 200000,
+      "actor": "above_low",
+      "candidate_id": "cand-1f7e0a9ccef557c9",
+      "entrypoint": "admin_post_skb_cife_onboarding",
+      "guards": [
+        "capability:manage_options",
+        "nonce:skb_cife_onboarding"
+      ],
+      "name_control": null,
+      "name_expr": "self::ONBOARDED_OPTION",
+      "option_name": "skb_cife_onboarded",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "skyboot-custom-icons-for-elementor",
+      "score": 109.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "skyboot-custom-icons-for-elementor/includes/class-admin.php:706",
+      "source_path": "skb_redirect",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 200000,
+      "actor": "above_low",
+      "candidate_id": "cand-70927fb28b69933d",
+      "entrypoint": "wp_ajax_skb_toggle_auto_update",
+      "guards": [
+        "capability:update_plugins",
+        "nonce:skb_admin_nonce"
+      ],
+      "name_control": null,
+      "name_expr": "'auto_update' . '_plugins'",
+      "option_name": "auto_update_plugins",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "skyboot-custom-icons-for-elementor",
+      "score": 109.0,
+      "sink": "update_site_option",
+      "sink_entrypoints": 1,
+      "site": "skyboot-custom-icons-for-elementor/includes/class-admin.php:77",
+      "source_path": "enable",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    }
+  ],
+  "unique_sinks": 2,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

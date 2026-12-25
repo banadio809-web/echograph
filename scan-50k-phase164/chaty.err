@@ -1,0 +1,198 @@
+{
+  "candidates": 9,
+  "entrypoints": 16,
+  "handlers_resolved": 16,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 6,
+  "name_control_counts": {
+    "prefixed": 1,
+    "value_only": 8
+  },
+  "out_of_scope_actor": 3,
+  "php_files": 35,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 300000,
+      "actor": "anonymous",
+      "candidate_id": "cand-9510df79c9641eb1",
+      "entrypoint": "wp_ajax_nopriv_update_chaty_view",
+      "guards": [
+        "nonce:update_chaty_view"
+      ],
+      "name_control": null,
+      "name_expr": "\"chaty_views\"",
+      "option_name": "chaty_views",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "chaty",
+      "score": 129.0,
+      "sink": "add_option",
+      "sink_entrypoints": 2,
+      "site": "chaty/includes/class-frontend.php:118",
+      "source_path": "token",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 300000,
+      "actor": "subscriber",
+      "candidate_id": "cand-baacb8c081751465",
+      "entrypoint": "wp_ajax_update_channel_setting",
+      "guards": [
+        "nonce:Contact_Us-settings"
+      ],
+      "name_control": null,
+      "name_expr": "\"chaty_contact_us_setting\"",
+      "option_name": "chaty_contact_us_setting",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "chaty",
+      "score": 119.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "chaty/admin/class-admin-base.php:2605",
+      "source_path": "request",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 300000,
+      "actor": "subscriber",
+      "candidate_id": "cand-a85083cbb075e4b7",
+      "entrypoint": "wp_ajax_chaty_update_status",
+      "guards": [
+        "nonce:chaty_update_nonce"
+      ],
+      "name_control": null,
+      "name_expr": "self::$update_message_option",
+      "option_name": null,
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "chaty",
+      "score": 119.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "chaty/includes/class-email-signup.php:137",
+      "source_path": "status",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 300000,
+      "actor": "subscriber",
+      "candidate_id": "cand-3daa71736556580a",
+      "entrypoint": "wp_ajax_chaty_update_status",
+      "guards": [
+        "nonce:chaty_update_nonce"
+      ],
+      "name_control": null,
+      "name_expr": "self::$next_signup_date",
+      "option_name": null,
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "chaty",
+      "score": 119.0,
+      "sink": "add_option",
+      "sink_entrypoints": 1,
+      "site": "chaty/includes/class-email-signup.php:154",
+      "source_path": "status",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 300000,
+      "actor": "subscriber",
+      "candidate_id": "cand-69d51958d82038a0",
+      "entrypoint": "wp_ajax_chaty_update_status",
+      "guards": [
+        "nonce:chaty_update_nonce"
+      ],
+      "name_control": null,
+      "name_expr": "self::$update_message_option",
+      "option_name": null,
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "chaty",
+      "score": 119.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "chaty/includes/class-email-signup.php:156",
+      "source_path": "status",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 300000,
+      "actor": "above_low",
+      "candidate_id": "cand-40a83197c20b5358",
+      "entrypoint": "wp_ajax_rename_chaty_widget",
+      "guards": [
+        "capability:manage_options",
+        "nonce:chaty_remove_*"
+      ],
+      "name_control": null,
+      "name_expr": "\"cht_widget_title\"",
+      "option_name": "cht_widget_title",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "chaty",
+      "score": 113.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "chaty/includes/class-frontend.php:143",
+      "source_path": "widget_title",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 300000,
+      "actor": "above_low",
+      "candidate_id": "cand-342d0c0e2ed90d94",
+      "entrypoint": "wp_ajax_rename_chaty_widget",
+      "guards": [
+        "capability:manage_options",
+        "nonce:chaty_remove_*"
+      ],
+      "name_control": "prefixed",
+      "name_expr": "\"cht_widget_title_\" . $index",
+      "option_name": "cht_widget_title_",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "chaty",
+      "score": 112.5,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "chaty/includes/class-frontend.php:145",
+      "source_path": "widget_index",
+      "strength": "prefixed",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 300000,
+      "actor": "above_low",
+      "candidate_id": "cand-abe7cea95eda0fda",
+      "entrypoint": "wp_ajax_chaty_update_popup_status",
+      "guards": [
+        "nonce:chaty_update_popup_status"
+      ],
+      "name_control": null,
+      "name_expr": "\"chaty_intro_popup\"",
+      "option_name": "chaty_intro_popup",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "chaty",
+      "score": 109.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "chaty/admin/class-admin-base.php:2587",
+      "source_path": "request",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    }
+  ],
+  "unique_sinks": 8,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

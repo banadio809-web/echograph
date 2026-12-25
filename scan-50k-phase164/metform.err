@@ -1,0 +1,109 @@
+{
+  "candidates": 4,
+  "entrypoints": 26,
+  "handlers_resolved": 26,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 3,
+  "name_control_counts": {
+    "suffixed": 3,
+    "value_only": 1
+  },
+  "out_of_scope_actor": 1,
+  "php_files": 257,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 500000,
+      "actor": "subscriber",
+      "candidate_id": "cand-5eee7b7f9bd22493",
+      "entrypoint": "wp_ajax_wpmet_rating_never_show_message",
+      "guards": [
+        "nonce:wpmet_rating_never_show_message"
+      ],
+      "name_control": "suffixed",
+      "name_expr": "$plugin_name . '_never_show'",
+      "option_name": null,
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "metform",
+      "score": 122.5,
+      "sink": "add_option",
+      "sink_entrypoints": 1,
+      "site": "metform/utils/rating/rating.php:267",
+      "source_path": "plugin_name",
+      "strength": "prefixed",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 500000,
+      "actor": "subscriber",
+      "candidate_id": "cand-f8987b42b42d3c32",
+      "entrypoint": "wp_ajax_wpmet_rating_ask_me_later_message",
+      "guards": [
+        "nonce:wpmet_rating_never_show_message"
+      ],
+      "name_control": "suffixed",
+      "name_expr": "$plugin_name . '_ask_me_later'",
+      "option_name": null,
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "metform",
+      "score": 122.5,
+      "sink": "add_option",
+      "sink_entrypoints": 1,
+      "site": "metform/utils/rating/rating.php:364",
+      "source_path": "plugin_name",
+      "strength": "prefixed",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 500000,
+      "actor": "subscriber",
+      "candidate_id": "cand-f3b68b4732f752bf",
+      "entrypoint": "wp_ajax_wpmet_rating_ask_me_later_message",
+      "guards": [
+        "nonce:wpmet_rating_never_show_message"
+      ],
+      "name_control": "suffixed",
+      "name_expr": "$plugin_name . '_never_show'",
+      "option_name": null,
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "metform",
+      "score": 122.5,
+      "sink": "add_option",
+      "sink_entrypoints": 1,
+      "site": "metform/utils/rating/rating.php:366",
+      "source_path": "plugin_name",
+      "strength": "prefixed",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 500000,
+      "actor": "above_low",
+      "candidate_id": "cand-854ab1c7a1f84a37",
+      "entrypoint": "wp_ajax_wpmet-notices",
+      "guards": [
+        "capability:manage_options",
+        "nonce:wpmet-notices"
+      ],
+      "name_control": null,
+      "name_expr": "'metform-edit_with_emailkit_banner_dismissed_'.get_current_user_id()",
+      "option_name": null,
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "metform",
+      "score": 109.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "metform/utils/notice/notice.php:445",
+      "source_path": "notice_id",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    }
+  ],
+  "unique_sinks": 4,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

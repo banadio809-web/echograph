@@ -1,0 +1,41 @@
+{
+  "candidates": 1,
+  "entrypoints": 18,
+  "handlers_resolved": 16,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 1,
+  "name_control_counts": {
+    "value_only": 1
+  },
+  "out_of_scope_actor": 0,
+  "php_files": 731,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 400000,
+      "actor": "subscriber",
+      "candidate_id": "cand-22b90833b3f24e74",
+      "entrypoint": "wp_ajax_kirki_wp_admin_post_apis",
+      "guards": [
+        "nonce:dynamic:$action"
+      ],
+      "name_control": null,
+      "name_expr": "KIRKI_WP_ADMIN_COMMON_DATA",
+      "option_name": "kirki_wp_admin_common_data",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "kirki",
+      "score": 123.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "kirki/includes/Ajax/WpAdmin.php:160",
+      "source_path": "data",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    }
+  ],
+  "unique_sinks": 1,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

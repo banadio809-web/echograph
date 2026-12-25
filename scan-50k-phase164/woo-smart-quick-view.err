@@ -1,0 +1,42 @@
+{
+  "candidates": 1,
+  "entrypoints": 6,
+  "handlers_resolved": 6,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 0,
+  "name_control_counts": {
+    "unknown": 1
+  },
+  "out_of_scope_actor": 1,
+  "php_files": 8,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 80000,
+      "actor": "above_low",
+      "candidate_id": "cand-6caf47bf7b047d10",
+      "entrypoint": "wp_ajax_wpc_import",
+      "guards": [
+        "capability:manage_options",
+        "nonce:wpc_dashboard"
+      ],
+      "name_control": "unknown",
+      "name_expr": "$key",
+      "option_name": null,
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "woo-smart-quick-view",
+      "score": 115.6,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "woo-smart-quick-view/includes/wpc-core/class-wpc-dashboard.php:374",
+      "source_path": "key",
+      "strength": "potential",
+      "verdict": "out_of_scope_actor"
+    }
+  ],
+  "unique_sinks": 1,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

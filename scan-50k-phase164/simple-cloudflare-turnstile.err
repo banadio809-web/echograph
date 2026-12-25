@@ -1,0 +1,83 @@
+{
+  "candidates": 5,
+  "entrypoints": 7,
+  "handlers_resolved": 7,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 4,
+  "name_control_counts": {
+    "allowlisted": 1,
+    "value_only": 4
+  },
+  "out_of_scope_actor": 1,
+  "php_files": 47,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 200000,
+      "actor": "anonymous",
+      "candidate_id": "cand-e47596623bd98776",
+      "entrypoint": "wp_ajax_nopriv_elementor_pro_atomic_forms_send_form",
+      "guards": [],
+      "name_control": null,
+      "name_expr": "'cfturnstile_invalid_secret_notice'",
+      "option_name": "cfturnstile_invalid_secret_notice",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "simple-cloudflare-turnstile",
+      "score": 129.0,
+      "sink": "update_option",
+      "sink_entrypoints": 2,
+      "site": "simple-cloudflare-turnstile/inc/turnstile.php:314",
+      "source_path": "cf-turnstile-response",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 200000,
+      "actor": "anonymous",
+      "candidate_id": "cand-3b2f9ed398afd6e0",
+      "entrypoint": "wp_ajax_nopriv_elementor_pro_atomic_forms_send_form",
+      "guards": [],
+      "name_control": null,
+      "name_expr": "'cfturnstile_soft_tested'",
+      "option_name": "cfturnstile_soft_tested",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "simple-cloudflare-turnstile",
+      "score": 129.0,
+      "sink": "update_option",
+      "sink_entrypoints": 2,
+      "site": "simple-cloudflare-turnstile/inc/turnstile.php:315",
+      "source_path": "cf-turnstile-response",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 200000,
+      "actor": "above_low",
+      "candidate_id": "cand-0d932e0a588b4533",
+      "entrypoint": "admin_post_cfturnstile_import_settings",
+      "guards": [
+        "capability:manage_options",
+        "nonce:cfturnstile_import_settings"
+      ],
+      "name_control": "allowlisted",
+      "name_expr": "$key",
+      "option_name": null,
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "simple-cloudflare-turnstile",
+      "score": 108.5,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "simple-cloudflare-turnstile/inc/admin/export-import.php:129",
+      "source_path": "cfturnstile_import_file",
+      "strength": "allowlisted",
+      "verdict": "out_of_scope_actor"
+    }
+  ],
+  "unique_sinks": 3,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

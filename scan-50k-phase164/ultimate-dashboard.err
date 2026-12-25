@@ -1,0 +1,111 @@
+{
+  "candidates": 4,
+  "entrypoints": 12,
+  "handlers_resolved": 12,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 1,
+  "name_control_counts": {
+    "value_only": 4
+  },
+  "out_of_scope_actor": 3,
+  "php_files": 160,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 50000,
+      "actor": "subscriber",
+      "candidate_id": "cand-d1e6868b1d74e2b0",
+      "entrypoint": "wp_ajax_udb_handle_module_actions",
+      "guards": [
+        "capability:dynamic:$capability",
+        "nonce:udb_module_nonce_action"
+      ],
+      "name_control": null,
+      "name_expr": "'udb_modules'",
+      "option_name": "udb_modules",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "ultimate-dashboard",
+      "score": 121.8,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "ultimate-dashboard/modules/feature/class-feature-module.php:157",
+      "source_path": "status",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 50000,
+      "actor": "above_low",
+      "candidate_id": "cand-5d1d80826bee107a",
+      "entrypoint": "wp_ajax_udb_onboarding",
+      "guards": [
+        "capability:manage_options",
+        "nonce:udb_onboarding"
+      ],
+      "name_control": null,
+      "name_expr": "'udb_login_redirect'",
+      "option_name": "udb_login_redirect",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "ultimate-dashboard",
+      "score": 111.8,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "ultimate-dashboard/modules/onboarding/class-onboarding-ajax.php:198",
+      "source_path": "login_url",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 50000,
+      "actor": "above_low",
+      "candidate_id": "cand-342710318e41912a",
+      "entrypoint": "wp_ajax_udb_dismiss_review_notice",
+      "guards": [
+        "capability:manage_options",
+        "nonce:udb_dismiss_notice"
+      ],
+      "name_control": null,
+      "name_expr": "'review_notice_dismissed'",
+      "option_name": "review_notice_dismissed",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "ultimate-dashboard",
+      "score": 107.8,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "ultimate-dashboard/class-setup.php:537",
+      "source_path": "nonce",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 50000,
+      "actor": "above_low",
+      "candidate_id": "cand-e4ad3349fb4eadcd",
+      "entrypoint": "wp_ajax_udb_dismiss_bfcm_notice",
+      "guards": [
+        "capability:manage_options",
+        "nonce:udb_dismiss_notice"
+      ],
+      "name_control": null,
+      "name_expr": "'udb_bfcm_notice_dismissed_' . self::BFCM_YEAR",
+      "option_name": "udb_bfcm_notice_dismissed_2026",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "ultimate-dashboard",
+      "score": 107.8,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "ultimate-dashboard/class-setup.php:637",
+      "source_path": "nonce",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    }
+  ],
+  "unique_sinks": 4,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

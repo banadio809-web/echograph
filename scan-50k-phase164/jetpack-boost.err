@@ -1,0 +1,64 @@
+{
+  "candidates": 2,
+  "entrypoints": 113,
+  "handlers_resolved": 52,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 0,
+  "name_control_counts": {
+    "value_only": 2
+  },
+  "out_of_scope_actor": 2,
+  "php_files": 549,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 200000,
+      "actor": "above_low",
+      "candidate_id": "cand-37d919c292ae31a2",
+      "entrypoint": "my-jetpack/v1/site/products/interstitials",
+      "guards": [
+        "capability:activate_plugins",
+        "capability:manage_network"
+      ],
+      "name_control": null,
+      "name_expr": "self::INTERSTITIALS_OPTION_NAME",
+      "option_name": "my_jetpack_products_interstitials_state",
+      "permission_callback": "array( self::class, 'edit_permissions_callback' )",
+      "permission_unresolved": false,
+      "plugin_slug": "jetpack-boost",
+      "score": 113.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "jetpack-boost/jetpack_vendor/automattic/jetpack-my-jetpack/src/class-products.php:514",
+      "source_path": "products",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 200000,
+      "actor": "above_low",
+      "candidate_id": "cand-e94a4964ce17e89e",
+      "entrypoint": "my-jetpack/v1/site/google-analytics",
+      "guards": [
+        "capability:manage_options"
+      ],
+      "name_control": null,
+      "name_expr": "$option",
+      "option_name": null,
+      "permission_callback": "array( __CLASS__, 'is_available' )",
+      "permission_unresolved": false,
+      "plugin_slug": "jetpack-boost",
+      "score": 111.5,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "jetpack-boost/jetpack_vendor/automattic/jetpack-my-jetpack/src/class-google-analytics-settings.php:159",
+      "source_path": "rest_param",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    }
+  ],
+  "unique_sinks": 2,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

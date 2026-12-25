@@ -1,0 +1,41 @@
+{
+  "candidates": 1,
+  "entrypoints": 6,
+  "handlers_resolved": 6,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 1,
+  "name_control_counts": {
+    "value_only": 1
+  },
+  "out_of_scope_actor": 0,
+  "php_files": 261,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 300000,
+      "actor": "anonymous",
+      "candidate_id": "cand-a57cff6cbd7e09d4",
+      "entrypoint": "amp/v1/options",
+      "guards": [
+        "capability:manage_options (non-dominating)"
+      ],
+      "name_control": null,
+      "name_expr": "self::OPTION_NAME",
+      "option_name": "amp-options",
+      "permission_callback": "[ $this, 'get_items_permissions_check' ]",
+      "permission_unresolved": false,
+      "plugin_slug": "amp",
+      "score": 133.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "amp/includes/options/class-amp-options-manager.php:403",
+      "source_path": "rest_param",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    }
+  ],
+  "unique_sinks": 1,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

@@ -1,0 +1,399 @@
+--- a/cog6_export/scope_routing.py
++++ b/cog6_export/scope_routing.py
+@@ -0,0 +1,186 @@
++"""Advisory dual-program scope routing for Cog 6 packet drafts.
++
++Wires the standalone ``scope`` package (Wordfence / Patchstack evaluation,
++exclusivity router, submission ledger) into Cog 6 without changing packet
++generation defaults: both drafts are still written when Cog 2 marks both
++programs eligible, and the routing decision is recorded in the summary so a
++human submits to exactly one program. When a ledger path is supplied, a
++fingerprint locked to one program blocks packaging for the other.
++
++Evidence discipline: fields Cog 6 does not actually know are passed as
++unknown, never inherited from the scope models' optimistic defaults.
++Explicit evidence can be supplied as a ``scope_evidence`` object in the
++eligibility or manifest JSON, e.g.::
++
++    {"scope_evidence": {
++        "plugin": {"active_installs": 5000, "patchstack_mvdp": "no",
++                   "last_updated_at": "2026-11-01"},
++        "finding": {"cvss_score": 6.1, "xss_auto_execute": true,
++                    "known_duplicate": "no"}}}
++"""
++
++from __future__ import annotations
++
++from pathlib import Path
++from typing import Any
++
++_ACTOR_MAP = {
++    "unauthenticated": "unauthenticated",
++    "subscriber": "subscriber",
++    "customer": "customer",
++    "contributor": "contributor",
++    "author": "author",
++    "editor": "editor",
++    "administrator": "admin",
++    "admin": "admin",
++}
++
++_VULN_CLASS_ALIASES = {
++    "sql_injection": "sqli",
++    "cross_site_scripting_reflected": "reflected_xss",
++    "cross_site_scripting_stored": "stored_xss",
++    "cross_site_scripting_dom": "dom_xss",
++    "cross_site_request_forgery": "csrf",
++    "insecure_direct_object_reference": "idor",
++    "remote_code_execution": "rce",
++    "arbitrary_file_uploads": "arbitrary_file_upload",
++    "priv_esc": "privilege_escalation",
++    "php_object_injection": "php_object_injection",
++    "server_side_request_forgery": "ssrf",
++    "local_file_inclusion": "lfi",
++    "remote_file_inclusion": "rfi",
++}
++
++_XSS_KIND = {"reflected_xss": "reflected", "dom_xss": "dom", "stored_xss": "stored"}
++
++
++def _actor(auth_context: str) -> str:
++    return _ACTOR_MAP.get(str(auth_context).strip().lower(), "unknown")
++
++
++def _vuln_class(finding: Any) -> str:
++    raw = str(getattr(finding, "vulnerability_type", "") or "").strip().lower()
++    normalized = raw.replace(" ", "_").replace("-", "_")
++    return _VULN_CLASS_ALIASES.get(normalized, normalized or "unknown")
++
++
++def _evidence(manifest: Any, eligibility: Any) -> tuple[dict[str, Any], dict[str, Any]]:
++    plugin_ev: dict[str, Any] = {}
++    finding_ev: dict[str, Any] = {}
++    for source in (manifest, eligibility):
++        raw = getattr(source, "raw", None)
++        if not isinstance(raw, dict):
++            continue
++        evidence = raw.get("scope_evidence")
++        if isinstance(evidence, dict):
++            if isinstance(evidence.get("plugin"), dict):
++                plugin_ev.update(evidence["plugin"])
++            if isinstance(evidence.get("finding"), dict):
++                finding_ev.update(evidence["finding"])
++    return plugin_ev, finding_ev
++
++
++def evaluate_scope_routing(
++    finding: Any,
++    manifest: Any,
++    eligibility: Any,
++    *,
++    wordfence_tier: str = "standard",
++    wordfence_pending: int = 0,
++    ledger_path: Path | str | None = None,
++) -> dict[str, Any]:
++    """Evaluate Wordfence/Patchstack scope and route one survivor finding.
++
++    Returns a JSON-serializable dict. ``blocked_programs`` is non-empty only
++    when ``ledger_path`` is supplied and the finding fingerprint is locked
++    to a different program.
++    """
++    try:
++        from scope import (
++            Finding as ScopeFinding,
++            Ledger,
++            Plugin,
++            Policy,
++            Researcher,
++            evaluate_patchstack,
++            evaluate_wordfence,
++            fingerprint,
++            route,
++        )
++    except Exception as exc:  # scope package not installed alongside cog6
++        return {
++            "status": "unavailable",
++            "reason": f"scope package not importable: {exc}",
++            "blocked_programs": [],
++        }
++
++    plugin_ev, finding_ev = _evidence(manifest, eligibility)
++    manifest_raw = getattr(manifest, "raw", {}) or {}
++
++    plugin_dict: dict[str, Any] = {
++        "slug": finding.plugin_slug,
++        "active_installs": manifest_raw.get(
++            "active_installs_live", manifest_raw.get("active_installs")
++        ),
++        "last_updated_at": manifest_raw.get("last_updated_at"),
++    }
++    plugin_dict.update(plugin_ev)
++    plugin = Plugin.from_dict(plugin_dict)
++
++    vuln_class = _vuln_class(finding)
++    finding_dict: dict[str, Any] = {
++        "vuln_class": vuln_class,
++        "actor": _actor(finding.auth_context),
++        "xss_kind": _XSS_KIND.get(vuln_class),
++        # Unknown evidence stays unknown; do not inherit optimistic defaults.
++        "default_config": None,
++        "identifier_guessable": None,
++        "demonstrated_impact": None,
++        "working_exploit": None,
++        "file_path_control": "unknown",
++        "file_extension_control": "unknown",
++        "known_duplicate": "unknown",
++    }
++    finding_dict.update(finding_ev)
++    scope_finding = ScopeFinding.from_dict(finding_dict)
++
++    researcher = Researcher(
++        wordfence_tier=wordfence_tier, wordfence_pending=wordfence_pending
++    )
++    wf = evaluate_wordfence(scope_finding, plugin, researcher)
++    ps = evaluate_patchstack(scope_finding, plugin)
++
++    fp = fingerprint(
++        finding.plugin_slug,
++        finding.missing_control,
++        finding.auth_context,
++        finding.sink_type,
++        finding.cwe_candidate,
++    )
++    ledger = Ledger(ledger_path) if ledger_path else None
++    decision = route(
++        wf,
++        ps,
++        plugin,
++        scope_finding,
++        Policy(wordfence_tier=wordfence_tier, wordfence_pending=wordfence_pending),
++        ledger=ledger,
++        fingerprint=fp,
++    )
++
++    blocked: list[str] = []
++    if ledger is not None:
++        for program in ("wordfence", "patchstack"):
++            try:
++                ledger.assert_can_package(fp, program)
++            except ValueError:
++                blocked.append(program)
++
++    return {
++        "status": "evaluated",
++        "fingerprint": fp,
++        "wordfence": wf.to_dict(),
++        "patchstack": ps.to_dict(),
++        "decision": decision.to_dict(),
++        "blocked_programs": blocked,
++    }
+--- a/cog6_export/models.py
++++ b/cog6_export/models.py
+@@ -92,6 +92,7 @@
+     version_bounds: str = ""
+     exclusion_reason: str = ""
+     policy_snapshot_at: str = ""
++    raw: dict[str, Any] = field(default_factory=dict, repr=False, compare=False)
+ 
+     @classmethod
+     def from_dict(cls, raw: dict[str, Any]) -> EligibilityDecision:
+@@ -102,6 +103,7 @@
+             version_bounds=str(raw.get("version_bounds", "")),
+             exclusion_reason=str(raw.get("exclusion_reason", "")),
+             policy_snapshot_at=str(raw.get("policy_snapshot_at", "")),
++            raw=dict(raw),
+         )
+ 
+ 
+@@ -115,6 +117,7 @@
+     wp_target_version: str = ""
+     vcs_ref: str = "HEAD"
+     file_index: tuple[str, ...] = field(default_factory=tuple)
++    raw: dict[str, Any] = field(default_factory=dict, repr=False, compare=False)
+ 
+     def permalink_for(self, file_path: str, line_start: int, line_end: int | None = None) -> str:
+         """Build a read-only code reference URL pinned to vcs_ref when repo_url is present."""
+@@ -135,6 +138,7 @@
+             wp_target_version=str(raw.get("wp_target_version", "")),
+             vcs_ref=str(raw.get("vcs_ref", "HEAD")),
+             file_index=tuple(str(f) for f in files),
++            raw=dict(raw),
+         )
+ 
+ 
+--- a/cog6_export/__main__.py
++++ b/cog6_export/__main__.py
+@@ -15,6 +15,7 @@
+ from cog6_export.models import load_eligibility, load_manifest, load_survivors
+ from cog6_export.packets import PatchstackPacketBuilder, WordfencePacketBuilder
+ from cog6_export.sarif_export import export_remediation_jsonl, export_sarif
++from cog6_export.scope_routing import evaluate_scope_routing
+ from cog6_export.workflow import WorkflowDB, WorkflowState
+ 
+ 
+@@ -89,6 +90,9 @@
+     parser.add_argument("--scaffold-lab-packs", action="store_true",
+                         help="Generate lab/<finding>/ dirs+README for dedupe-clear eligible findings (no execution)")
+     parser.add_argument("--state-db", default=None, help="Optional SQLite path for human sign-off state DB")
++    parser.add_argument("--scope-ledger", default=None, help="Optional scope submission ledger JSONL; locked fingerprints block packaging for the other program")
++    parser.add_argument("--wordfence-tier", default="standard", choices=["standard", "resourceful", "1337"], help="Wordfence researcher tier for scope routing")
++    parser.add_argument("--wordfence-pending", type=int, default=0, help="Pending Wordfence submissions for scope routing")
+     return parser
+ 
+ 
+@@ -105,6 +109,9 @@
+     osv_cache: str | None = None,
+     github_cache: str | None = None,
+     scaffold_lab_packs: bool = False,
++    scope_ledger_path: Path | str | None = None,
++    wordfence_tier: str = "standard",
++    wordfence_pending: int = 0,
+     raw_analyzer_reports: dict[str, dict[str, object]] | None = None,
+     raw_analyzer_root: Path | None = None,
+ ) -> dict[str, object]:
+@@ -162,6 +169,14 @@
+                     )
+ 
+             breaker_warnings: dict[str, list[str]] = {}
++            scope_routing = None
++            if result.verdict == DedupeVerdict.CLEAR and eligibility.in_scope_flag:
++                scope_routing = evaluate_scope_routing(
++                    finding, manifest, eligibility,
++                    wordfence_tier=wordfence_tier,
++                    wordfence_pending=wordfence_pending,
++                    ledger_path=scope_ledger_path,
++                )
+             if (scaffold_lab_packs and result.verdict == DedupeVerdict.CLEAR
+                     and eligibility.in_scope_flag):
+                 lab_packs.append(scaffold_lab_pack(
+@@ -174,6 +189,9 @@
+                     if status.blocked:
+                         breaker_warnings[prog] = list(status.reasons)
+                         continue
++                    if scope_routing and prog in scope_routing.get("blocked_programs", []):
++                        breaker_warnings[prog] = [f"Scope ledger lock blocks packaging for {prog}"]
++                        continue
+                     if prog == "wordfence":
+                         pkt = wf_builder.build(finding, manifest, result, local_lab_verified=False)
+                         j_path, m_path = wf_builder.write(pkt, out_path)
+@@ -189,6 +207,7 @@
+                     "state": db.get_state(finding.finding_id).value,
+                     "dedupe": result.to_dict(),
+                     "breaker_warnings": breaker_warnings,
++                    "scope_routing": scope_routing,
+                 }
+             )
+ 
+@@ -230,6 +249,9 @@
+         osv_cache=args.osv_cache,
+         github_cache=args.github_cache,
+         scaffold_lab_packs=args.scaffold_lab_packs,
++        scope_ledger_path=args.scope_ledger,
++        wordfence_tier=args.wordfence_tier,
++        wordfence_pending=args.wordfence_pending,
+     )
+     return 0
+ 
+--- a/pyproject.toml
++++ b/pyproject.toml
+@@ -41,6 +41,7 @@
+     "cog5_agent*",
+     "cog6_export*",
+     "npm_leg*",
++    "scope*",
+     "php_worker",
+     "runtime_lab",
+ ]
+--- a/tests/test_cog6_scope_routing.py
++++ b/tests/test_cog6_scope_routing.py
+@@ -0,0 +1,90 @@
++"""Scope-routing wiring for Cog 6: advisory decision + ledger lock."""
++
++from __future__ import annotations
++
++import json
++import tempfile
++import unittest
++from pathlib import Path
++from types import SimpleNamespace
++
++from cog6_export.scope_routing import evaluate_scope_routing
++from scope import Ledger, RouteDecision
++
++
++def _finding(**overrides):
++    base = dict(
++        plugin_slug="example",
++        missing_control="missing_authorization",
++        auth_context="Unauthenticated",
++        sink_type="echo",
++        cwe_candidate="CWE-79",
++        vulnerability_type="REFLECTED_XSS",
++    )
++    base.update(overrides)
++    return SimpleNamespace(**base)
++
++
++def _manifest(evidence=None):
++    raw = {"scope_evidence": evidence} if evidence else {}
++    return SimpleNamespace(raw=raw)
++
++
++def _eligibility():
++    return SimpleNamespace(raw={})
++
++
++FULL_EVIDENCE = {
++    "plugin": {
++        "active_installs": 5000,
++        "last_updated_at": "2026-11-01",
++        "patchstack_mvdp": "no",
++    },
++    "finding": {
++        "xss_auto_execute": True,
++        "cvss_score": 6.1,
++        "known_duplicate": "no",
++        "working_exploit": True,
++        "demonstrated_impact": True,
++        "default_config": True,
++    },
++}
++
++
++class TestScopeRoutingAdapter(unittest.TestCase):
++    def test_reflected_xss_small_plugin_routes_patchstack(self) -> None:
++        result = evaluate_scope_routing(
++            _finding(), _manifest(FULL_EVIDENCE), _eligibility()
++        )
++        self.assertEqual(result["status"], "evaluated")
++        self.assertEqual(result["decision"]["route_to"], "patchstack")
++        self.assertIn("wordfence", result["decision"]["do_not_submit_to"])
++        self.assertEqual(result["blocked_programs"], [])
++
++    def test_missing_evidence_does_not_fabricate_eligibility(self) -> None:
++        result = evaluate_scope_routing(_finding(), _manifest(), _eligibility())
++        self.assertEqual(result["status"], "evaluated")
++        self.assertNotEqual(result["wordfence"]["status"], "eligible")
++        self.assertIn(result["decision"]["route_to"], {"hold", "none", "patchstack"})
++
++    def test_ledger_lock_blocks_other_program(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            ledger_path = Path(tmp) / "scope-ledger.jsonl"
++            first = evaluate_scope_routing(
++                _finding(), _manifest(FULL_EVIDENCE), _eligibility(),
++                ledger_path=ledger_path,
++            )
++            Ledger(ledger_path).lock(
++                first["fingerprint"],
++                RouteDecision("patchstack", "patchstack_only"),
++            )
++            second = evaluate_scope_routing(
++                _finding(), _manifest(FULL_EVIDENCE), _eligibility(),
++                ledger_path=ledger_path,
++            )
++            self.assertEqual(second["blocked_programs"], ["wordfence"])
++            self.assertEqual(second["decision"]["route_basis"], "ledger_lock")
++
++
++if __name__ == "__main__":
++    unittest.main()

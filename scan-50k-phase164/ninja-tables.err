@@ -1,0 +1,41 @@
+{
+  "candidates": 1,
+  "entrypoints": 13,
+  "handlers_resolved": 13,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 1,
+  "name_control_counts": {
+    "value_only": 1
+  },
+  "out_of_scope_actor": 0,
+  "php_files": 235,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 70000,
+      "actor": "subscriber",
+      "candidate_id": "cand-0d2b2b8c9b82374e",
+      "entrypoint": "wp_ajax_ninja_tables_dismiss_admin_notices",
+      "guards": [
+        "nonce:ninja_tables_admin_notice_nonce (non-dominating)"
+      ],
+      "name_control": null,
+      "name_expr": "$this->noticeKey",
+      "option_name": "_ninja_tables_admin_notices",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "ninja-tables",
+      "score": 122.4,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "ninja-tables/app/Hooks/Handlers/NoticeHandler.php:160",
+      "source_path": "post",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    }
+  ],
+  "unique_sinks": 1,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

@@ -1,0 +1,65 @@
+{
+  "candidates": 2,
+  "entrypoints": 9,
+  "handlers_resolved": 9,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 0,
+  "name_control_counts": {
+    "value_only": 2
+  },
+  "out_of_scope_actor": 2,
+  "php_files": 36,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 90000,
+      "actor": "above_low",
+      "candidate_id": "cand-d757cea6e1088d9d",
+      "entrypoint": "admin_post_wpzoom_ai_chat_save",
+      "guards": [
+        "capability:manage_options",
+        "nonce:wpzoom_ai_chat_save"
+      ],
+      "name_control": null,
+      "name_expr": "self::OPTION_KEY",
+      "option_name": "wpzoom_ai_chat",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "social-icons-widget-by-wpzoom",
+      "score": 112.8,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "social-icons-widget-by-wpzoom/includes/classes/class-wpzoom-ai-chat.php:124",
+      "source_path": "ai_enabled",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 90000,
+      "actor": "above_low",
+      "candidate_id": "cand-66958b259887442e",
+      "entrypoint": "wp_ajax_wpzoom_ctc_toggle_enabled",
+      "guards": [
+        "capability:manage_options",
+        "nonce:wpzoom_ctc_toggle_enabled"
+      ],
+      "name_control": null,
+      "name_expr": "self::OPTION_KEY",
+      "option_name": "wpzoom_click_to_chat_settings",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "social-icons-widget-by-wpzoom",
+      "score": 112.8,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "social-icons-widget-by-wpzoom/includes/classes/class-wpzoom-click-to-chat.php:204",
+      "source_path": "enabled",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    }
+  ],
+  "unique_sinks": 2,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

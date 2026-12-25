@@ -1,0 +1,42 @@
+{
+  "candidates": 1,
+  "entrypoints": 6,
+  "handlers_resolved": 6,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 0,
+  "name_control_counts": {
+    "value_only": 1
+  },
+  "out_of_scope_actor": 1,
+  "php_files": 13,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 200000,
+      "actor": "above_low",
+      "candidate_id": "cand-4371589afcded4ac",
+      "entrypoint": "wp_ajax_cfvsw_update_settings",
+      "guards": [
+        "capability:manage_woocommerce",
+        "nonce:cfvsw_update_settings"
+      ],
+      "name_control": null,
+      "name_expr": "$key",
+      "option_name": null,
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "variation-swatches-woo",
+      "score": 111.5,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "variation-swatches-woo/admin-core/admin-menu.php:208",
+      "source_path": "post",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    }
+  ],
+  "unique_sinks": 1,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

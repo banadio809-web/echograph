@@ -1,0 +1,41 @@
+{
+  "candidates": 1,
+  "entrypoints": 4,
+  "handlers_resolved": 4,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 1,
+  "name_control_counts": {
+    "value_only": 1
+  },
+  "out_of_scope_actor": 0,
+  "php_files": 125,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 200000,
+      "actor": "subscriber",
+      "candidate_id": "cand-3b72c84fb02015ee",
+      "entrypoint": "wp_ajax_wpmdb_migrate_table",
+      "guards": [
+        "nonce:migrate-table"
+      ],
+      "name_control": null,
+      "name_expr": "$key",
+      "option_name": null,
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "wp-migrate-db",
+      "score": 121.5,
+      "sink": "update_site_option",
+      "sink_entrypoints": 1,
+      "site": "wp-migrate-db/class/Common/MigrationPersistence/Persistence.php:181",
+      "source_path": "post",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    }
+  ],
+  "unique_sinks": 1,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

@@ -1,0 +1,66 @@
+{
+  "candidates": 2,
+  "entrypoints": 7,
+  "handlers_resolved": 7,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 0,
+  "name_control_counts": {
+    "value_only": 2
+  },
+  "out_of_scope_actor": 2,
+  "php_files": 3,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 300000,
+      "actor": "above_low",
+      "candidate_id": "cand-94fd3cb40bea5352",
+      "entrypoint": "wp_ajax_scpo_reset_order",
+      "guards": [
+        "capability:manage_options",
+        "nonce:scpo-reset-order"
+      ],
+      "name_control": null,
+      "name_expr": "'scporder_options'",
+      "option_name": "scporder_options",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "simple-custom-post-order",
+      "score": 113.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "simple-custom-post-order/simple-custom-post-order.php:3371",
+      "source_path": "items",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 300000,
+      "actor": "above_low",
+      "candidate_id": "cand-4c17df01383ad99e",
+      "entrypoint": "wp_ajax_epsilon_simple_review",
+      "guards": [
+        "capability:manage_options",
+        "capability:manage_options",
+        "nonce:epsilon-simple-review"
+      ],
+      "name_control": null,
+      "name_expr": "'simple-rate-time'",
+      "option_name": "simple-rate-time",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "simple-custom-post-order",
+      "score": 109.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "simple-custom-post-order/class-simple-review.php:170",
+      "source_path": "check",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    }
+  ],
+  "unique_sinks": 2,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

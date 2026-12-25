@@ -1,0 +1,134 @@
+{
+  "candidates": 5,
+  "entrypoints": 2,
+  "handlers_resolved": 2,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 0,
+  "name_control_counts": {
+    "value_only": 5
+  },
+  "out_of_scope_actor": 5,
+  "php_files": 20,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 300000,
+      "actor": "above_low",
+      "candidate_id": "cand-4e0d3a56b4226db0",
+      "entrypoint": "wp_ajax_wp_reset_run_tool",
+      "guards": [
+        "capability:manage_options",
+        "nonce:wp-reset_run_tool"
+      ],
+      "name_control": null,
+      "name_expr": "'active_plugins'",
+      "option_name": "active_plugins",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "wp-reset",
+      "score": 121.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "wp-reset/wp-reset.php:1008",
+      "source_path": "tool",
+      "strength": "sensitive_value",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 300000,
+      "actor": "above_low",
+      "candidate_id": "cand-b5ca6cf7b2c813ed",
+      "entrypoint": "wp_ajax_wp_reset_run_tool",
+      "guards": [
+        "capability:manage_options",
+        "nonce:wp-reset_run_tool"
+      ],
+      "name_control": null,
+      "name_expr": "'wp-reset-snapshots'",
+      "option_name": "wp-reset-snapshots",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "wp-reset",
+      "score": 113.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "wp-reset/wp-reset.php:2605",
+      "source_path": "extra_data",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 300000,
+      "actor": "above_low",
+      "candidate_id": "cand-3faa0f3bea019b75",
+      "entrypoint": "wp_ajax_wp_reset_run_tool",
+      "guards": [
+        "capability:manage_options",
+        "nonce:wp-reset_run_tool"
+      ],
+      "name_control": null,
+      "name_expr": "'wp-reset-snapshots'",
+      "option_name": "wp-reset-snapshots",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "wp-reset",
+      "score": 109.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "wp-reset/wp-reset.php:2642",
+      "source_path": "extra_data",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 300000,
+      "actor": "above_low",
+      "candidate_id": "cand-76aeecaa6315c8c9",
+      "entrypoint": "wp_ajax_wp_reset_run_tool",
+      "guards": [
+        "capability:manage_options",
+        "nonce:wp-reset_run_tool"
+      ],
+      "name_control": null,
+      "name_expr": "'wp-reset'",
+      "option_name": "wp-reset",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "wp-reset",
+      "score": 109.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "wp-reset/wp-reset.php:2760",
+      "source_path": "extra_data",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 300000,
+      "actor": "above_low",
+      "candidate_id": "cand-06f8a33ec61e4585",
+      "entrypoint": "wp_ajax_wp_reset_run_tool",
+      "guards": [
+        "capability:manage_options",
+        "nonce:wp-reset_run_tool"
+      ],
+      "name_control": null,
+      "name_expr": "'wp-reset-snapshots'",
+      "option_name": "wp-reset-snapshots",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "wp-reset",
+      "score": 109.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "wp-reset/wp-reset.php:2761",
+      "source_path": "extra_data",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    }
+  ],
+  "unique_sinks": 5,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

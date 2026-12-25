@@ -1,0 +1,173 @@
+{
+  "candidates": 7,
+  "entrypoints": 55,
+  "handlers_resolved": 55,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 7,
+  "name_control_counts": {
+    "value_only": 7
+  },
+  "out_of_scope_actor": 0,
+  "php_files": 375,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 50000,
+      "actor": "subscriber",
+      "candidate_id": "cand-174762cdd62ac325",
+      "entrypoint": "wp_ajax_yaymail_send_test_mail",
+      "guards": [
+        "nonce:yaymail_frontend_nonce"
+      ],
+      "name_control": null,
+      "name_expr": "'yaymail_default_email_test'",
+      "option_name": "yaymail_default_email_test",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "yaymail",
+      "score": 121.8,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "yaymail/src/Ajax.php:454",
+      "source_path": "email",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 50000,
+      "actor": "subscriber",
+      "candidate_id": "cand-8979e4ce41079c5a",
+      "entrypoint": "wp_ajax_yaymail_change_ghf_tour",
+      "guards": [
+        "nonce:yaymail_frontend_nonce"
+      ],
+      "name_control": null,
+      "name_expr": "'yaymail_ghf_tour'",
+      "option_name": "yaymail_ghf_tour",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "yaymail",
+      "score": 121.8,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "yaymail/src/Ajax.php:962",
+      "source_path": "next_move",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 50000,
+      "actor": "subscriber",
+      "candidate_id": "cand-afc051356380e4c7",
+      "entrypoint": "wp_ajax_yaymail_dismiss_new_element_notification",
+      "guards": [
+        "nonce:yaymail_frontend_nonce"
+      ],
+      "name_control": null,
+      "name_expr": "'yaymail_viewed_new_elements'",
+      "option_name": "yaymail_viewed_new_elements",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "yaymail",
+      "score": 121.8,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "yaymail/src/Ajax.php:1013",
+      "source_path": "elements",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 50000,
+      "actor": "subscriber",
+      "candidate_id": "cand-cc4def1010cd4708",
+      "entrypoint": "wp_ajax_yaymail_review",
+      "guards": [
+        "nonce:yaymail_frontend_nonce"
+      ],
+      "name_control": null,
+      "name_expr": "'yaymail_review'",
+      "option_name": "yaymail_review",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "yaymail",
+      "score": 117.8,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "yaymail/src/Ajax.php:937",
+      "source_path": "nonce",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 50000,
+      "actor": "subscriber",
+      "candidate_id": "cand-b7cdb6bd6d148be1",
+      "entrypoint": "wp_ajax_yaymail_dismiss_multi_select_notice",
+      "guards": [
+        "nonce:yaymail_frontend_nonce"
+      ],
+      "name_control": null,
+      "name_expr": "'yaymail_show_multi_select_notice'",
+      "option_name": "yaymail_show_multi_select_notice",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "yaymail",
+      "score": 117.8,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "yaymail/src/Ajax.php:985",
+      "source_path": "nonce",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 50000,
+      "actor": "subscriber",
+      "candidate_id": "cand-c5649bd50cb80bed",
+      "entrypoint": "wp_ajax_yaymail_dismiss_suggest_addons_notice",
+      "guards": [
+        "nonce:yaymail_nonce"
+      ],
+      "name_control": null,
+      "name_expr": "'yaymail_next_recommendation_notice_time'",
+      "option_name": "yaymail_next_recommendation_notice_time",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "yaymail",
+      "score": 117.8,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "yaymail/src/Notices/Ajax.php:30",
+      "source_path": "nonce",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 50000,
+      "actor": "subscriber",
+      "candidate_id": "cand-1682502ac90a8881",
+      "entrypoint": "wp_ajax_yaymail_dismiss_upgrade_notice",
+      "guards": [
+        "nonce:yaymail_nonce"
+      ],
+      "name_control": null,
+      "name_expr": "'yaymail_next_recommendation_upgrade_notice_time'",
+      "option_name": "yaymail_next_recommendation_upgrade_notice_time",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "yaymail",
+      "score": 117.8,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "yaymail/src/Notices/Ajax.php:48",
+      "source_path": "nonce",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    }
+  ],
+  "unique_sinks": 7,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

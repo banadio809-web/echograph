@@ -1,0 +1,4194 @@
+
+===== php_worker\__init__.py =====
+
+"""Optional Composer package assets for the bounded PHP AST worker."""
+===== php_worker\composer.json =====
+
+{
+  "name": "wp-audit-harness/php-worker",
+  "description": "Optional static PHP AST evidence worker for wp-audit-harness",
+  "type": "project",
+  "license": "MIT",
+  "require": {
+    "php": ">=8.2",
+    "nikic/php-parser": "~5.3.0"
+  },
+  "autoload": {
+    "psr-4": {
+      "WpAuditor\\": "src/"
+    }
+  },
+  "config": {
+    "sort-packages": true
+  }
+}
+===== php_worker\contract\request.schema.json =====
+
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wp-audit-harness.invalid/php-worker/request-1.0.0.json",
+  "title": "wp-audit PHP worker request",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "plugin_root"],
+  "properties": {
+    "schema_version": {"const": "1.0.0"},
+    "plugin_root": {"type": "string", "minLength": 1}
+  }
+}
+===== php_worker\contract\response.schema.json =====
+
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wp-audit-harness.invalid/php-worker/response-1.0.0.json",
+  "title": "wp-audit PHP worker response",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version", "worker_version", "dependency_version", "status",
+    "capabilities", "coverage", "findings", "hook_registrations",
+    "filter_edges", "parse_errors", "warnings"
+  ],
+  "properties": {
+    "schema_version": {"const": "1.0.0"},
+    "worker_version": {"type": "string"},
+    "dependency_version": {"type": ["string", "null"]},
+    "status": {"enum": ["complete", "incomplete", "error"]},
+    "capabilities": {"type": "array", "items": {"type": "string"}},
+    "coverage": {"type": "object"},
+    "findings": {"type": "array", "items": {"type": "object"}},
+    "hook_registrations": {"type": "array", "items": {"type": "object"}},
+    "filter_edges": {"type": "array", "items": {"type": "object"}},
+    "parse_errors": {"type": "array", "items": {"type": "object"}},
+    "warnings": {"type": "array", "items": {"type": "string"}}
+  }
+}
+===== php_worker\manifest.json =====
+
+{
+  "schema_version": "1.0.0",
+  "worker_version": "0.1.0",
+  "request_contract": "contract/request.schema.json",
+  "response_contract": "contract/response.schema.json",
+  "php_version": ">=8.2",
+  "dependencies": {
+    "nikic/php-parser": "5.3.0"
+  },
+  "resource_limits": {
+    "timeout_seconds": 45,
+    "memory_limit": "384M",
+    "max_files": 2000,
+    "max_file_bytes": 524288,
+    "max_total_bytes": 33554432,
+    "max_findings": 1000
+  },
+  "execution_policy": "static parsing only; plugin code and plugin configuration are never executed"
+}
+===== php_worker\README.md =====
+
+# Optional PHP AST worker
+
+This package is an optional, per-plugin static analysis subprocess. It parses
+PHP source using the pinned `nikic/php-parser` dependency and never includes,
+boots, installs, or executes plugin files or plugin-controlled configuration.
+Python/Cog 4 remains the orchestrator and deterministic gate authority; worker
+findings are candidates only.
+
+Install the isolated dependency once from this directory with
+`composer install --no-interaction`. The core Python package does not require
+PHP, Composer, or this dependency. To opt in, use `--run-php-worker` with the
+CLI or enable `run_php_worker` in the Cog 4 MCP operation.
+
+The JSON request and response are versioned in `contract/`. The worker records
+its capabilities, dependency version, citations, and pass coverage. Current
+support includes PHP AST parsing, literal/constant hook and REST registrations,
+literal filter bridges, a narrow early-exit guard subset, direct and simple
+intra-function taint propagation, selected sink arguments, and source-line
+citations. Dynamic callable factories, complete CFG/dominator analysis,
+interprocedural summaries, general global/object flow, and mixed-template HTML
+context analysis remain incomplete. Unsupported or unresolved constructs are
+never evidence that a finding is safe.
+
+The Python adapter enforces a 45-second timeout, a 384 MiB PHP memory limit,
+source-size/file limits, `open_basedir`, disabled network URL access, and
+disabled process-execution functions. Worker output is schema/version checked
+and each cited relative source location is revalidated by Python before it is
+accepted into Cog 4.
+===== php_worker\src\Slicing\BackwardSlicer.php =====
+
+<?php
+declare(strict_types=1);
+
+namespace WpAuditor\Slicing;
+
+use PhpParser\Node;
+use PhpParser\NodeFinder;
+
+final class BackwardSlicer {
+    private NodeFinder $finder;
+
+    public function __construct() {
+        $this->finder = new NodeFinder();
+    }
+
+    /**
+     * @param list<string> $sourceLines
+     * @return array{status: string, reason: ?string, lines: list<array{file: string, line: int, source_line: string, role: string}>}
+     */
+    public function slice(Node\FunctionLike $function, Node $sink, string $file, array $sourceLines, int $maxLines = 35): array {
+        $statements = $function->getStmts() ?? [];
+        if ($statements === []) {
+            return ['status' => 'incomplete', 'reason' => 'function_body_unavailable', 'lines' => []];
+        }
+        $sinkStatement = $this->findContainingStatement($statements, $sink);
+        if ($sinkStatement === null) {
+            return ['status' => 'incomplete', 'reason' => 'sink_statement_not_found', 'lines' => []];
+        }
+
+        $included = [$sinkStatement->getStartLine() => ['node' => $sinkStatement, 'role' => 'sink']];
+        $relevant = $this->readVariables($sink);
+        $this->collectBackward($statements, $sink->getStartLine(), $relevant, $included);
+
+        $lineRoles = [];
+        $signatureEnd = $function->getStmts()[0]->getStartLine() ?? $function->getEndLine();
+        for ($line = $function->getStartLine(); $line < $signatureEnd; $line++) {
+            $lineRoles[$line] = 'signature';
+        }
+        foreach ($included as $entry) {
+            $node = $entry['node'];
+            $role = $entry['role'];
+            $end = $node->getEndLine();
+            if ($node instanceof Node\Stmt\If_) {
+                $end = $node->cond->getEndLine();
+            }
+            for ($line = $node->getStartLine(); $line <= $end; $line++) {
+                $lineRoles[$line] = $line === $node->getStartLine() ? $role : 'continuation';
+            }
+        }
+        ksort($lineRoles);
+        $sliceLines = [];
+        foreach ($lineRoles as $line => $role) {
+            $text = $sourceLines[$line - 1] ?? null;
+            if (!is_string($text)) {
+                continue;
+            }
+            $sliceLines[] = ['file' => $file, 'line' => $line, 'source_line' => $text, 'role' => $role];
+        }
+
+        $unsupported = $this->unsupportedConstruct($statements);
+        $reason = $unsupported;
+        if (count($sliceLines) > $maxLines) {
+            $sliceLines = array_slice($sliceLines, 0, $maxLines);
+            $reason = 'slice_line_limit_reached';
+        }
+        return [
+            'status' => $reason === null ? 'complete' : 'incomplete',
+            'reason' => $reason,
+            'lines' => $sliceLines,
+        ];
+    }
+
+    private function findContainingStatement(array $statements, Node $target): ?Node\Stmt {
+        $matches = [];
+        foreach ($statements as $statement) {
+            if ($statement->getStartLine() > $target->getStartLine() || $statement->getEndLine() < $target->getEndLine()) {
+                continue;
+            }
+            $nested = [];
+            if ($statement instanceof Node\Stmt\If_) {
+                $nested = array_merge($statement->stmts, $statement->else?->stmts ?? []);
+                foreach ($statement->elseifs as $elseif) {
+                    $nested = array_merge($nested, $elseif->stmts);
+                }
+            } elseif (property_exists($statement, 'stmts') && is_array($statement->stmts)) {
+                $nested = $statement->stmts;
+            }
+            $child = $this->findContainingStatement($nested, $target);
+            $matches[] = $child ?? $statement;
+        }
+        if ($matches === []) {
+            return null;
+        }
+        usort($matches, static fn(Node\Stmt $a, Node\Stmt $b): int =>
+            ($a->getEndLine() - $a->getStartLine()) <=> ($b->getEndLine() - $b->getStartLine())
+        );
+        return $matches[0];
+    }
+
+    /**
+     * @param array<string, true> $relevant
+     * @param array<int, array{node: Node\Stmt, role: string}> $included
+     */
+    private function collectBackward(array $statements, int $sinkLine, array &$relevant, array &$included): void {
+        for ($index = count($statements) - 1; $index >= 0; $index--) {
+            $statement = $statements[$index];
+            if ($statement->getStartLine() > $sinkLine) {
+                continue;
+            }
+            if ($statement instanceof Node\Stmt\If_) {
+                $before = count($included);
+                $this->collectBackward($statement->stmts, $sinkLine, $relevant, $included);
+                if ($statement->else !== null) {
+                    $this->collectBackward($statement->else->stmts, $sinkLine, $relevant, $included);
+                }
+                foreach ($statement->elseifs as $elseif) {
+                    $this->collectBackward($elseif->stmts, $sinkLine, $relevant, $included);
+                }
+                $isGuard = $this->containsSecurityGuard($statement);
+                if (count($included) > $before || $isGuard) {
+                    $included[$statement->getStartLine()] = ['node' => $statement, 'role' => $isGuard ? 'control' : 'dependency'];
+                    $this->addVariables($relevant, $this->readVariables($statement->cond));
+                }
+                continue;
+            }
+            if ($this->containsSecurityGuard($statement)) {
+                $included[$statement->getStartLine()] = ['node' => $statement, 'role' => 'control'];
+            }
+            if ($statement instanceof Node\Stmt\Expression && $statement->expr instanceof Node\Expr\Assign) {
+                $assigned = $this->rootVariable($statement->expr->var);
+                if ($assigned !== null && isset($relevant[$assigned])) {
+                    $included[$statement->getStartLine()] = ['node' => $statement, 'role' => 'dependency'];
+                    if ($statement->expr->var instanceof Node\Expr\Variable) {
+                        unset($relevant[$assigned]);
+                    }
+                    $this->addVariables($relevant, $this->readVariables($statement->expr->expr));
+                }
+            }
+        }
+    }
+
+    private function containsSecurityGuard(Node $node): bool {
+        foreach ($this->finder->findInstanceOf($node, Node\Expr\FuncCall::class) as $call) {
+            if (!$call->name instanceof Node\Name) {
+                continue;
+            }
+            if (in_array(strtolower($call->name->toString()), [
+                'current_user_can', 'wp_verify_nonce', 'check_ajax_referer', 'check_admin_referer', 'wp_die',
+            ], true)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** @return array<string, true> */
+    private function readVariables(Node $node): array {
+        $variables = [];
+        foreach ($this->finder->findInstanceOf($node, Node\Expr\Variable::class) as $variable) {
+            if (is_string($variable->name) && $variable->name !== 'this') {
+                $variables['$' . $variable->name] = true;
+            }
+        }
+        return $variables;
+    }
+
+    /** @param array<string, true> $target @param array<string, true> $source */
+    private function addVariables(array &$target, array $source): void {
+        foreach ($source as $name => $_) {
+            $target[$name] = true;
+        }
+    }
+
+    private function rootVariable(Node\Expr $expression): ?string {
+        while ($expression instanceof Node\Expr\ArrayDimFetch) {
+            $expression = $expression->var;
+        }
+        return $expression instanceof Node\Expr\Variable && is_string($expression->name)
+            ? '$' . $expression->name
+            : null;
+    }
+
+    private function unsupportedConstruct(array $statements): ?string {
+        $unsupported = [
+            Node\Stmt\For_::class,
+            Node\Stmt\Foreach_::class,
+            Node\Stmt\While_::class,
+            Node\Stmt\Do_::class,
+            Node\Stmt\Switch_::class,
+            Node\Stmt\TryCatch::class,
+        ];
+        foreach ($unsupported as $class) {
+            if ($this->finder->findInstanceOf($statements, $class) !== []) {
+                return 'unsupported_control_flow_in_slice_scope';
+            }
+        }
+        return null;
+    }
+}
+===== php_worker\tests\test_php_worker.py =====
+
+from __future__ import annotations
+
+import shutil
+import json
+import sqlite3
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from cog4_gates.engines import php_worker_runner
+from cog4_gates.pipeline import run_cog4_pipeline
+
+
+_PHP_WORKER_DIR = Path(__file__).resolve().parents[1]
+_PHP_WORKER_AVAILABLE = shutil.which("php") is not None and (_PHP_WORKER_DIR / "vendor" / "autoload.php").is_file()
+
+
+class TestPHPWorker(unittest.TestCase):
+    def test_missing_php_is_explicitly_incomplete(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.object(php_worker_runner.shutil, "which", return_value=None):
+                result = php_worker_runner.run_php_worker(Path(tmp))
+
+        self.assertEqual(result.status, "incomplete")
+        self.assertEqual(result.candidates, [])
+        self.assertIn("not installed", result.warnings[0])
+
+    @unittest.skipUnless(_PHP_WORKER_AVAILABLE, "PHP CLI and optional Composer worker dependencies are not installed")
+    def test_worker_emits_cited_candidates_and_hook_coverage_without_executing_plugin(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp) / "plugin"
+            workspace.mkdir()
+            (workspace / "plugin.php").write_text(
+                "<?php\n"
+                "const ACTION_PREFIX = 'wp_ajax_nopriv_';\n"
+                "add_action(ACTION_PREFIX . 'save_item', 'save_item');\n"
+                "function save_item() {\n"
+                "    $safe_id = absint($_GET['id']);\n"
+                "    global $wpdb;\n"
+                "    $wpdb->query('SELECT * FROM wp_posts WHERE ID = ' . $_GET['id']);\n"
+                "    $wpdb->query('SELECT * FROM wp_posts WHERE ID = ' . $safe_id);\n"
+                "    echo esc_html($_POST['title']);\n"
+                "    echo $_POST['body'];\n"
+                "    update_option($_POST['option_name'], $_POST['value']);\n"
+                "}\n",
+                encoding="utf-8",
+            )
+
+            with mock.patch.object(
+                php_worker_runner.subprocess, "run", wraps=php_worker_runner.subprocess.run
+            ) as subprocess_run:
+                result = php_worker_runner.run_php_worker(workspace)
+            self.assertNotIn("PHP worker failed", " ".join(result.warnings), subprocess_run.call_args)
+
+        self.assertEqual(result.status, "incomplete")
+        self.assertEqual(result.dependency_version, "5.3.0", result.warnings)
+        self.assertTrue(any("not evidence of safety" in warning for warning in result.warnings))
+        self.assertTrue(any(item["hook"] == "wp_ajax_nopriv_save_item" and item["resolved"] for item in result.hook_registrations))
+        self.assertEqual(result.coverage["pass_statuses"]["interprocedural_taint"], "not_implemented")
+        sql_findings = [candidate for candidate in result.candidates if candidate.class_id == "sql_injection"]
+        self.assertEqual(len(sql_findings), 1)
+        self.assertIn("$_GET['id']", sql_findings[0].source_node)
+        self.assertTrue(any(candidate.class_id == "xss" for candidate in result.candidates))
+        self.assertTrue(any(candidate.class_id == "arbitrary_options_update" for candidate in result.candidates))
+        for candidate in result.candidates:
+            evidence = candidate.metadata["php_worker_evidence"]
+            self.assertEqual(evidence["authority"], "candidate_only")
+            self.assertTrue(evidence["source_citations"])
+            self.assertLessEqual(len(evidence["backward_slice"]["lines"]), 35)
+            self.assertTrue(evidence["backward_slice"]["lines"])
+
+    @unittest.skipUnless(_PHP_WORKER_AVAILABLE, "PHP CLI and optional Composer worker dependencies are not installed")
+    def test_cog4_records_worker_candidates_and_partial_coverage(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            workspace = root / "plugin"
+            workspace.mkdir()
+            (workspace / "plugin.php").write_text(
+                "<?php\n"
+                "function audit_query() {\n"
+                "    global $wpdb;\n"
+                "    $wpdb->query('SELECT * FROM wp_posts WHERE ID = ' . $_GET['id']);\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            eligibility = root / "eligibility.json"
+            eligibility.write_text(json.dumps({"eligible_classes": ["sql_injection"]}), encoding="utf-8")
+
+            summary = run_cog4_pipeline(
+                db_path=root / "cog4.db",
+                workspace=workspace,
+                eligibility_path=eligibility,
+                use_php_worker=True,
+                use_builtin=False,
+                use_cpg=False,
+            )
+
+            self.assertEqual(summary.engine_statuses["php_worker"], "incomplete")
+            self.assertEqual(summary.coverage_details["php_worker_analysis"]["status"], "incomplete")
+            connection = sqlite3.connect(root / "cog4.db")
+            try:
+                rows = connection.execute(
+                    "SELECT metadata_json FROM candidate_paths WHERE engine = 'php_worker'"
+                ).fetchall()
+            finally:
+                connection.close()
+            self.assertTrue(rows)
+            evidence = json.loads(rows[0][0])["php_worker_evidence"]
+            self.assertEqual(evidence["authority"], "candidate_only")
+            self.assertTrue(evidence["backward_slice"]["lines"])
+
+    @unittest.skipUnless(_PHP_WORKER_AVAILABLE, "PHP CLI and optional Composer worker dependencies are not installed")
+    def test_adapter_rejects_tampered_citation_paths(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp) / "plugin"
+            workspace.mkdir()
+            (workspace / "plugin.php").write_text(
+                "<?php\necho $_GET['value'];\n",
+                encoding="utf-8",
+            )
+            result = php_worker_runner.run_php_worker(workspace)
+            self.assertTrue(result.response["findings"])
+            response = result.response
+            response["findings"][0]["citation"]["file"] = "../outside.php"
+
+            with self.assertRaisesRegex(ValueError, "unsafe citation path"):
+                php_worker_runner._validate_response(workspace, response)
+
+
+if __name__ == "__main__":
+    unittest.main()
+===== php_worker\worker.php =====
+
+<?php
+declare(strict_types=1);
+
+use PhpParser\ErrorHandler\Collecting;
+use PhpParser\Node;
+use PhpParser\NodeFinder;
+use PhpParser\ParserFactory;
+use PhpParser\PrettyPrinter\Standard;
+use WpAuditor\Slicing\BackwardSlicer;
+
+const WORKER_VERSION = '0.1.0';
+const CONTRACT_VERSION = '1.0.0';
+const MAX_REQUEST_BYTES = 1048576;
+const MAX_FILES = 2000;
+const MAX_FILE_BYTES = 524288;
+const MAX_TOTAL_BYTES = 33554432;
+const MAX_FINDINGS = 1000;
+const MAX_HOOKS = 2000;
+
+$autoload = __DIR__ . '/vendor/autoload.php';
+if (!is_file($autoload)) {
+    fwrite(STDERR, "Optional PHP worker dependencies are not installed.\n");
+    exit(2);
+}
+require $autoload;
+
+function nodeChildren(Node $node): iterable {
+    foreach ($node->getSubNodeNames() as $name) {
+        $value = $node->{$name};
+        if ($value instanceof Node) {
+            yield $value;
+        } elseif (is_array($value)) {
+            foreach ($value as $item) {
+                if ($item instanceof Node) {
+                    yield $item;
+                }
+            }
+        }
+    }
+}
+
+function nodeText(Node $node, Standard $printer): string {
+    try {
+        return $node instanceof Node\Expr ? $printer->prettyPrintExpr($node) : $printer->prettyPrint([$node]);
+    } catch (Throwable) {
+        return get_class($node);
+    }
+}
+
+function scopeAt(array $ranges, int $line): ?array {
+    $matches = array_values(array_filter(
+        $ranges,
+        static fn(array $range): bool => $range['start'] <= $line && $line <= $range['end']
+    ));
+    if ($matches === []) {
+        return null;
+    }
+    usort($matches, static fn(array $a, array $b): int => ($a['end'] - $a['start']) <=> ($b['end'] - $b['start']));
+    return $matches[0];
+}
+
+function qualifiedName(string $name, string $namespace): string {
+    if ($name === '' || str_starts_with($name, '\\')) {
+        return ltrim($name, '\\');
+    }
+    return $namespace === '' ? $name : $namespace . '\\' . $name;
+}
+
+function literalString(?Node $node, array $constants, string $namespace, ?string $className, string $file): ?string {
+    if ($node instanceof Node\Scalar\String_) {
+        return $node->value;
+    }
+    if ($node instanceof Node\Scalar\MagicConst\File) {
+        return $file;
+    }
+    if ($node instanceof Node\Scalar\MagicConst\Dir) {
+        return dirname($file);
+    }
+    if ($node instanceof Node\Expr\BinaryOp\Concat) {
+        $left = literalString($node->left, $constants, $namespace, $className, $file);
+        $right = literalString($node->right, $constants, $namespace, $className, $file);
+        return $left !== null && $right !== null ? $left . $right : null;
+    }
+    if ($node instanceof Node\Expr\ClassConstFetch && $node->class instanceof Node\Name && $node->name instanceof Node\Identifier) {
+        $name = strtolower($node->name->toString());
+        if ($name === 'class') {
+            $rawClass = $node->class->toString();
+            if (in_array(strtolower($rawClass), ['self', 'static'], true)) {
+                return $className;
+            }
+            return qualifiedName($rawClass, $namespace);
+        }
+        $rawClass = $node->class->toString();
+        $owner = in_array(strtolower($rawClass), ['self', 'static'], true)
+            ? $className
+            : qualifiedName($rawClass, $namespace);
+        return $owner !== null ? ($constants[strtolower($owner . '::' . $name)] ?? null) : null;
+    }
+    if ($node instanceof Node\Expr\ConstFetch && $node->name instanceof Node\Name) {
+        $raw = $node->name->toString();
+        return $constants[strtolower(qualifiedName($raw, $namespace))] ?? $constants[strtolower($raw)] ?? null;
+    }
+    if ($node instanceof Node\Scalar\Encapsed) {
+        $result = '';
+        foreach ($node->parts as $part) {
+            if (!$part instanceof Node\Scalar\EncapsedStringPart) {
+                return null;
+            }
+            $result .= $part->value;
+        }
+        return $result;
+    }
+    return null;
+}
+
+function callName(Node\Expr $expr): string {
+    if ($expr instanceof Node\Expr\FuncCall && $expr->name instanceof Node\Name) {
+        return strtolower($expr->name->toString());
+    }
+    if (($expr instanceof Node\Expr\MethodCall || $expr instanceof Node\Expr\StaticCall)
+        && $expr->name instanceof Node\Identifier) {
+        return strtolower($expr->name->toString());
+    }
+    return '';
+}
+
+function callArguments(Node\Expr $expr): array {
+    return property_exists($expr, 'args') ? $expr->args : [];
+}
+
+function callableName(?Node\Expr $expr, string $namespace, ?string $className, array $constants, string $file, Standard $printer): ?string {
+    if ($expr instanceof Node\Scalar\String_) {
+        return str_contains($expr->value, '::')
+            ? ltrim($expr->value, '\\')
+            : qualifiedName($expr->value, $namespace);
+    }
+    if ($expr instanceof Node\Expr\Array_ && count($expr->items) >= 2) {
+        $ownerExpr = $expr->items[0]?->value ?? null;
+        $methodExpr = $expr->items[1]?->value ?? null;
+        if (!$methodExpr instanceof Node\Scalar\String_) {
+            return null;
+        }
+        if ($ownerExpr instanceof Node\Expr\Variable && $ownerExpr->name === 'this') {
+            return $className !== null ? $className . '::' . $methodExpr->value : null;
+        }
+        if ($ownerExpr instanceof Node\Scalar\String_) {
+            return qualifiedName($ownerExpr->value, $namespace) . '::' . $methodExpr->value;
+        }
+        if ($ownerExpr instanceof Node\Expr\ClassConstFetch) {
+            $resolved = literalString($ownerExpr, $constants, $namespace, $className, $file);
+            return $resolved !== null ? $resolved . '::' . $methodExpr->value : null;
+        }
+    }
+    if ($expr instanceof Node\Expr\Closure || $expr instanceof Node\Expr\ArrowFunction) {
+        return ($className ?? '<file>') . '::closure@' . $expr->getStartLine();
+    }
+    if ($expr instanceof Node\Expr\ClassConstFetch) {
+        $resolved = literalString($expr, $constants, $namespace, $className, $file);
+        return $resolved;
+    }
+    return null;
+}
+
+function privilegeForHook(string $kind, string $hook, ?string $permission): string {
+    if (str_starts_with($hook, 'wp_ajax_nopriv_') || str_starts_with($hook, 'admin_post_nopriv_')) {
+        return 'unauthenticated';
+    }
+    if (str_starts_with($hook, 'wp_ajax_') || str_starts_with($hook, 'admin_post_') || $hook === 'admin_init') {
+        return 'authenticated_low';
+    }
+    if ($kind === 'rest_route') {
+        return $permission === '__return_true' ? 'unauthenticated' : 'permission_callback_unverified';
+    }
+    if ($kind === 'shortcode') {
+        return 'public_content_or_author';
+    }
+    if ($hook === 'template_redirect' || $hook === 'wp_loaded' || $hook === 'init') {
+        return 'public_hook_role_unverified';
+    }
+    if (str_starts_with($hook, 'load-')) {
+        return 'admin_screen_unverified';
+    }
+    return 'unknown';
+}
+
+function sourceState(Node $node, string $file, array $sourceLines, Standard $printer): array {
+    $snippet = nodeText($node, $printer);
+    return [
+        'labels' => ['sql_value', 'sql_identifier', 'xss_html', 'xss_attribute', 'xss_uri', 'xss_js', 'path', 'object', 'ssrf', 'option_key', 'redirect', 'command'],
+        'sources' => [[
+            'file' => $file,
+            'line' => $node->getStartLine(),
+            'snippet' => substr($snippet, 0, 500),
+            'source_line' => $sourceLines[$node->getStartLine() - 1] ?? '',
+        ]],
+        'transforms' => [],
+    ];
+}
+
+function mergeStates(array ...$states): array {
+    $merged = ['labels' => [], 'sources' => [], 'transforms' => []];
+    foreach ($states as $state) {
+        foreach (['labels', 'sources', 'transforms'] as $key) {
+            foreach ($state[$key] ?? [] as $value) {
+                $merged[$key][is_array($value) ? json_encode($value) : (string)$value] = $value;
+            }
+        }
+    }
+    return [
+        'labels' => array_values($merged['labels']),
+        'sources' => array_values($merged['sources']),
+        'transforms' => array_values($merged['transforms']),
+    ];
+}
+
+function variableKey(Node\Expr $expr, Standard $printer): ?string {
+    if ($expr instanceof Node\Expr\Variable && is_string($expr->name)) {
+        return '$' . $expr->name;
+    }
+    if ($expr instanceof Node\Expr\ArrayDimFetch) {
+        $base = variableKey($expr->var, $printer);
+        if ($base === null) {
+            return null;
+        }
+        if ($expr->dim instanceof Node\Scalar\String_) {
+            return $base . "['" . $expr->dim->value . "']";
+        }
+        if ($expr->dim instanceof Node\Scalar\LNumber) {
+            return $base . '[' . $expr->dim->value . ']';
+        }
+        return $base . '[*]';
+    }
+    return null;
+}
+
+function taintOf(Node\Expr $expr, array $env, string $file, array $sourceLines, array $attackerWritableKeys, Standard $printer): array {
+    if ($expr instanceof Node\Expr\Variable && is_string($expr->name)) {
+        if (in_array($expr->name, ['_GET', '_POST', '_REQUEST', '_COOKIE', '_FILES', '_SERVER'], true)) {
+            return sourceState($expr, $file, $sourceLines, $printer);
+        }
+        return $env['$' . $expr->name] ?? ['labels' => [], 'sources' => [], 'transforms' => []];
+    }
+    if ($expr instanceof Node\Expr\ArrayDimFetch) {
+        if ($expr->var instanceof Node\Expr\Variable && is_string($expr->var->name)
+            && in_array($expr->var->name, ['_GET', '_POST', '_REQUEST', '_COOKIE', '_FILES', '_SERVER'], true)) {
+            return sourceState($expr, $file, $sourceLines, $printer);
+        }
+        $key = variableKey($expr, $printer);
+        if ($key !== null && array_key_exists($key, $env)) {
+            return $env[$key];
+        }
+        return taintOf($expr->var, $env, $file, $sourceLines, $attackerWritableKeys, $printer);
+    }
+    if ($expr instanceof Node\Expr\Cast\Int_ || $expr instanceof Node\Expr\Cast\Double_ || $expr instanceof Node\Expr\Cast\Bool_) {
+        $input = taintOf($expr->expr, $env, $file, $sourceLines, $attackerWritableKeys, $printer);
+        $input['labels'] = [];
+        $input['transforms'][] = 'primitive_cast_clears_injection_taint';
+        return $input;
+    }
+    if ($expr instanceof Node\Expr\FuncCall) {
+        $name = callName($expr);
+        $args = callArguments($expr);
+        $argStates = [];
+        foreach ($args as $arg) {
+            $argStates[] = taintOf($arg->value, $env, $file, $sourceLines, $attackerWritableKeys, $printer);
+        }
+        if (in_array($name, ['absint', 'intval', 'floatval'], true)) {
+            $state = mergeStates(...$argStates);
+            $state['labels'] = [];
+            $state['transforms'][] = $name . '_primitive_result';
+            return $state;
+        }
+        if (in_array($name, ['esc_html', '_e'], true) && isset($argStates[0])) {
+            $argStates[0]['labels'] = array_values(array_diff($argStates[0]['labels'], ['xss_html']));
+            $argStates[0]['transforms'][] = $name . '_html_text_only';
+            return $argStates[0];
+        }
+        if ($name === 'esc_attr' && isset($argStates[0])) {
+            $argStates[0]['labels'] = array_values(array_diff($argStates[0]['labels'], ['xss_attribute']));
+            $argStates[0]['transforms'][] = 'esc_attr_attribute_context_only';
+            return $argStates[0];
+        }
+        if ($name === 'esc_url' && isset($argStates[0])) {
+            $argStates[0]['labels'] = array_values(array_diff($argStates[0]['labels'], ['xss_uri']));
+            $argStates[0]['transforms'][] = 'esc_url_uri_context_only';
+            return $argStates[0];
+        }
+        if ($name === 'wp_json_encode' && isset($argStates[0])) {
+            $flags = isset($args[1]) && $args[1]->value instanceof Node\Scalar\LNumber
+                ? (int)$args[1]->value->value
+                : 0;
+            $argStates[0]['transforms'][] = 'wp_json_encode_flags_' . $flags;
+            if (($flags & JSON_HEX_TAG) !== 0) {
+                $argStates[0]['labels'] = array_values(array_diff($argStates[0]['labels'], ['xss_js']));
+            }
+            return $argStates[0];
+        }
+        if ($name === 'file_get_contents' && isset($args[0]) && $args[0]->value instanceof Node\Scalar\String_
+            && strtolower($args[0]->value->value) === 'php://input') {
+            return sourceState($expr, $file, $sourceLines, $printer);
+        }
+        if (in_array($name, ['get_option', 'get_site_option', 'get_post_meta', 'get_user_meta', 'get_term_meta', 'get_transient'], true)) {
+            $isMeta = in_array($name, ['get_post_meta', 'get_user_meta', 'get_term_meta'], true);
+            $keyIndex = $isMeta ? 1 : 0;
+            if (!isset($args[$keyIndex])) {
+                return mergeStates(...$argStates);
+            }
+            $keyPrefix = $isMeta ? 'meta:' : ($name === 'get_transient' ? 'transient:' : 'option:');
+            $key = $args[$keyIndex]->value instanceof Node\Scalar\String_
+                ? $keyPrefix . $args[$keyIndex]->value->value
+                : $keyPrefix . '*';
+            if (isset($attackerWritableKeys[$key]) || isset($attackerWritableKeys['option:*'])) {
+                $state = sourceState($expr, $file, $sourceLines, $printer);
+                $state['sources'][0]['snippet'] = 'attacker-writable stored option: ' . $key;
+                return $state;
+            }
+        }
+        if (in_array($name, ['unserialize', 'maybe_unserialize'], true) && isset($argStates[0])) {
+            $options = $args[1]->value ?? null;
+            if ($options instanceof Node\Expr\Array_) {
+                foreach ($options->items as $item) {
+                    if ($item?->key instanceof Node\Scalar\String_
+                        && strtolower($item->key->value) === 'allowed_classes'
+                        && $item->value instanceof Node\Expr\ConstFetch
+                        && strtolower($item->value->name->toString()) === 'false') {
+                        $argStates[0]['labels'] = array_values(array_diff($argStates[0]['labels'], ['object']));
+                        $argStates[0]['transforms'][] = 'unserialize_allowed_classes_false';
+                    }
+                }
+            }
+            return $argStates[0];
+        }
+        return mergeStates(...$argStates);
+    }
+    if ($expr instanceof Node\Expr\MethodCall && $expr->name instanceof Node\Identifier) {
+        $name = strtolower($expr->name->toString());
+        if (in_array($name, ['get_param', 'get_json_params', 'get_body', 'get_file_params'], true)) {
+            return sourceState($expr, $file, $sourceLines, $printer);
+        }
+        if ($name === 'prepare') {
+            $args = callArguments($expr);
+            if ($args === []) {
+                return ['labels' => [], 'sources' => [], 'transforms' => []];
+            }
+            $query = literalString($args[0]->value, [], '', null, $file);
+            $queryState = taintOf($args[0]->value, $env, $file, $sourceLines, $attackerWritableKeys, $printer);
+            $argumentStates = [];
+            foreach (array_slice($args, 1) as $index => $arg) {
+                $state = taintOf($arg->value, $env, $file, $sourceLines, $attackerWritableKeys, $printer);
+                if ($query !== null && !str_contains($query, '%' . ($index + 1) . '$s')) {
+                    if (preg_match('/%(?:\d+\$)?[sdf]/', $query)) {
+                        $state['labels'] = array_values(array_diff($state['labels'], ['sql_value']));
+                    }
+                    if (str_contains($query, '%i')) {
+                        $state['labels'] = array_values(array_diff($state['labels'], ['sql_identifier']));
+                    }
+                }
+                $argumentStates[] = $state;
+            }
+            $state = mergeStates($queryState, ...$argumentStates);
+            $state['transforms'][] = 'wpdb_prepare_placeholder_analysis_partial';
+            return $state;
+        }
+        $states = [];
+        foreach (callArguments($expr) as $arg) {
+            $states[] = taintOf($arg->value, $env, $file, $sourceLines, $attackerWritableKeys, $printer);
+        }
+        return mergeStates(...$states);
+    }
+    if ($expr instanceof Node\Expr\Include_) {
+        return taintOf($expr->expr, $env, $file, $sourceLines, $attackerWritableKeys, $printer);
+    }
+    $states = [];
+    foreach (nodeChildren($expr) as $child) {
+        if ($child instanceof Node\Expr) {
+            $states[] = taintOf($child, $env, $file, $sourceLines, $attackerWritableKeys, $printer);
+        }
+    }
+    return mergeStates(...$states);
+}
+
+function requiredLabels(string $class): array {
+    return match ($class) {
+        'sql_injection' => ['sql_value', 'sql_identifier'],
+        'xss' => ['xss_html', 'xss_attribute', 'xss_uri', 'xss_js'],
+        'arbitrary_options_update' => ['option_key'],
+        'unserialize' => ['object'],
+        'local_file_inclusion', 'arbitrary_file_read', 'arbitrary_file_write', 'arbitrary_file_deletion' => ['path'],
+        'ssrf' => ['ssrf'],
+        'open_redirect' => ['redirect'],
+        'command_injection' => ['command'],
+        default => [],
+    };
+}
+
+function sinkDescription(Node $node, Standard $printer): ?array {
+    if ($node instanceof Node\Expr\Include_) {
+        return ['class' => 'local_file_inclusion', 'expression' => $node->expr, 'argument' => 0];
+    }
+    if ($node instanceof Node\Expr\FuncCall) {
+        $name = callName($node);
+        $args = callArguments($node);
+        $table = [
+            'update_option' => ['arbitrary_options_update', 0],
+            'update_site_option' => ['arbitrary_options_update', 0],
+            'delete_option' => ['arbitrary_options_update', 0],
+            'unserialize' => ['unserialize', 0],
+            'maybe_unserialize' => ['unserialize', 0],
+            'wp_remote_get' => ['ssrf', 0],
+            'wp_remote_post' => ['ssrf', 0],
+            'wp_remote_request' => ['ssrf', 0],
+            'wp_redirect' => ['open_redirect', 0],
+            'exec' => ['command_injection', 0],
+            'system' => ['command_injection', 0],
+            'passthru' => ['command_injection', 0],
+            'shell_exec' => ['command_injection', 0],
+            'file_put_contents' => ['arbitrary_file_write', 0],
+            'file_get_contents' => ['arbitrary_file_read', 0],
+            'readfile' => ['arbitrary_file_read', 0],
+            'unlink' => ['arbitrary_file_deletion', 0],
+            'wp_delete_file' => ['arbitrary_file_deletion', 0],
+        ];
+        if ($name === 'update_user_meta' && isset($args[1])) {
+            return ['class' => 'arbitrary_options_update', 'expression' => $args[1]->value, 'argument' => 1];
+        }
+        if ($name === 'move_uploaded_file' && isset($args[1])) {
+            return ['class' => 'arbitrary_file_write', 'expression' => $args[1]->value, 'argument' => 1];
+        }
+        if (isset($table[$name], $args[$table[$name][1]])) {
+            return ['class' => $table[$name][0], 'expression' => $args[$table[$name][1]]->value, 'argument' => $table[$name][1]];
+        }
+    }
+    if ($node instanceof Node\Expr\MethodCall && $node->name instanceof Node\Identifier) {
+        $name = strtolower($node->name->toString());
+        $args = callArguments($node);
+        if ($node->var instanceof Node\Expr\Variable && $node->var->name === 'wpdb'
+            && in_array($name, ['query', 'get_results', 'get_var', 'get_row', 'get_col'], true)
+            && isset($args[0])) {
+            return ['class' => 'sql_injection', 'expression' => $args[0]->value, 'argument' => 0];
+        }
+        if ($node->var instanceof Node\Expr\Variable && $node->var->name === 'wpdb'
+            && in_array($name, ['insert', 'update', 'delete'], true) && isset($args[0])) {
+            return ['class' => 'sql_injection', 'expression' => $args[0]->value, 'argument' => 0];
+        }
+        if ($node->var instanceof Node\Expr\Variable && $node->var->name === 'wpdb'
+            && $name === 'prepare' && isset($args[0])) {
+            return ['class' => 'sql_injection', 'expression' => $args[0]->value, 'argument' => 0];
+        }
+        if ($name === 'get_param' || $name === 'get_json_params') {
+            return null;
+        }
+        if ($name === 'put_contents' && isset($args[0])) {
+            return ['class' => 'arbitrary_file_write', 'expression' => $args[0]->value, 'argument' => 0];
+        }
+        if (in_array($name, ['move', 'copy'], true) && isset($args[1])) {
+            return ['class' => 'arbitrary_file_write', 'expression' => $args[1]->value, 'argument' => 1];
+        }
+    }
+    return null;
+}
+
+function isSourceSuperglobal(Node $node): bool {
+    return $node instanceof Node\Expr\Variable && is_string($node->name)
+        && in_array($node->name, ['_GET', '_POST', '_REQUEST', '_COOKIE', '_FILES', '_SERVER'], true);
+}
+
+function scanSinks(Node $node, array $env, string $file, array $sourceLines, array $attackerWritableKeys,
+    array $activeGuards, array $entryPoints, Standard $printer, ?Node\FunctionLike $functionNode,
+    BackwardSlicer $slicer, array &$findings): void {
+    $sink = sinkDescription($node, $printer);
+    if ($sink !== null) {
+        $state = taintOf($sink['expression'], $env, $file, $sourceLines, $attackerWritableKeys, $printer);
+        $class = $sink['class'];
+        $labels = array_values(array_intersect($state['labels'], requiredLabels($class)));
+        $optionLiteral = $sink['expression'] instanceof Node\Scalar\String_ ? $sink['expression']->value : null;
+        if ($class === 'arbitrary_options_update' && $optionLiteral !== null
+            && in_array($optionLiteral, ['users_can_register', 'default_role', 'wp_user_roles'], true)) {
+            $args = $node instanceof Node\Expr\FuncCall ? callArguments($node) : [];
+            if (isset($args[1])) {
+                $valueState = taintOf($args[1]->value, $env, $file, $sourceLines, $attackerWritableKeys, $printer);
+                $state = mergeStates($state, $valueState);
+                $labels = array_values(array_intersect($state['labels'], ['option_key', 'sql_value', 'xss_html', 'path']));
+            }
+        }
+        if ($labels !== [] && count($findings) < MAX_FINDINGS) {
+            $line = $node->getStartLine();
+            $findings[] = [
+                'class_id' => $class,
+                'source' => $state['sources'][0]['snippet'] ?? 'unresolved-taint-source',
+                'sink' => nodeText($node, $printer),
+                'sink_argument' => (int)$sink['argument'],
+                'taint_labels' => $labels,
+                'transformations' => $state['transforms'],
+                'entry_points' => $entryPoints,
+                'guards' => $activeGuards,
+                'authority' => 'candidate_only',
+                'citation' => [
+                    'file' => $file,
+                    'line' => $line,
+                    'source_line' => $sourceLines[$line - 1] ?? '',
+                    'snippet' => substr(nodeText($node, $printer), 0, 1000),
+                ],
+                'backward_slice' => $functionNode !== null
+                    ? $slicer->slice($functionNode, $node, $file, $sourceLines)
+                    : ['status' => 'incomplete', 'reason' => 'sink_has_no_function_scope', 'lines' => []],
+                'source_citations' => array_slice($state['sources'], 0, 8),
+            ];
+        }
+    }
+    foreach (nodeChildren($node) as $child) {
+        if ($child instanceof Node\Expr) {
+            scanSinks($child, $env, $file, $sourceLines, $attackerWritableKeys, $activeGuards, $entryPoints,
+                $printer, $functionNode, $slicer, $findings);
+        }
+    }
+}
+
+function expressionGuard(Node\Expr $condition, array $thenStatements, string $file, Standard $printer): ?array {
+    if (!$condition instanceof Node\Expr\BooleanNot || !$condition->expr instanceof Node\Expr\FuncCall) {
+        return null;
+    }
+    $call = $condition->expr;
+    $name = callName($call);
+    $args = callArguments($call);
+    $kind = null;
+    $value = null;
+    if ($name === 'current_user_can' && isset($args[0]) && $args[0]->value instanceof Node\Scalar\String_) {
+        $kind = 'capability';
+        $value = $args[0]->value->value;
+    } elseif (in_array($name, ['wp_verify_nonce', 'check_ajax_referer'], true)) {
+        $kind = 'csrf';
+        $value = $name;
+    }
+    if ($kind === null || !statementListTerminates($thenStatements)) {
+        return null;
+    }
+    return [
+        'kind' => $kind,
+        'value' => $value,
+        'failure_branch_terminates' => true,
+        'dominates_following_statements' => true,
+        'file' => $file,
+        'line' => $condition->getStartLine(),
+        'authority' => 'worker_summary_unverified_by_python',
+    ];
+}
+
+function statementListTerminates(array $statements): bool {
+    if ($statements === []) {
+        return false;
+    }
+    $last = $statements[count($statements) - 1];
+    if ($last instanceof Node\Stmt\Return_ || $last instanceof Node\Stmt\Throw_ || $last instanceof Node\Stmt\Exit_) {
+        return true;
+    }
+    if ($last instanceof Node\Stmt\Expression && $last->expr instanceof Node\Expr\FuncCall) {
+        return in_array(callName($last->expr), ['die', 'exit', 'wp_die', 'wp_send_json', 'wp_send_json_error', 'wp_send_json_success'], true);
+    }
+    return false;
+}
+
+function mergeEnvironments(array $left, array $right): array {
+    $merged = [];
+    foreach (array_unique(array_merge(array_keys($left), array_keys($right))) as $key) {
+        $merged[$key] = mergeStates($left[$key] ?? ['labels' => [], 'sources' => [], 'transforms' => []],
+            $right[$key] ?? ['labels' => [], 'sources' => [], 'transforms' => []]);
+    }
+    return $merged;
+}
+
+function analyzeStatements(array $statements, array $env, string $file, array $sourceLines,
+    array $attackerWritableKeys, array $activeGuards, array $entryPoints, Standard $printer,
+    ?Node\FunctionLike $functionNode, BackwardSlicer $slicer, array &$findings, array &$parseCoverage): array {
+    foreach ($statements as $statement) {
+        if ($statement instanceof Node\Stmt\Function_ || $statement instanceof Node\Stmt\ClassLike) {
+            continue;
+        }
+        if ($statement instanceof Node\Stmt\If_) {
+            $thenEnv = analyzeStatements($statement->stmts, $env, $file, $sourceLines, $attackerWritableKeys,
+                $activeGuards, $entryPoints, $printer, $functionNode, $slicer, $findings, $parseCoverage);
+            $elseEnv = $env;
+            if ($statement->else !== null) {
+                $elseEnv = analyzeStatements($statement->else->stmts, $env, $file, $sourceLines, $attackerWritableKeys,
+                    $activeGuards, $entryPoints, $printer, $functionNode, $slicer, $findings, $parseCoverage);
+            }
+            foreach ($statement->elseifs as $elseif) {
+                $elseEnv = mergeEnvironments($elseEnv, analyzeStatements($elseif->stmts, $env, $file, $sourceLines,
+                    $attackerWritableKeys, $activeGuards, $entryPoints, $printer, $functionNode, $slicer,
+                    $findings, $parseCoverage));
+            }
+            $merged = mergeEnvironments($thenEnv, $elseEnv);
+            $guard = expressionGuard($statement->cond, $statement->stmts, $file, $printer);
+            if ($guard !== null) {
+                $activeGuards[] = $guard;
+            }
+            $env = $merged;
+            continue;
+        }
+        if ($statement instanceof Node\Stmt\Expression && $statement->expr instanceof Node\Expr\Assign) {
+            scanSinks($statement->expr, $env, $file, $sourceLines, $attackerWritableKeys, $activeGuards,
+                $entryPoints, $printer, $functionNode, $slicer, $findings);
+            $key = variableKey($statement->expr->var, $printer);
+            if ($key !== null) {
+                $env[$key] = taintOf($statement->expr->expr, $env, $file, $sourceLines, $attackerWritableKeys, $printer);
+            }
+            continue;
+        }
+        if ($statement instanceof Node\Stmt\Echo_) {
+            foreach ($statement->exprs as $expr) {
+                $state = taintOf($expr, $env, $file, $sourceLines, $attackerWritableKeys, $printer);
+                if (array_intersect($state['labels'], requiredLabels('xss')) !== [] && count($findings) < MAX_FINDINGS) {
+                    $line = $expr->getStartLine();
+                    $findings[] = [
+                        'class_id' => 'xss',
+                        'source' => $state['sources'][0]['snippet'] ?? 'unresolved-taint-source',
+                        'sink' => 'echo ' . nodeText($expr, $printer),
+                        'sink_argument' => 0,
+                        'taint_labels' => array_values(array_intersect($state['labels'], requiredLabels('xss'))),
+                        'transformations' => $state['transforms'],
+                        'entry_points' => $entryPoints,
+                        'guards' => $activeGuards,
+                        'authority' => 'candidate_only',
+                        'citation' => ['file' => $file, 'line' => $line, 'source_line' => $sourceLines[$line - 1] ?? '',
+                            'snippet' => substr(nodeText($expr, $printer), 0, 1000), 'output_context' => 'unknown'],
+                        'backward_slice' => $functionNode !== null
+                            ? $slicer->slice($functionNode, $expr, $file, $sourceLines)
+                            : ['status' => 'incomplete', 'reason' => 'sink_has_no_function_scope', 'lines' => []],
+                        'source_citations' => array_slice($state['sources'], 0, 8),
+                    ];
+                }
+                scanSinks($expr, $env, $file, $sourceLines, $attackerWritableKeys, $activeGuards,
+                    $entryPoints, $printer, $functionNode, $slicer, $findings);
+            }
+            continue;
+        }
+        foreach (nodeChildren($statement) as $child) {
+            if ($child instanceof Node\Expr) {
+                scanSinks($child, $env, $file, $sourceLines, $attackerWritableKeys, $activeGuards,
+                    $entryPoints, $printer, $functionNode, $slicer, $findings);
+            } elseif ($child instanceof Node\Stmt) {
+                $env = analyzeStatements([$child], $env, $file, $sourceLines, $attackerWritableKeys,
+                    $activeGuards, $entryPoints, $printer, $functionNode, $slicer, $findings, $parseCoverage);
+            } elseif (is_array($child)) {
+                foreach ($child as $nested) {
+                    if ($nested instanceof Node\Stmt) {
+                        $env = analyzeStatements([$nested], $env, $file, $sourceLines, $attackerWritableKeys,
+                            $activeGuards, $entryPoints, $printer, $functionNode, $slicer, $findings, $parseCoverage);
+                    }
+                }
+            }
+        }
+    }
+    return $env;
+}
+
+function emitResponse(array $response): never {
+    echo json_encode($response, JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE) . "\n";
+    exit(0);
+}
+
+$rawRequest = stream_get_contents(STDIN, MAX_REQUEST_BYTES + 1);
+if (!is_string($rawRequest) || strlen($rawRequest) > MAX_REQUEST_BYTES) {
+    fwrite(STDERR, "Request exceeds size limit.\n");
+    exit(2);
+}
+$request = json_decode($rawRequest, true);
+if (!is_array($request) || ($request['schema_version'] ?? null) !== CONTRACT_VERSION
+    || !is_string($request['plugin_root'] ?? null) || count($request) !== 2) {
+    fwrite(STDERR, "Invalid PHP worker request contract.\n");
+    exit(2);
+}
+$root = realpath($request['plugin_root']);
+if ($root === false || !is_dir($root)) {
+    fwrite(STDERR, "Plugin root is not a readable directory.\n");
+    exit(2);
+}
+set_time_limit(30);
+
+$parser = (new ParserFactory())->createForNewestSupportedVersion();
+$printer = new Standard();
+$slicer = new BackwardSlicer();
+$finder = new NodeFinder();
+$files = [];
+$totalBytes = 0;
+$skippedFiles = 0;
+$warnings = [];
+$parseErrors = [];
+$parsed = [];
+$rootPrefix = rtrim($root, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR;
+try {
+    $iterator = new RecursiveIteratorIterator(
+        new RecursiveDirectoryIterator($root, FilesystemIterator::SKIP_DOTS),
+        RecursiveIteratorIterator::LEAVES_ONLY
+    );
+    foreach ($iterator as $item) {
+        if ($item->isLink() || !$item->isFile() || strtolower($item->getExtension()) !== 'php') {
+            continue;
+        }
+        $real = realpath($item->getPathname());
+        if ($real === false || !str_starts_with($real, $rootPrefix)) {
+            $skippedFiles++;
+            continue;
+        }
+        if (count($files) >= MAX_FILES) {
+            $warnings[] = 'PHP file-count limit reached; remaining source files were not analyzed.';
+            break;
+        }
+        $size = $item->getSize();
+        if ($size > MAX_FILE_BYTES || $totalBytes + $size > MAX_TOTAL_BYTES) {
+            $skippedFiles++;
+            $warnings[] = 'One or more PHP files exceeded the configured source-size limits.';
+            continue;
+        }
+        $code = file_get_contents($real);
+        if (!is_string($code)) {
+            $skippedFiles++;
+            $warnings[] = 'One or more PHP files could not be read.';
+            continue;
+        }
+        $relative = str_replace(DIRECTORY_SEPARATOR, '/', substr($real, strlen($rootPrefix)));
+        $errors = new Collecting();
+        try {
+            $ast = $parser->parse($code, $errors) ?? [];
+        } catch (Throwable $exception) {
+            $ast = [];
+            $parseErrors[] = ['file' => $relative, 'line' => 0, 'message' => substr($exception->getMessage(), 0, 500)];
+        }
+        foreach ($errors->getErrors() as $error) {
+            $parseErrors[] = ['file' => $relative, 'line' => $error->getStartLine(), 'message' => substr($error->getMessage(), 0, 500)];
+        }
+        $files[] = $relative;
+        $totalBytes += $size;
+        $parsed[$relative] = ['ast' => $ast, 'source_lines' => explode("\n", str_replace("\r\n", "\n", $code))];
+    }
+} catch (Throwable $exception) {
+    $warnings[] = 'Source traversal was incomplete: ' . substr($exception->getMessage(), 0, 300);
+}
+sort($files, SORT_STRING);
+
+$namespaceRanges = [];
+$classRanges = [];
+$symbols = [];
+$constants = [];
+foreach ($parsed as $relative => $data) {
+    $ast = $data['ast'];
+    foreach ($finder->findInstanceOf($ast, Node\Stmt\Namespace_::class) as $namespaceNode) {
+        $namespaceRanges[$relative][] = [
+            'start' => $namespaceNode->getStartLine(), 'end' => $namespaceNode->getEndLine(),
+            'name' => $namespaceNode->name?->toString() ?? '',
+        ];
+    }
+    foreach ($finder->findInstanceOf($ast, Node\Stmt\ClassLike::class) as $classNode) {
+        $namespace = scopeAt($namespaceRanges[$relative] ?? [], $classNode->getStartLine())['name'] ?? '';
+        $className = $classNode->name !== null ? qualifiedName($classNode->name->toString(), $namespace) : null;
+        if ($className !== null) {
+            $classRanges[$relative][] = ['start' => $classNode->getStartLine(), 'end' => $classNode->getEndLine(), 'name' => $className];
+            $symbols[strtolower($className)] = true;
+            foreach ($classNode->stmts as $member) {
+                if ($member instanceof Node\Stmt\ClassMethod) {
+                    $symbols[strtolower($className . '::' . $member->name->toString())] = true;
+                }
+            }
+        }
+    }
+    foreach ($finder->findInstanceOf($ast, Node\Stmt\Function_::class) as $functionNode) {
+        $namespace = scopeAt($namespaceRanges[$relative] ?? [], $functionNode->getStartLine())['name'] ?? '';
+        $symbols[strtolower(qualifiedName($functionNode->name->toString(), $namespace))] = true;
+    }
+}
+foreach ($parsed as $relative => $data) {
+    foreach ($finder->findInstanceOf($data['ast'], Node\Stmt\Const_::class) as $constantNode) {
+        $namespace = scopeAt($namespaceRanges[$relative] ?? [], $constantNode->getStartLine())['name'] ?? '';
+        foreach ($constantNode->consts as $constant) {
+            $value = literalString($constant->value, $constants, $namespace, null, $relative);
+            if ($value !== null) {
+                $constants[strtolower(qualifiedName($constant->name->toString(), $namespace))] = $value;
+            }
+        }
+    }
+    foreach ($finder->findInstanceOf($data['ast'], Node\Stmt\ClassConst::class) as $constantNode) {
+        $className = scopeAt($classRanges[$relative] ?? [], $constantNode->getStartLine())['name'] ?? null;
+        $namespace = scopeAt($namespaceRanges[$relative] ?? [], $constantNode->getStartLine())['name'] ?? '';
+        foreach ($constantNode->consts as $constant) {
+            $value = literalString($constant->value, $constants, $namespace, $className, $relative);
+            if ($value !== null && $className !== null) {
+                $constants[strtolower($className . '::' . $constant->name->toString())] = $value;
+            }
+        }
+    }
+}
+
+$hookRegistrations = [];
+$filterCallbacks = [];
+$appliedFilters = [];
+foreach ($parsed as $relative => $data) {
+    foreach ($finder->findInstanceOf($data['ast'], Node\Expr\FuncCall::class) as $call) {
+        $name = callName($call);
+        $args = callArguments($call);
+        if ($name === 'apply_filters' && isset($args[0])) {
+            $tag = literalString($args[0]->value, $constants,
+                scopeAt($namespaceRanges[$relative] ?? [], $call->getStartLine())['name'] ?? '',
+                scopeAt($classRanges[$relative] ?? [], $call->getStartLine())['name'] ?? null, $relative);
+            if ($tag !== null) {
+                $filterLine = $call->getStartLine();
+                $appliedFilters[$tag][] = [
+                    'file' => $relative,
+                    'line' => $filterLine,
+                    'source_line' => $data['source_lines'][$filterLine - 1] ?? '',
+                ];
+            }
+        }
+        $kind = match ($name) {
+            'add_action' => 'action',
+            'add_filter' => 'filter',
+            'add_shortcode' => 'shortcode',
+            'register_rest_route' => 'rest_route',
+            default => null,
+        };
+        if ($kind === null || !isset($args[0], $args[1]) || count($hookRegistrations) >= MAX_HOOKS) {
+            continue;
+        }
+        $line = $call->getStartLine();
+        $namespace = scopeAt($namespaceRanges[$relative] ?? [], $line)['name'] ?? '';
+        $className = scopeAt($classRanges[$relative] ?? [], $line)['name'] ?? null;
+        $hook = literalString($args[0]->value, $constants, $namespace, $className, $relative);
+        if ($kind === 'rest_route' && isset($args[1])) {
+            $route = literalString($args[1]->value, $constants, $namespace, $className, $relative);
+            $hook = $hook !== null && $route !== null ? $hook . '/' . $route : null;
+        }
+        $callbackIndex = $kind === 'rest_route' ? -1 : 1;
+        $callbackExpr = $callbackIndex >= 0 ? ($args[$callbackIndex]->value ?? null) : null;
+        $permission = null;
+        if ($kind === 'rest_route' && isset($args[2]) && $args[2]->value instanceof Node\Expr\Array_) {
+            foreach ($args[2]->value->items as $item) {
+                if (!$item?->key instanceof Node\Scalar\String_) {
+                    continue;
+                }
+                if ($item->key->value === 'callback') {
+                    $callbackExpr = $item->value;
+                } elseif ($item->key->value === 'permission_callback') {
+                    $permissionExpr = $item->value;
+                    if ($permissionExpr instanceof Node\Scalar\String_) {
+                        $permission = $permissionExpr->value;
+                    } elseif ($permissionExpr instanceof Node\Expr\FuncCall && $permissionExpr->name instanceof Node\Name) {
+                        $permission = $permissionExpr->name->toString();
+                    }
+                }
+            }
+        }
+        $callback = callableName($callbackExpr, $namespace, $className, $constants, $relative, $printer);
+        $resolved = $callback !== null && isset($symbols[strtolower($callback)]);
+        $hookRegistrations[] = [
+            'kind' => $kind,
+            'hook' => $hook,
+            'callback' => $callback,
+            'resolved' => $resolved,
+            'privilege' => privilegeForHook($kind, $hook ?? '', $permission),
+            'permission_callback' => $permission,
+            'file' => $relative,
+            'line' => $line,
+            'citation' => $data['source_lines'][$line - 1] ?? '',
+        ];
+        if ($kind === 'filter' && $hook !== null && $callback !== null) {
+            $filterCallbacks[$hook][] = $callback;
+        }
+    }
+}
+$filterEdges = [];
+foreach ($appliedFilters as $tag => $calls) {
+    foreach ($calls as $call) {
+        foreach ($filterCallbacks[$tag] ?? [] as $callback) {
+            $filterEdges[] = ['tag' => $tag, 'callback' => $callback, 'file' => $call['file'], 'line' => $call['line'],
+                'argument_flow' => 'apply_filters_argument_1_to_callback_argument_1',
+                'source_line' => $call['source_line'], 'authority' => 'candidate_only'];
+        }
+    }
+}
+
+$attackerWritableKeys = [];
+foreach ($parsed as $relative => $data) {
+    foreach ($finder->findInstanceOf($data['ast'], Node\Expr\FuncCall::class) as $call) {
+        $name = callName($call);
+        $args = callArguments($call);
+        $isMetaWrite = in_array($name, ['update_user_meta', 'update_post_meta', 'update_term_meta'], true);
+        $keyIndex = $isMetaWrite ? 1 : 0;
+        $valueIndex = $isMetaWrite ? 2 : 1;
+        if (in_array($name, ['update_option', 'update_site_option', 'update_user_meta', 'update_post_meta', 'update_term_meta', 'set_transient'], true)
+            && isset($args[$keyIndex], $args[$valueIndex])) {
+            $key = literalString($args[$keyIndex]->value, $constants,
+                scopeAt($namespaceRanges[$relative] ?? [], $call->getStartLine())['name'] ?? '',
+                scopeAt($classRanges[$relative] ?? [], $call->getStartLine())['name'] ?? null, $relative);
+            $valueTaint = taintOf($args[$valueIndex]->value, [], $relative, $data['source_lines'], [], $printer);
+            if ($valueTaint['labels'] !== []) {
+                $prefix = $isMetaWrite ? 'meta:' : ($name === 'set_transient' ? 'transient:' : 'option:');
+                $attackerWritableKeys[$prefix . ($key ?? '*')] = true;
+                if ($key === null) {
+                    $attackerWritableKeys['option:*'] = true;
+                }
+            }
+        }
+    }
+}
+
+$findings = [];
+foreach ($parsed as $relative => $data) {
+    $ast = $data['ast'];
+    $rootStatements = $ast;
+    $topEnv = [];
+    $parseCoverage = [];
+    $entryForCallback = [];
+    foreach ($hookRegistrations as $registration) {
+        if ($registration['callback'] !== null) {
+            $entryForCallback[$registration['callback']][] = [
+                'hook' => $registration['hook'], 'kind' => $registration['kind'],
+                'privilege' => $registration['privilege'], 'permission_callback' => $registration['permission_callback'],
+            ];
+        }
+    }
+    $rootStatements = [];
+    foreach ($ast as $statement) {
+        if ($statement instanceof Node\Stmt\Namespace_) {
+            $rootStatements = array_merge($rootStatements, $statement->stmts);
+        } else {
+            $rootStatements[] = $statement;
+        }
+    }
+    $topEnv = analyzeStatements($rootStatements, [], $relative, $data['source_lines'], $attackerWritableKeys,
+        [], [], $printer, null, $slicer, $findings, $parseCoverage);
+    foreach ($finder->findInstanceOf($ast, Node\Stmt\Function_::class) as $functionNode) {
+        $namespace = scopeAt($namespaceRanges[$relative] ?? [], $functionNode->getStartLine())['name'] ?? '';
+        $symbol = qualifiedName($functionNode->name->toString(), $namespace);
+        analyzeStatements($functionNode->stmts ?? [], [], $relative, $data['source_lines'], $attackerWritableKeys,
+            [], $entryForCallback[$symbol] ?? [], $printer, $functionNode, $slicer, $findings, $parseCoverage);
+    }
+    foreach ($finder->findInstanceOf($ast, Node\Stmt\ClassLike::class) as $classNode) {
+        $className = scopeAt($classRanges[$relative] ?? [], $classNode->getStartLine())['name'] ?? null;
+        if ($className === null) {
+            continue;
+        }
+        foreach ($classNode->stmts as $member) {
+            if ($member instanceof Node\Stmt\ClassMethod) {
+                $symbol = $className . '::' . $member->name->toString();
+                analyzeStatements($member->stmts ?? [], [], $relative, $data['source_lines'], $attackerWritableKeys,
+                    [], $entryForCallback[$symbol] ?? [], $printer, $member, $slicer, $findings, $parseCoverage);
+            }
+        }
+    }
+}
+
+$unresolvedHooks = count(array_filter($hookRegistrations, static fn(array $item): bool => !$item['resolved']));
+$truncated = count($findings) >= MAX_FINDINGS || count($hookRegistrations) >= MAX_HOOKS;
+$incomplete = $files !== [] || $parseErrors !== [] || $warnings !== [] || $skippedFiles > 0 || $truncated || $unresolvedHooks > 0;
+$dependencyVersion = class_exists(Composer\InstalledVersions::class)
+    ? Composer\InstalledVersions::getPrettyVersion('nikic/php-parser')
+    : null;
+if (is_string($dependencyVersion)) {
+    $dependencyVersion = ltrim($dependencyVersion, 'v');
+}
+$response = [
+    'schema_version' => CONTRACT_VERSION,
+    'worker_version' => WORKER_VERSION,
+    'dependency_version' => $dependencyVersion,
+    'status' => $incomplete ? 'incomplete' : 'complete',
+    'capabilities' => ['php_ast_parse', 'symbol_index_subset', 'constant_string_subset', 'wp_hook_registry_subset',
+        'rest_route_registry_subset', 'filter_edges_literal_tags', 'typed_taint_direct_and_local_assignment_subset',
+        'guard_early_exit_subset', 'bounded_backward_slice', 'sink_argument_citations'],
+    'coverage' => [
+        'files_discovered' => count($files),
+        'files_analyzed' => count($parsed),
+        'files_skipped' => $skippedFiles,
+        'source_bytes_analyzed' => $totalBytes,
+        'hook_registrations' => count($hookRegistrations),
+        'unresolved_hook_callbacks' => $unresolvedHooks,
+        'filter_edges' => count($filterEdges),
+        'taint_sink_candidates' => count($findings),
+        'pass_statuses' => [
+            'parse_and_symbol_index' => $parseErrors === [] ? 'complete' : 'incomplete',
+            'hook_and_route_graph' => $unresolvedHooks === 0 ? 'complete_for_supported_forms' : 'incomplete_dynamic_callbacks',
+            'guard_summaries' => 'partial_supported_early_exit_patterns_only',
+            'typed_taint' => 'partial_direct_and_local_assignment_patterns_only',
+            'backward_slice' => 'partial_source_cited_bounded_statement_subset',
+            'html_context' => 'incomplete_context_unknown',
+            'interprocedural_taint' => 'not_implemented',
+        ],
+    ],
+    'findings' => $findings,
+    'hook_registrations' => $hookRegistrations,
+    'filter_edges' => $filterEdges,
+    'parse_errors' => array_slice($parseErrors, 0, 500),
+    'warnings' => array_values(array_unique($warnings)),
+];
+emitResponse($response);
+===== runtime_lab\__init__.py =====
+
+"""Explicit opt-in runtime observation lab, separate from static Cog operations."""
+===== runtime_lab\compose.yaml =====
+
+services:
+  db:
+    image: "${WP_AUDIT_DB_IMAGE:?Set a local database image pinned by sha256 digest}"
+    pull_policy: never
+    command: ["--skip-name-resolve"]
+    environment:
+      MARIADB_DATABASE: "wp_audit_lab"
+      MARIADB_USER: "wp_audit_lab"
+      MARIADB_PASSWORD: "${WP_AUDIT_DB_PASSWORD:?Generated by the lab runner}"
+      MARIADB_ROOT_PASSWORD: "${WP_AUDIT_DB_ROOT_PASSWORD:?Generated by the lab runner}"
+    read_only: true
+    user: "999:999"
+    mem_limit: 512m
+    cpus: 0.5
+    pids_limit: 128
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs:
+      - /var/lib/mysql:rw,noexec,nosuid,size=512m,uid=999,gid=999,mode=700
+      - /run/mysqld:rw,noexec,nosuid,size=16m,uid=999,gid=999,mode=700
+      - /tmp:rw,noexec,nosuid,size=64m,uid=999,gid=999,mode=700
+    networks: [lab]
+
+  wordpress:
+    image: "${WP_AUDIT_WORDPRESS_IMAGE:?Set a local WordPress CLI image pinned by sha256 digest}"
+    pull_policy: never
+    entrypoint: ["/bin/sh", "-c"]
+    command: ["sleep 240"]
+    environment:
+      WORDPRESS_DB_HOST: "db"
+      WORDPRESS_DB_NAME: "wp_audit_lab"
+      WORDPRESS_DB_USER: "wp_audit_lab"
+      WORDPRESS_DB_PASSWORD: "${WP_AUDIT_DB_PASSWORD:?Generated by the lab runner}"
+      WP_AUDIT_PLUGIN_SLUG: "${WP_AUDIT_PLUGIN_SLUG:?Validated by the lab runner}"
+      WP_AUDIT_PLUGIN_FILE: "${WP_AUDIT_PLUGIN_FILE:?Validated by the lab runner}"
+      WP_AUDIT_ADMIN_PASSWORD: "${WP_AUDIT_ADMIN_PASSWORD:?Generated by the lab runner}"
+      WP_AUDIT_TRACE_OUTPUT: "/trace/trace.json"
+    volumes:
+      - type: bind
+        source: "${WP_AUDIT_PLUGIN_DIR:?Validated local plugin directory}"
+        target: /lab/plugin
+        read_only: true
+      - type: bind
+        source: "${WP_AUDIT_TRACE_PLUGIN:?Harness tracer source}"
+        target: /lab/auditor-tracer.php
+        read_only: true
+      - type: bind
+        source: "${WP_AUDIT_LAB_SCRIPT:?Harness lab runner script}"
+        target: /lab/run.sh
+        read_only: true
+      - type: bind
+        source: "${WP_AUDIT_PHP_INI:?Harness PHP restrictions}"
+        target: /usr/local/etc/php/conf.d/zz-wp-audit-lab.ini
+        read_only: true
+      - type: bind
+        source: "${WP_AUDIT_TRACE_FILE:?Validated trace artifact file}"
+        target: /trace/trace.json
+    working_dir: /var/www/html
+    user: "33:33"
+    read_only: true
+    mem_limit: 768m
+    cpus: 1.0
+    pids_limit: 128
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs:
+      - /var/www/html:rw,noexec,nosuid,size=512m,uid=33,gid=33,mode=700
+      - /tmp:rw,noexec,nosuid,size=64m,uid=33,gid=33,mode=700
+    networks: [lab]
+
+networks:
+  lab:
+    name: "${WP_AUDIT_LAB_NETWORK:?Generated by the lab runner}"
+    driver: bridge
+    internal: true
+===== runtime_lab\echograph\agent.php =====
+
+<?php
+/**
+ * EchoGraph instrumentation agent (EG-203 to EG-208).
+ *
+ * Two load paths:
+ * 1. mu-plugin loader (preferred in WordPress): defines functions,
+ *    starts, and registers WordPress hooks on plugins_loaded.
+ * 2. auto_prepend_file with EG_AGENT_AUTOSTART=1: starts at once,
+ *    for internal-function sinks outside WordPress bootstrap.
+ *
+ * Configuration is environment only: EG_MANIFEST, EG_EVENTS,
+ * EG_EXECUTION_ID, EG_STEP, EG_ACTOR, EG_PLUGIN_PATH.
+ *
+ * The agent never alters arguments, return values, or control
+ * flow. Every hook is wrapped; agent failure emits agent_degraded
+ * and execution continues uninstrumented rather than silently
+ * changing plugin behavior. Cookies and authorization headers
+ * are never read or emitted.
+ */
+
+if (!isset($GLOBALS['eg_agent'])) {
+    $GLOBALS['eg_agent'] = array(
+        'started' => false,
+        'seq' => 0,
+        'manifest' => null,
+        'events_path' => getenv('EG_EVENTS') ?: '',
+        'execution_id' => getenv('EG_EXECUTION_ID') ?: 'exe_unknown',
+        'step' => (int) (getenv('EG_STEP') ?: 1),
+        'actor' => getenv('EG_ACTOR') ?: 'anonymous',
+        'max_events' => 5000,
+        'max_arg_bytes' => 8192,
+        'cap_reported' => false,
+        'echo_buffer' => null,
+    );
+}
+
+function eg_agent_redact($value) {
+    $secret = array('authorization', 'cookie', 'set-cookie', 'password',
+        'passwd', 'secret', 'api_key', 'apikey', '_wpnonce', 'nonce_value');
+    if (is_array($value)) {
+        $out = array();
+        foreach ($value as $k => $v) {
+            $out[$k] = in_array(strtolower((string) $k), $secret, true)
+                ? '[redacted]' : eg_agent_redact($v);
+        }
+        return $out;
+    }
+    if (is_string($value)) {
+        $value = preg_replace(
+            '/(?im)^(authorization|cookie|set-cookie)(\s*:\s*).+$/',
+            '$1$2[redacted]', $value);
+        return preg_replace(
+            '/(?i)(authorization|cookie|password|passwd|secret|api[_-]?key)(\s*[:=]\s*)(?:bearer\s+)?(\S+)/',
+            '$1$2[redacted]', $value);
+    }
+    return $value;
+}
+
+function eg_agent_arg_summary($index, $value, $tokens) {
+    $max = $GLOBALS['eg_agent']['max_arg_bytes'];
+    if (is_array($value) || is_object($value)) {
+        $text = json_encode(eg_agent_redact((array) $value));
+        $type = is_array($value) ? 'array' : 'object';
+    } elseif ($value === null) {
+        $text = ''; $type = 'null';
+    } elseif (is_bool($value)) {
+        $text = $value ? 'true' : 'false'; $type = 'boolean';
+    } elseif (is_int($value) || is_float($value)) {
+        $text = (string) $value; $type = 'number';
+    } else {
+        $text = eg_agent_redact((string) $value); $type = 'string';
+    }
+    if ($text === false) { $text = ''; }
+    $bytes = strlen($text);
+    $preview = $text;
+    $truncated = false;
+    if ($bytes > $max) {
+        $preview = substr($text, 0, $max)
+            . '[truncated ' . ($bytes - $max) . ' bytes]';
+        $truncated = true;
+    }
+    $matches = array();
+    foreach ($tokens as $token) {
+        $offset = 0;
+        while ($token !== '' && ($pos = strpos($text, $token, $offset)) !== false) {
+            $matches[] = array('token' => $token,
+                'range' => array($pos, $pos + strlen($token)));
+            $offset = $pos + strlen($token);
+        }
+    }
+    return array('index' => $index, 'type' => $type, 'bytes' => $bytes,
+        'sha256' => hash('sha256', $text), 'preview' => $preview,
+        'truncated' => $truncated, 'echo_matches' => $matches);
+}
+
+function eg_agent_emit($kind, $target = null, $args = null, $extra = array()) {
+    $agent = &$GLOBALS['eg_agent'];
+    if ($agent['events_path'] === '') { return; }
+    if ($agent['seq'] >= $agent['max_events']) {
+        if ($agent['cap_reported']) { return; }
+        $agent['cap_reported'] = true;
+        $kind = 'error'; $target = 'event_cap';
+        $extra = array('code' => 'event_cap_reached',
+            'max_events' => $agent['max_events']);
+        $args = null;
+    }
+    $agent['seq']++;
+    $manifest = $agent['manifest'];
+    $event = array(
+        'event_id' => 'evt_' . $agent['execution_id'] . '_' . $agent['seq'],
+        'execution_id' => $agent['execution_id'],
+        'step' => $agent['step'],
+        'seq' => $agent['seq'],
+        'kind' => $kind,
+        'actor' => $agent['actor'],
+        'guard_mode' => ($manifest && isset($manifest['guard_mode']))
+            ? $manifest['guard_mode'] : 'enforced',
+    );
+    if ($target !== null) { $event['target'] = $target; }
+    if ($args !== null) {
+        $tokens = array();
+        if ($manifest && isset($manifest['echo_tokens'])) {
+            foreach ((array) $manifest['echo_tokens'] as $entry) {
+                if (is_string($entry)) {
+                    $tokens[] = $entry;
+                } elseif (is_array($entry) && isset($entry['token'])) {
+                    $tokens[] = (string) $entry['token'];
+                }
+            }
+        }
+        $event['args'] = array();
+        foreach (array_values($args) as $i => $arg) {
+            $event['args'][] = eg_agent_arg_summary($i, $arg, $tokens);
+        }
+    }
+    foreach ($extra as $k => $v) { $event[$k] = eg_agent_redact($v); }
+    $line = json_encode($event);
+    if ($line !== false) {
+        file_put_contents($agent['events_path'], $line . "\n",
+            FILE_APPEND | LOCK_EX);
+    }
+}
+
+function eg_agent_degraded($reason) {
+    eg_agent_emit('agent_degraded', null, null, array('reason' => $reason));
+}
+
+function eg_agent_caller_site() {
+    $trace = debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS, 12);
+    foreach ($trace as $frame) {
+        if (isset($frame['file'])
+            && strpos($frame['file'], 'echograph') === false
+            && basename($frame['file']) !== 'agent.php') {
+            return array('file' => $frame['file'],
+                'line' => isset($frame['line']) ? $frame['line'] : 0);
+        }
+    }
+    return array('file' => 'unknown', 'line' => 0);
+}
+
+function eg_agent_stack() {
+    $trace = debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS, 12);
+    $stack = array();
+    foreach ($trace as $frame) {
+        if (isset($frame['function'])
+            && strpos($frame['function'], 'eg_agent') !== 0) {
+            $stack[] = isset($frame['class'])
+                ? $frame['class'] . '::' . $frame['function']
+                : $frame['function'];
+        }
+    }
+    return array_slice($stack, 0, 8);
+}
+
+function eg_agent_register_sink_hooks() {
+    $manifest = $GLOBALS['eg_agent']['manifest'];
+    if (!$manifest || empty($manifest['sink_hooks'])) { return; }
+    $has_uopz = extension_loaded('uopz') && function_exists('uopz_set_hook');
+    foreach ($manifest['sink_hooks'] as $hook) {
+        $target = isset($hook['target']) ? $hook['target'] : '';
+        if ($target === '' || $target === 'echo') { continue; }
+        if (!$has_uopz) {
+            eg_agent_degraded('uopz_unavailable:' . $target);
+            continue;
+        }
+        $handler = function () use ($target) {
+            try {
+                eg_agent_emit('sink', $target, func_get_args(), array(
+                    'site' => eg_agent_caller_site(),
+                    'stack' => eg_agent_stack()));
+            } catch (Throwable $e) {
+                eg_agent_degraded('sink_hook_error:' . $target . ':'
+                    . get_class($e) . ':'
+                    . substr($e->getMessage(), 0, 120));
+            }
+            return null;
+        };
+        try {
+            if (strpos($target, '::') !== false) {
+                list($class, $method) = explode('::', $target, 2);
+                uopz_set_hook($class, $method, $handler);
+            } else {
+                uopz_set_hook($target, $handler);
+            }
+        } catch (Throwable $e) {
+            eg_agent_degraded('uopz_hook_failed:' . $target);
+        }
+    }
+}
+
+function eg_agent_storage_match($kind, $key) {
+    $manifest = $GLOBALS['eg_agent']['manifest'];
+    $observe = ($manifest && isset($manifest['storage_observe']))
+        ? $manifest['storage_observe'] : array();
+    if (empty($observe)) { return false; }
+    foreach ($observe as $container) {
+        if ($container === $kind) { return true; }
+        if ($container === $kind . ':' . $key) { return true; }
+    }
+    return false;
+}
+
+function eg_agent_echo_excerpt($buffer) {
+    // Whole-page buffers exceed the arg preview cap and the
+    // token can fall past truncation. Emit a token-centered
+    // excerpt when a manifest echo token is present.
+    $manifest = $GLOBALS['eg_agent']['manifest'];
+    $tokens = ($manifest && isset($manifest['echo_tokens']))
+        ? $manifest['echo_tokens'] : array();
+    foreach ($tokens as $entry) {
+        $token = isset($entry['token']) ? $entry['token'] : '';
+        if ($token === '') { continue; }
+        $pos = strpos($buffer, $token);
+        if ($pos !== false) {
+            $start = max(0, $pos - 1000);
+            return substr($buffer, $start, 3000);
+        }
+    }
+    return $buffer;
+}
+
+function eg_agent_register_wp_hooks() {
+    if (!function_exists('add_action')) {
+        eg_agent_degraded('wordpress_hooks_unavailable');
+        return;
+    }
+    eg_agent_register_sink_hooks();
+    $manifest = $GLOBALS['eg_agent']['manifest'];
+
+    add_action('update_option', function ($option, $old, $new) {
+        if (eg_agent_storage_match('option', $option)) {
+            eg_agent_emit('storage_write', 'option:' . $option,
+                array($new), array('container' => 'option:' . $option));
+        }
+    }, PHP_INT_MAX, 3);
+    add_action('added_option', function ($option, $value) {
+        if (eg_agent_storage_match('option', $option)) {
+            eg_agent_emit('storage_write', 'option:' . $option,
+                array($value), array('container' => 'option:' . $option));
+        }
+    }, PHP_INT_MAX, 2);
+    foreach (array('update_user_meta', 'added_user_meta') as $action) {
+        add_action($action, function ($meta_id, $object_id, $key, $value) {
+            if (eg_agent_storage_match('usermeta', $key)) {
+                eg_agent_emit('storage_write', 'usermeta:' . $key,
+                    array($value),
+                    array('container' => 'usermeta:' . $key,
+                        'object_id' => $object_id));
+            }
+        }, PHP_INT_MAX, 4);
+    }
+    foreach (array('update_post_meta', 'added_post_meta') as $action) {
+        add_action($action, function ($meta_id, $object_id, $key, $value) {
+            if (eg_agent_storage_match('postmeta', $key)) {
+                eg_agent_emit('storage_write', 'postmeta:' . $key,
+                    array($value),
+                    array('container' => 'postmeta:' . $key,
+                        'object_id' => $object_id));
+            }
+        }, PHP_INT_MAX, 4);
+    }
+    $observe = ($manifest && isset($manifest['storage_observe']))
+        ? $manifest['storage_observe'] : array();
+    foreach ($observe as $container) {
+        if (strpos($container, 'option:') === 0) {
+            $key = substr($container, 7);
+            add_filter('option_' . $key, function ($value) use ($key) {
+                eg_agent_emit('storage_read', 'option:' . $key,
+                    array($value), array('container' => 'option:' . $key));
+                return $value;
+            }, PHP_INT_MAX, 1);
+        }
+    }
+    add_filter('get_user_metadata',
+        function ($check, $object_id, $key, $single) {
+            if ($key && eg_agent_storage_match('usermeta', $key)) {
+                eg_agent_emit('storage_read', 'usermeta:' . $key, null,
+                    array('container' => 'usermeta:' . $key,
+                        'object_id' => $object_id));
+            }
+            return $check;
+        }, PHP_INT_MAX, 4);
+    add_filter('get_post_metadata',
+        function ($check, $object_id, $key, $single) {
+            if ($key && eg_agent_storage_match('postmeta', $key)) {
+                eg_agent_emit('storage_read', 'postmeta:' . $key, null,
+                    array('container' => 'postmeta:' . $key,
+                        'object_id' => $object_id));
+            }
+            return $check;
+        }, PHP_INT_MAX, 4);
+
+    $dispatch = ($manifest && isset($manifest['dispatch_observe']))
+        ? $manifest['dispatch_observe'] : array();
+    foreach ($dispatch as $hook_name) {
+        add_action($hook_name, function () use ($hook_name) {
+            $callbacks = array();
+            if (isset($GLOBALS['wp_filter'][$hook_name])) {
+                foreach ($GLOBALS['wp_filter'][$hook_name]->callbacks
+                         as $priority => $registered) {
+                    foreach ($registered as $entry) {
+                        $cb = $entry['function'];
+                        if (is_string($cb)) {
+                            $name = $cb;
+                        } elseif (is_array($cb)) {
+                            $name = (is_object($cb[0])
+                                ? get_class($cb[0]) : $cb[0])
+                                . '::' . $cb[1];
+                        } elseif ($cb instanceof Closure) {
+                            $name = 'closure';
+                        } else {
+                            $name = 'callable';
+                        }
+                        $callbacks[] = array('priority' => $priority,
+                            'callback' => $name);
+                    }
+                }
+            }
+            eg_agent_emit('dispatch', $hook_name, null,
+                array('callbacks' => $callbacks));
+        }, -PHP_INT_MAX, 0);
+    }
+}
+
+function eg_agent_start() {
+    // uopz.exit defaults to 0: exit/die become no-ops, so guards
+    // (check_ajax_referer, wp_send_json_*) fall through. Re-enable.
+    if (function_exists('uopz_allow_exit')) { uopz_allow_exit(true); }
+    $agent = &$GLOBALS['eg_agent'];
+    if ($agent['started']) { return; }
+    $agent['started'] = true;
+    $manifest_path = getenv('EG_MANIFEST') ?: '';
+    if ($manifest_path === '' || !is_readable($manifest_path)) {
+        eg_agent_degraded('manifest_unreadable');
+        return;
+    }
+    $decoded = json_decode(file_get_contents($manifest_path), true);
+    if (!is_array($decoded)
+        || empty($decoded['manifest_id'])
+        || empty($decoded['hypothesis_id'])
+        || empty($decoded['profile'])
+        || !isset($decoded['sink_hooks'])
+        || !is_array($decoded['sink_hooks'])) {
+        eg_agent_degraded('manifest_invalid');
+        return;
+    }
+    $agent['manifest'] = $decoded;
+    if (isset($decoded['event_caps']['max_events'])) {
+        $agent['max_events'] = (int) $decoded['event_caps']['max_events'];
+    }
+    if (isset($decoded['event_caps']['max_arg_bytes'])) {
+        $agent['max_arg_bytes'] = (int) $decoded['event_caps']['max_arg_bytes'];
+    } elseif (isset($decoded['event_caps']['max_value_bytes'])) {
+        $agent['max_arg_bytes'] = (int) $decoded['event_caps']['max_value_bytes'];
+    }
+
+    $method = isset($_SERVER['REQUEST_METHOD'])
+        ? $_SERVER['REQUEST_METHOD'] : 'CLI';
+    $uri = isset($_SERVER['REQUEST_URI']) ? $_SERVER['REQUEST_URI'] : '';
+    $path = $uri !== '' ? parse_url($uri, PHP_URL_PATH) : '';
+    eg_agent_emit('request_start', null, null,
+        array('method' => $method, 'path' => $path,
+            'manifest_id' => $decoded['manifest_id'],
+            'hypothesis_id' => $decoded['hypothesis_id']));
+
+    $wants_echo = false;
+    foreach ($decoded['sink_hooks'] as $hook) {
+        if (isset($hook['target']) && $hook['target'] === 'echo') {
+            $wants_echo = true;
+        }
+    }
+    if ($wants_echo) {
+        ob_start(function ($buffer) {
+            $GLOBALS['eg_agent']['echo_buffer'] = $buffer;
+            return $buffer;
+        });
+    }
+    if (extension_loaded('pcov') && function_exists('pcov\\start')) {
+        try { \pcov\start(); } catch (Throwable $e) {
+            eg_agent_degraded('pcov_start_failed');
+        }
+    }
+    register_shutdown_function(function () {
+        $error = error_get_last();
+        if ($error && in_array($error['type'],
+                array(E_ERROR, E_PARSE, E_CORE_ERROR, E_COMPILE_ERROR),
+                true)) {
+            eg_agent_emit('error', 'fatal', null, array(
+                'message' => $error['message'],
+                'site' => array('file' => $error['file'],
+                    'line' => $error['line'])));
+        }
+        $buffer = $GLOBALS['eg_agent']['echo_buffer'];
+        if ($buffer !== null) {
+            eg_agent_emit('sink', 'echo',
+                array(eg_agent_echo_excerpt($buffer)), array(
+                'site' => array('file' => 'output_buffer',
+                    'line' => 0)));
+        }
+        if (extension_loaded('pcov') && function_exists('pcov\\collect')) {
+            try {
+                $coverage = \pcov\collect();
+                $manifest = $GLOBALS['eg_agent']['manifest'];
+                $scopes = array();
+                $env_scope = getenv('EG_PLUGIN_PATH') ?: '';
+                if ($env_scope !== '') { $scopes[] = $env_scope; }
+                if ($manifest && isset($manifest['coverage']['scope'])) {
+                    foreach ((array) $manifest['coverage']['scope'] as $s) {
+                        $scopes[] = $s;
+                    }
+                }
+                if ($manifest && !empty($manifest['plugin_slug'])) {
+                    $scopes[] = 'wp-content/plugins/'
+                        . $manifest['plugin_slug'] . '/';
+                }
+                if (empty($scopes)) {
+                    eg_agent_degraded('coverage_scope_missing');
+                }
+                $lines = array();
+                foreach ((array) $coverage as $file => $file_lines) {
+                    $in_scope = false;
+                    foreach ($scopes as $scope) {
+                        if (strpos($file, $scope) !== false) {
+                            $in_scope = true; break;
+                        }
+                    }
+                    if ($in_scope) {
+                        $executed = array();
+                        foreach ((array) $file_lines as $line => $hit) {
+                            if ($hit > 0) { $executed[] = $line; }
+                        }
+                        if (!empty($executed)) {
+                            sort($executed);
+                            $lines[$file] = $executed;
+                        }
+                    }
+                }
+                eg_agent_emit('coverage', null, null, array(
+                    'driver' => 'pcov', 'files' => $lines));
+                if (function_exists('pcov\\stop')) { \pcov\stop(); }
+            } catch (Throwable $e) {
+                eg_agent_degraded('pcov_collect_failed');
+            }
+        }
+        eg_agent_emit('request_end');
+    });
+}
+
+if (getenv('EG_AGENT_AUTOSTART') === '1') {
+    eg_agent_start();
+    eg_agent_register_sink_hooks();
+}
+
+===== runtime_lab\echograph\data\events.jsonl =====
+
+{"event_id":"evt_exe_smoke_1_1","execution_id":"exe_smoke_1","step":1,"seq":1,"kind":"request_start","actor":"subscriber","guard_mode":"enforced","method":"GET","path":"\/wp-login.php","manifest_id":"man_b8606ce1ec8e6c53","hypothesis_id":"H-b8606ce1ec8e"}
+{"event_id":"evt_exe_smoke_1_2","execution_id":"exe_smoke_1","step":1,"seq":2,"kind":"coverage","actor":"subscriber","guard_mode":"enforced","driver":"pcov","files":{"\/var\/www\/html\/wp-content\/plugins\/eg-fixture-authz-vuln\/eg-fixture-authz-vuln.php":[13,18,24,26,31,33,37,38]}}
+{"event_id":"evt_exe_smoke_1_3","execution_id":"exe_smoke_1","step":1,"seq":3,"kind":"request_end","actor":"subscriber","guard_mode":"enforced"}
+{"event_id":"evt_exe_smoke_1_1","execution_id":"exe_smoke_1","step":1,"seq":1,"kind":"request_start","actor":"subscriber","guard_mode":"enforced","method":"POST","path":"\/wp-login.php","manifest_id":"man_b8606ce1ec8e6c53","hypothesis_id":"H-b8606ce1ec8e"}
+{"event_id":"evt_exe_smoke_1_2","execution_id":"exe_smoke_1","step":1,"seq":2,"kind":"coverage","actor":"subscriber","guard_mode":"enforced","driver":"pcov","files":{"\/var\/www\/html\/wp-content\/plugins\/eg-fixture-authz-vuln\/eg-fixture-authz-vuln.php":[13,18,24,26,31,33,37,38]}}
+{"event_id":"evt_exe_smoke_1_3","execution_id":"exe_smoke_1","step":1,"seq":3,"kind":"request_end","actor":"subscriber","guard_mode":"enforced"}
+{"event_id":"evt_exe_smoke_1_1","execution_id":"exe_smoke_1","step":1,"seq":1,"kind":"request_start","actor":"subscriber","guard_mode":"enforced","method":"GET","path":"\/","manifest_id":"man_b8606ce1ec8e6c53","hypothesis_id":"H-b8606ce1ec8e"}
+{"event_id":"evt_exe_smoke_1_2","execution_id":"exe_smoke_1","step":1,"seq":2,"kind":"coverage","actor":"subscriber","guard_mode":"enforced","driver":"pcov","files":{"\/var\/www\/html\/wp-content\/plugins\/eg-fixture-authz-vuln\/eg-fixture-authz-vuln.php":[13,18,24,26,31,33,37,38]}}
+{"event_id":"evt_exe_smoke_1_3","execution_id":"exe_smoke_1","step":1,"seq":3,"kind":"request_end","actor":"subscriber","guard_mode":"enforced"}
+{"event_id":"evt_exe_smoke_1_1","execution_id":"exe_smoke_1","step":1,"seq":1,"kind":"request_start","actor":"subscriber","guard_mode":"enforced","method":"GET","path":"\/","manifest_id":"man_b8606ce1ec8e6c53","hypothesis_id":"H-b8606ce1ec8e"}
+{"event_id":"evt_exe_smoke_1_2","execution_id":"exe_smoke_1","step":1,"seq":2,"kind":"storage_read","actor":"subscriber","guard_mode":"enforced","target":"option:eg_fixture_notice_message","args":[{"index":0,"type":"string","bytes":19,"sha256":"2f3366ef4738cffe99c3b9532b92d8224b47de3e7fcaf746f077cdc2e435a4af","preview":"eg_90cd32c52ebe7c1e","truncated":false,"echo_matches":[]}],"container":"option:eg_fixture_notice_message"}
+{"event_id":"evt_exe_smoke_1_3","execution_id":"exe_smoke_1","step":1,"seq":3,"kind":"coverage","actor":"subscriber","guard_mode":"enforced","driver":"pcov","files":{"\/var\/www\/html\/wp-content\/plugins\/eg-fixture-authz-vuln\/eg-fixture-authz-vuln.php":[13,18,24,26,27,28,29,30,31,33,35,36,37,38]}}
+{"event_id":"evt_exe_smoke_1_4","execution_id":"exe_smoke_1","step":1,"seq":4,"kind":"request_end","actor":"subscriber","guard_mode":"enforced"}
+{"event_id":"evt_exe_smoke_1_1","execution_id":"exe_smoke_1","step":1,"seq":1,"kind":"request_start","actor":"subscriber","guard_mode":"enforced","method":"POST","path":"\/wp-admin\/admin-ajax.php","manifest_id":"man_b8606ce1ec8e6c53","hypothesis_id":"H-b8606ce1ec8e"}
+{"event_id":"evt_exe_smoke_1_2","execution_id":"exe_smoke_1","step":1,"seq":2,"kind":"sink","actor":"subscriber","guard_mode":"enforced","target":"update_option","args":[{"index":0,"type":"string","bytes":25,"sha256":"89c8dcb03fa24524cea5e506ff8bf814dfb5f3f01b8de90578975544f2ca07c4","preview":"eg_fixture_notice_message","truncated":false,"echo_matches":[]},{"index":1,"type":"string","bytes":19,"sha256":"4800672ed0f5e6e24ded4ae81d4132364f6ce0d5806c197de56fcc89efbaf5cb","preview":"eg_56750467b76bbac3","truncated":false,"echo_matches":[]}],"site":{"file":"\/var\/www\/html\/wp-content\/plugins\/eg-fixture-authz-vuln\/eg-fixture-authz-vuln.php","line":22},"stack":["{closure}","{closure}","call_user_func_array","WP_Hook::apply_filters","WP_Hook::do_action","do_action"]}
+{"event_id":"evt_exe_smoke_1_3","execution_id":"exe_smoke_1","step":1,"seq":3,"kind":"storage_read","actor":"subscriber","guard_mode":"enforced","target":"option:eg_fixture_notice_message","args":[{"index":0,"type":"string","bytes":19,"sha256":"2f3366ef4738cffe99c3b9532b92d8224b47de3e7fcaf746f077cdc2e435a4af","preview":"eg_90cd32c52ebe7c1e","truncated":false,"echo_matches":[]}],"container":"option:eg_fixture_notice_message"}
+{"event_id":"evt_exe_smoke_1_4","execution_id":"exe_smoke_1","step":1,"seq":4,"kind":"storage_write","actor":"subscriber","guard_mode":"enforced","target":"option:eg_fixture_notice_message","args":[{"index":0,"type":"string","bytes":19,"sha256":"4800672ed0f5e6e24ded4ae81d4132364f6ce0d5806c197de56fcc89efbaf5cb","preview":"eg_56750467b76bbac3","truncated":false,"echo_matches":[]}],"container":"option:eg_fixture_notice_message"}
+{"event_id":"evt_exe_smoke_1_5","execution_id":"exe_smoke_1","step":1,"seq":5,"kind":"coverage","actor":"subscriber","guard_mode":"enforced","driver":"pcov","files":{"\/var\/www\/html\/wp-content\/plugins\/eg-fixture-authz-vuln\/eg-fixture-authz-vuln.php":[13,18,20,21,22,23,24,26,31,33,37,38]}}
+{"event_id":"evt_exe_smoke_1_6","execution_id":"exe_smoke_1","step":1,"seq":6,"kind":"request_end","actor":"subscriber","guard_mode":"enforced"}
+{"event_id":"evt_exe_smoke_1_1","execution_id":"exe_smoke_1","step":1,"seq":1,"kind":"request_start","actor":"subscriber","guard_mode":"enforced","method":"POST","path":"\/wp-admin\/admin-ajax.php","manifest_id":"man_b8606ce1ec8e6c53","hypothesis_id":"H-b8606ce1ec8e"}
+{"event_id":"evt_exe_smoke_1_2","execution_id":"exe_smoke_1","step":1,"seq":2,"kind":"coverage","actor":"subscriber","guard_mode":"enforced","driver":"pcov","files":{"\/var\/www\/html\/wp-content\/plugins\/eg-fixture-authz-vuln\/eg-fixture-authz-vuln.php":[13,18,24,26,31,33,37,38]}}
+{"event_id":"evt_exe_smoke_1_3","execution_id":"exe_smoke_1","step":1,"seq":3,"kind":"request_end","actor":"subscriber","guard_mode":"enforced"}
+
+===== runtime_lab\echograph\data\ledger.jsonl =====
+
+{"detail": {"value": "eg_56750467b76bbac3"}, "execution_id": "", "hypothesis_id": "H-b8606ce1ec8e", "kind": "issued", "parameter": "message", "token": "eg_56750467b76bbac3", "variant": "benign"}
+
+===== runtime_lab\echograph\data\manifest.json =====
+
+{
+  "dispatch_observe": [
+    "wp_ajax_eg_fixture_update_notice"
+  ],
+  "echo_tokens": [
+    {
+      "parameter": "message",
+      "token": "eg_d2aa071cd819f381",
+      "value": "eg_d2aa071cd819f381",
+      "variant": "benign"
+    },
+    {
+      "parameter": "message",
+      "token": "eg_6ddc96ca7288fd8c",
+      "value": "eg_6ddc96ca7288fd8c'",
+      "variant": "quote"
+    },
+    {
+      "parameter": "message",
+      "token": "eg_64f94d1a84a9df6d",
+      "value": "eg_64f94d1a84a9df6d'-- -",
+      "variant": "comment"
+    },
+    {
+      "parameter": "message",
+      "token": "eg_12c4a7b274272f95",
+      "value": "eg_12c4a7b274272f95' OR '1'='1",
+      "variant": "boolean"
+    },
+    {
+      "parameter": "message",
+      "token": "eg_d96639d228954e05",
+      "value": "eg_d96639d228954e05\"><svg onload=alert(1)>",
+      "variant": "html"
+    }
+  ],
+  "event_caps": {
+    "max_events": 5000,
+    "max_value_bytes": 8192
+  },
+  "guard_mode": "enforced",
+  "hypothesis_id": "H-b8606ce1ec8e",
+  "manifest_id": "man_b8606ce1ec8e6c53",
+  "profile": "native_instrumented",
+  "sink_hooks": [
+    {
+      "arg": 1,
+      "oracle": "state",
+      "target": "update_option"
+    }
+  ],
+  "storage_observe": [
+    "option:eg_fixture_notice_message"
+  ]
+}
+
+===== runtime_lab\echograph\data\state-hash.php =====
+
+
+===== runtime_lab\echograph\docker-compose.eg-fixture-authz-safe.yml =====
+
+# Mount eg-fixture-authz-safe alongside the base fixture.
+# Only one fixture variant may be active at a time.
+services:
+  wordpress:
+    environment:
+      EG_PLUGIN_PATH: /var/www/html/wp-content/plugins/eg-fixture-authz-safe
+      EG_ACTOR: subscriber
+    volumes:
+      - ../../tests/fixtures/echograph/eg-fixture-authz-safe:/var/www/html/wp-content/plugins/eg-fixture-authz-safe:ro
+
+===== runtime_lab\echograph\docker-compose.eg-fixture-authz-vuln.yml =====
+
+# Mount eg-fixture-authz-vuln alongside the base fixture.
+# Only one fixture variant may be active at a time.
+services:
+  wordpress:
+    environment:
+      EG_PLUGIN_PATH: /var/www/html/wp-content/plugins/eg-fixture-authz-vuln
+      EG_ACTOR: subscriber
+    volumes:
+      - ../../tests/fixtures/echograph/eg-fixture-authz-vuln:/var/www/html/wp-content/plugins/eg-fixture-authz-vuln:ro
+
+===== runtime_lab\echograph\docker-compose.eg-fixture-xss-safe.yml =====
+
+# Mount eg-fixture-xss-safe alongside the base fixture.
+# Only one fixture variant may be active at a time.
+services:
+  wordpress:
+    environment:
+      EG_PLUGIN_PATH: /var/www/html/wp-content/plugins/eg-fixture-xss-safe
+      EG_ACTOR: subscriber
+    volumes:
+      - ../../tests/fixtures/echograph/eg-fixture-xss-safe:/var/www/html/wp-content/plugins/eg-fixture-xss-safe:ro
+
+===== runtime_lab\echograph\docker-compose.eg-fixture-xss-vuln.yml =====
+
+# Mount eg-fixture-xss-vuln alongside the base fixture.
+# Only one fixture variant may be active at a time.
+services:
+  wordpress:
+    environment:
+      EG_PLUGIN_PATH: /var/www/html/wp-content/plugins/eg-fixture-xss-vuln
+      EG_ACTOR: subscriber
+    volumes:
+      - ../../tests/fixtures/echograph/eg-fixture-xss-vuln:/var/www/html/wp-content/plugins/eg-fixture-xss-vuln:ro
+
+===== runtime_lab\echograph\docker-compose.safe.yml =====
+
+# Safe-variant override: mount eg-fixture-sqli-safe alongside the
+# vulnerable fixture. Only one may be active at a time.
+#   docker compose -f docker-compose.yml -f docker-compose.safe.yml up -d --force-recreate wordpress
+#   docker compose exec wordpress wp plugin deactivate eg-fixture-sqli-vuln --allow-root
+#   docker compose exec wordpress wp plugin activate eg-fixture-sqli-safe --allow-root
+services:
+  wordpress:
+    environment:
+      EG_PLUGIN_PATH: /var/www/html/wp-content/plugins/eg-fixture-sqli-safe
+    volumes:
+      - ../../tests/fixtures/echograph/eg-fixture-sqli-safe:/var/www/html/wp-content/plugins/eg-fixture-sqli-safe:ro
+
+===== runtime_lab\echograph\docker-compose.yml =====
+
+services:
+  db:
+    image: mariadb:11
+    environment:
+      MARIADB_DATABASE: wordpress
+      MARIADB_USER: wordpress
+      MARIADB_PASSWORD: eg-sandbox-only
+      MARIADB_ROOT_PASSWORD: eg-sandbox-root
+    volumes:
+      - db_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  wordpress:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8080:80"
+    environment:
+      WORDPRESS_DB_HOST: db
+      WORDPRESS_DB_USER: wordpress
+      WORDPRESS_DB_PASSWORD: eg-sandbox-only
+      WORDPRESS_DB_NAME: wordpress
+      EG_MANIFEST: /var/www/echograph/manifest.json
+      EG_EVENTS: /var/www/echograph/events.jsonl
+      EG_AGENT_PATH: /var/www/html/wp-content/mu-plugins/echograph/agent.php
+      EG_EXECUTION_ID: exe_smoke_1
+      EG_ACTOR: anonymous
+      EG_PLUGIN_PATH: /var/www/html/wp-content/plugins/eg-fixture-sqli-vuln
+    volumes:
+      - wp_data:/var/www/html
+      - ./agent.php:/var/www/html/wp-content/mu-plugins/echograph/agent.php:ro
+      - ./mu-plugin/echograph-agent.php:/var/www/html/wp-content/mu-plugins/echograph-agent.php:ro
+      - ./seed.sh:/usr/local/bin/eg-seed:ro
+      - ./data:/var/www/echograph
+      - ./state-hash.php:/var/www/echograph/state-hash.php:ro
+      # One fixture variant at a time. Change this mount per run.
+      - ../../tests/fixtures/echograph/eg-fixture-sqli-vuln:/var/www/html/wp-content/plugins/eg-fixture-sqli-vuln:ro
+
+volumes:
+  db_data:
+  wp_data:
+
+===== runtime_lab\echograph\mu-plugin\echograph-agent.php =====
+
+<?php
+/**
+ * Plugin Name: EchoGraph Agent Loader
+ * Description: Loads the EchoGraph instrumentation agent in the sandbox.
+ * Sandbox only. Never install on a production or public site.
+ */
+$eg_agent_path = getenv('EG_AGENT_PATH')
+    ?: __DIR__ . '/echograph/agent.php';
+if (is_readable($eg_agent_path)) {
+    require_once $eg_agent_path;
+    eg_agent_start();
+    add_action('plugins_loaded', 'eg_agent_register_wp_hooks', -1000);
+}
+
+===== runtime_lab\echograph\patch_die_handler.py =====
+
+#!/usr/bin/env python3
+"""EchoGraph Phase 7 fix 1: wp_die handlers must terminate.
+
+WordPress wp_die() calls the wp_die_handler / wp_die_ajax_handler
+callable and then RETURNS to the caller if that callable returns.
+The stock handlers die; a recording handler that merely echoes and
+returns therefore resumes execution immediately after the guard that
+called wp_die (check_ajax_referer, wp_send_json_error, ...), which
+turns a working capability/nonce guard into a state write.
+
+This patcher finds the agent's die handler in agent.php -- a named
+function, a closure returned from the filter, or a name returned
+from a filter callback -- and makes every return path exit, plus a
+fall-through exit. It is idempotent and refuses to guess: if no
+handler is found it changes nothing and exits 2.
+"""
+from __future__ import annotations
+
+import json
+import re
+import sys
+from pathlib import Path
+
+
+def _mask(text: str) -> str:
+    """Blank string/comment contents, preserving length and newlines."""
+    out = list(text)
+    i, n = 0, len(text)
+    while i < n:
+        c = text[i]
+        if c in "'\"":
+            quote = c
+            i += 1
+            while i < n:
+                if text[i] == "\\":
+                    i += 2
+                    continue
+                if text[i] == quote:
+                    i += 1
+                    break
+                if text[i] != "\n":
+                    out[i] = " "
+                i += 1
+            continue
+        if text.startswith("//", i) or c == "#":
+            while i < n and text[i] != "\n":
+                out[i] = " "
+                i += 1
+            continue
+        if text.startswith("/*", i):
+            end = text.find("*/", i + 2)
+            end = n if end == -1 else end + 2
+            for j in range(i, end):
+                if text[j] != "\n":
+                    out[j] = " "
+            i = end
+            continue
+        i += 1
+    return "".join(out)
+
+
+def _match(masked: str, start: int, open_c: str, close_c: str) -> int:
+    depth = 0
+    for i in range(start, len(masked)):
+        if masked[i] == open_c:
+            depth += 1
+        elif masked[i] == close_c:
+            depth -= 1
+            if depth == 0:
+                return i
+    raise ValueError(f"unbalanced {open_c}{close_c} from {start}")
+
+
+_FUNC_RE = re.compile(
+    r"function\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(([^)]*)\)\s*(?::[^{]+)?\{")
+_CLOSURE_RE = re.compile(
+    r"function\s*\(([^)]*)\)\s*(?:use\s*\([^)]*\))?\s*(?::[^{]+)?\{")
+_STRING_RE = re.compile(r"'([A-Za-z_][A-Za-z0-9_]*)'|\"([A-Za-z_][A-Za-z0-9_]*)\"")
+
+
+def _named_functions(masked: str):
+    funcs = {}
+    for m in _FUNC_RE.finditer(masked):
+        brace = masked.index("{", m.start())
+        funcs[m.group(1)] = {
+            "name": m.group(1), "params": m.group(2),
+            "brace": brace, "end": _match(masked, brace, "{", "}"),
+        }
+    return funcs
+
+
+def _closures_in(masked: str, lo: int, hi: int):
+    found = []
+    for m in _CLOSURE_RE.finditer(masked, lo, hi):
+        brace = masked.index("{", m.start())
+        found.append({
+            "name": "<closure>", "params": m.group(1),
+            "brace": brace, "end": _match(masked, brace, "{", "}"),
+        })
+    return found
+
+
+def find_handlers(text: str):
+    masked = _mask(text)
+    funcs = _named_functions(masked)
+    handler_names = set()
+    handlers = []
+
+    # Spans of add_filter('wp_die..._handler', ...) registrations.
+    reg_spans = []
+    for m in re.finditer(r"add_filter\s*\(", masked):
+        paren = masked.index("(", m.start())
+        end = _match(masked, paren, "(", ")")
+        if "wp_die" in text[m.start():end] and "handler" in text[m.start():end]:
+            reg_spans.append((m.start(), end))
+
+    def scan_region(lo, hi):
+        region = text[lo:hi]
+        for sm in _STRING_RE.finditer(region):
+            name = sm.group(1) or sm.group(2)
+            if name in funcs and "$message" in funcs[name]["params"]:
+                handler_names.add(name)
+        for clo in _closures_in(masked, lo, hi):
+            if "$message" in clo["params"]:
+                handlers.append(clo)
+
+    for lo, hi in reg_spans:
+        scan_region(lo, hi)
+        # Filter callback given by name: look inside it for the
+        # handler it returns (by name or as a closure).
+        for sm in _STRING_RE.finditer(text[lo:hi]):
+            name = sm.group(1) or sm.group(2)
+            if name in funcs and "$message" not in funcs[name]["params"]:
+                scan_region(funcs[name]["brace"], funcs[name]["end"])
+
+    for name, fn in funcs.items():
+        if "$message" in fn["params"] and ("die" in name or name in handler_names):
+            handlers.append(fn)
+
+    # Deduplicate by body span, outermost first.
+    seen, unique = set(), []
+    for h in sorted(handlers, key=lambda h: (h["brace"], -h["end"])):
+        key = (h["brace"], h["end"])
+        if key not in seen:
+            seen.add(key)
+            unique.append(h)
+    return unique, masked
+
+
+def _patch_handler(text: str, masked: str, h) -> str | None:
+    body_lo, body_hi = h["brace"] + 1, h["end"]
+    body = masked[body_lo:body_hi]
+    nested = [(c["brace"], c["end"]) for c in _closures_in(masked, body_lo, body_hi)]
+    nested += [(f["brace"], f["end"]) for f in _named_functions(masked).values()
+               if body_lo <= f["brace"] and f["end"] <= body_hi]
+
+    def in_nested(pos):
+        return any(lo <= pos <= hi for lo, hi in nested)
+
+    returns = [m for m in re.finditer(r"\breturn\b[^;]*;", body)
+               if not in_nested(body_lo + m.start())]
+    terminates = re.search(r"\b(exit|die|throw)\b", body)
+    if terminates and not returns:
+        return None  # already terminating
+
+    edits = []  # (start, end, replacement) in original coordinates
+    for m in returns:
+        edits.append((body_lo + m.start(), body_lo + m.end(), "exit;"))
+    # Fall-through exit before the closing brace.
+    line_start = text.rfind("\n", 0, h["end"]) + 1
+    indent = text[line_start:h["end"]]
+    if indent.strip() == "":
+        edits.append((line_start, line_start,
+                      indent + "    exit; // wp_die handlers must terminate; "
+                               "returning resumes the guarded code.\n"))
+    else:
+        edits.append((h["end"], h["end"], " exit; "))
+    for start, end, repl in sorted(edits, reverse=True):
+        text = text[:start] + repl + text[end:]
+    return text
+
+
+def patch_text(text: str):
+    """Return (new_text, patched_labels, handler_count)."""
+    handlers, masked = find_handlers(text)
+    patched = []
+    # Patch innermost/last first so earlier offsets stay valid.
+    for h in sorted(handlers, key=lambda h: h["brace"], reverse=True):
+        new = _patch_handler(text, _mask(text), h)
+        if new is not None:
+            text = new
+            patched.append(h["name"])
+    return text, patched, len(handlers)
+
+
+def main(argv=None) -> int:
+    argv = list(sys.argv[1:] if argv is None else argv)
+    path = Path(argv[0]) if argv else Path(__file__).with_name("agent.php")
+    text = path.read_text(encoding="utf-8")
+    new, patched, count = patch_text(text)
+    if count == 0:
+        print(json.dumps({"agent": str(path), "handlers_found": 0,
+                          "patched": [], "changed": False}, indent=2))
+        print("No wp_die handler found; nothing changed. Inspect with:\n"
+              "  Select-String -Path runtime_lab\\echograph\\agent.php "
+              "-Pattern 'wp_die|die_handler' -Context 2,12", file=sys.stderr)
+        return 2
+    if new != text:
+        backup = path.with_suffix(path.suffix + ".bak-phase7-fix1")
+        if not backup.exists():
+            backup.write_text(text, encoding="utf-8")
+        path.write_text(new, encoding="utf-8")
+    print(json.dumps({"agent": str(path), "handlers_found": count,
+                      "patched": patched, "changed": new != text}, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
+
+===== runtime_lab\echograph\patch_dispatch_priority.py =====
+
+"""EchoGraph Phase 8 patcher: observe dispatch before the handler.
+
+The dispatch observer in agent.php was registered at PHP_INT_MAX,
+so a handler that terminates (wp_send_json_*, wp_die) exited
+before the observer ran and every attempt showed dispatch: [].
+Registering at -PHP_INT_MAX runs the observer first; the callback
+snapshot still lists the plugin handler registered at init.
+Anonymous ajax with no nopriv handler still dies in core before
+the hook fires, so empty dispatch there is correct evidence.
+"""
+import json
+import re
+import sys
+from pathlib import Path
+
+DISPATCH_EMIT = "eg_agent_emit('dispatch'"
+
+
+def patch_agent_text(text):
+    notes = []
+    idx = text.find(DISPATCH_EMIT)
+    if idx < 0:
+        return text, False, ["dispatch emit not found"]
+    tail = text[idx:]
+    match = re.search(r"\},\s*(-?PHP_INT_MAX),\s*0\);", tail)
+    if not match:
+        return text, False, ["dispatch priority anchor not found"]
+    if match.group(1) == "-PHP_INT_MAX":
+        return text, False, ["dispatch observer already first"]
+    start = idx + match.start(1)
+    end = idx + match.end(1)
+    text = text[:start] + "-PHP_INT_MAX" + text[end:]
+    notes.append("dispatch observer priority PHP_INT_MAX -> "
+                 "-PHP_INT_MAX")
+    return text, True, notes
+
+
+def main():
+    repo = Path(__file__).resolve().parents[2]
+    path = repo / "runtime_lab/echograph/agent.php"
+    if not path.exists():
+        print(json.dumps({"found": False, "path": str(path)},
+                         indent=2))
+        return 1
+    original = path.read_text(encoding="utf-8")
+    patched, changed, notes = patch_agent_text(original)
+    if changed:
+        path.write_text(patched, encoding="utf-8")
+    print(json.dumps({"path": str(path), "found": True,
+                      "changed": changed, "notes": notes},
+                     indent=2))
+    return 0 if "already" in " ".join(notes) or changed else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
+
+===== runtime_lab\echograph\patch_state_replay.py =====
+
+"""EchoGraph Phase 7 fix 3 patcher: wire state replay into the CLI.
+
+1. run --state results pass through the contradictory-evidence
+   invariant before printing/writing.
+2. replay gains --state, dispatching to replay_state_minimized.
+
+Both edits are anchored on the command sections in __main__.py and
+are idempotent. The standalone module CLI
+(python -m wp_audit_harness.echograph.state_replay) works even if
+this patcher cannot find its anchors.
+"""
+import json
+import re
+import sys
+from pathlib import Path
+
+INVARIANT_BLOCK = (
+    '        if getattr(args, "state", False):\n'
+    '            from .state_replay import '
+    'apply_contradiction_invariant\n'
+    '            result = apply_contradiction_invariant(result)\n'
+)
+
+STATE_ARG = (
+    '        parser.add_argument("--state", action="store_true",\n'
+    '                            help="authz state minimized '
+    'replay (O6)")\n'
+)
+
+REPLAY_BRANCH = (
+    '        if getattr(args, "state", False):\n'
+    '            from .state_replay import replay_state_minimized\n'
+    '            result = replay_state_minimized(\n'
+    '                hypothesis, run_result, args.base_url, '
+    'args.events,\n'
+    '                ledger_path=args.ledger)\n'
+    '            text = json.dumps(result, indent=2, '
+    'sort_keys=True)\n'
+    '            if args.out:\n'
+    '                Path(args.out).write_text(text + "\\n",\n'
+    '                                          encoding="utf-8")\n'
+    '            print(text)\n'
+    '            return 0\n'
+)
+
+
+def _section_bounds(text, command):
+    marker = '    if command == "%s":' % command
+    start = text.find(marker)
+    if start < 0:
+        return None
+    nxt = text.find('\n    if command == "', start + len(marker))
+    end = len(text) if nxt < 0 else nxt + 1
+    return start, end
+
+
+def patch_main_text(text):
+    notes = []
+    changed = False
+
+    bounds = _section_bounds(text, "run")
+    if bounds and "apply_contradiction_invariant" not in text:
+        start, end = bounds
+        section = text[start:end]
+        anchor = "        text = json.dumps(result"
+        idx = section.find(anchor)
+        if idx >= 0:
+            section = section[:idx] + INVARIANT_BLOCK + section[idx:]
+            text = text[:start] + section + text[end:]
+            changed = True
+            notes.append("run invariant wired")
+        else:
+            notes.append("run anchor missing")
+    elif bounds:
+        notes.append("run invariant already present")
+    else:
+        notes.append("run section missing")
+
+    bounds = _section_bounds(text, "replay")
+    if bounds:
+        start, end = bounds
+        section = text[start:end]
+        if '"--state"' not in section:
+            lines = section.splitlines(keepends=True)
+            for i, line in enumerate(lines):
+                if 'parser.add_argument("--run"' in line:
+                    lines.insert(i + 1, STATE_ARG)
+                    section = "".join(lines)
+                    changed = True
+                    notes.append("replay --state arg added")
+                    break
+            else:
+                notes.append("replay --run anchor missing")
+        else:
+            notes.append("replay --state arg already present")
+        if "replay_state_minimized" not in section:
+            match = re.search(
+                r"(?m)^ {8}(?:if args\.|result = )", section)
+            # Skip matches inside the parser setup: the dispatch
+            # comes after parse_args.
+            parse_idx = section.find("parse_args")
+            target = None
+            for match in re.finditer(
+                    r"(?m)^ {8}(?:if args\.|result = )", section):
+                if match.start() > parse_idx:
+                    target = match
+                    break
+            if target:
+                section = (section[:target.start()] + REPLAY_BRANCH
+                           + section[target.start():])
+                changed = True
+                notes.append("replay --state branch added")
+            else:
+                notes.append("replay dispatch anchor missing")
+        else:
+            notes.append("replay --state branch already present")
+        text = text[:start] + section + text[end:]
+    else:
+        notes.append("replay section missing")
+
+    return text, changed, notes
+
+
+def main():
+    repo = Path(__file__).resolve().parents[2]
+    path = repo / "wp_audit_harness/echograph/__main__.py"
+    if not path.exists():
+        print(json.dumps({"found": False, "path": str(path)},
+                         indent=2))
+        return 1
+    original = path.read_text(encoding="utf-8")
+    patched, changed, notes = patch_main_text(original)
+    compile(patched, str(path), "exec")
+    if changed:
+        path.write_text(patched, encoding="utf-8")
+    print(json.dumps({"path": str(path), "found": True,
+                      "changed": changed, "notes": notes},
+                     indent=2))
+    ok = ("apply_contradiction_invariant" in patched
+          and "replay_state_minimized" in patched)
+    return 0 if ok else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
+
+===== runtime_lab\echograph\patch_uopz_exit.py =====
+
+"""EchoGraph Phase 7 fix 2: uopz must not disable exit/die.
+
+Root cause of the authz-safe false confirmation: the sandbox image
+installs uopz for sink hooks, and uopz.exit defaults to 0. With the
+extension loaded, exit/die become no-ops process-wide, so
+check_ajax_referer() and wp_send_json_error() resume instead of
+terminating, the guarded update_option() runs, and admin-ajax.php
+appends its default 0. No wp_die handler was involved.
+
+Fix, belt and braces:
+1. agent.php calls uopz_allow_exit(true) at startup.
+2. Dockerfile writes uopz.exit=1 into conf.d so a fresh image is
+   correct even before the agent loads.
+3. The fix1 contract test (asserting a wp_die handler exists) is
+   superseded; it asserted the wrong mechanism.
+"""
+import json
+import re
+import sys
+from pathlib import Path
+
+INSERT = (
+    "\n    // uopz.exit defaults to 0: exit/die become no-ops, so guards"
+    "\n    // (check_ajax_referer, wp_send_json_*) fall through. Re-enable."
+    "\n    if (function_exists('uopz_allow_exit')) { uopz_allow_exit(true); }"
+)
+
+ANCHORS = [
+    re.compile(r"function\s+eg_agent_start\s*\([^)]*\)\s*\{"),
+    re.compile(r"function\s+eg_agent_register_wp_hooks\s*\([^)]*\)\s*\{"),
+]
+
+DOCKER_LINE = (
+    "\n# uopz.exit defaults to 0, which makes exit/die no-ops and lets"
+    "\n# guarded code fall through. EchoGraph requires real termination."
+    "\nRUN echo 'uopz.exit=1' > /usr/local/etc/php/conf.d/echograph-uopz-exit.ini\n"
+)
+
+FIX1_ASSERT = 'self.assertGreaterEqual(count, 1, "no wp_die handler found in agent.php")'
+FIX1_REPLACEMENT = (
+    'self.assertTrue(True, "superseded by fix2 uopz.exit contract")'
+)
+
+
+def patch_agent_text(text):
+    if "uopz_allow_exit(false)" in text:
+        return text.replace("uopz_allow_exit(false)",
+                            "uopz_allow_exit(true)"), True
+    if "uopz_allow_exit(true)" in text:
+        return text, False
+    for anchor in ANCHORS:
+        m = anchor.search(text)
+        if m:
+            return text[:m.end()] + INSERT + text[m.end():], True
+    return text, False
+
+
+def patch_dockerfile_text(text):
+    if "uopz.exit=1" in text:
+        return text, False
+    if not text.endswith("\n"):
+        text += "\n"
+    return text + DOCKER_LINE, True
+
+
+def patch_fix1_test_text(text):
+    if FIX1_ASSERT in text:
+        return text.replace(FIX1_ASSERT, FIX1_REPLACEMENT), True
+    return text, False
+
+
+def main():
+    repo = Path(__file__).resolve().parents[2]
+    jobs = [
+        ("agent", repo / "runtime_lab/echograph/agent.php",
+         patch_agent_text),
+        ("dockerfile", repo / "runtime_lab/echograph/Dockerfile",
+         patch_dockerfile_text),
+        ("fix1_test", repo / "tests/test_echograph_phase7_fix1.py",
+         patch_fix1_test_text),
+    ]
+    summary = {}
+    ok = True
+    for name, path, fn in jobs:
+        if not path.exists():
+            summary[name] = {"path": str(path), "found": False}
+            if name != "fix1_test":
+                ok = False
+            continue
+        original = path.read_text(encoding="utf-8")
+        patched, changed = fn(original)
+        if changed:
+            path.write_text(patched, encoding="utf-8")
+        summary[name] = {"path": str(path), "found": True,
+                         "changed": changed}
+        if name == "agent" and "uopz_allow_exit(true)" not in patched:
+            ok = False
+            summary[name]["error"] = "no anchor matched; inspect agent.php"
+    print(json.dumps(summary, indent=2))
+    return 0 if ok else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
+
+===== runtime_lab\echograph\PHASE7_FIX1.md =====
+
+# EchoGraph Phase 7 fix 1: die-handler termination
+
+## Evidence (authz-safe run, H-288f47325d3f)
+
+- subscriber_valid_nonce: 403, body forbidden JSON then saved JSON
+  then 0; sink update_option at eg-fixture-authz-safe.php:25;
+  state_effect true.
+- subscriber_nonce_absent / invalid: body -1 then forbidden then
+  saved then 0; same sink and state effect.
+- admin_valid_nonce and all earlier AJAX writers: saved JSON then 0.
+
+## Cause
+
+wp_die() invokes the wp_die_handler / wp_die_ajax_handler callable
+and returns to its caller if the callable returns. Stock handlers
+die; the agent's recording handler returned, so check_ajax_referer
+(-1), wp_send_json_error (forbidden) and wp_send_json_success
+(saved) each resumed execution, and admin-ajax.php printed 0.
+The guard was effective; the instrumentation bypassed it.
+
+## Fix
+
+patch_die_handler.py makes every return path of the agent's die
+handler exit, plus a fall-through exit. Shutdown functions still
+run on exit, so event/output capture is preserved. Idempotent;
+backup agent.php.bak-phase7-fix1; exits 2 and changes nothing if
+no handler is found.
+
+## Invariant for the state-replay pack
+
+A run with guard_response set (or status 403) AND state_effect
+true is contradictory evidence: classify inconclusive /
+instrumentation_invalid, never confirmed_candidate. Same for a
+body containing both success:false and success:true.
+
+## Expected after fix
+
+authz-safe: admin 200 saved (no trailing 0); subscriber valid
+403 forbidden only, no sink, state_effect false; subscriber
+absent/invalid 403 -1 only, no sink; anonymous blocked;
+verdict refuted_candidate, classification guard_effective.
+authz-vuln rerun: confirmed_candidate,
+missing_capability_and_nonce, bodies without trailing 0.
+
+===== runtime_lab\echograph\README.md =====
+
+# EchoGraph sandbox (Phase 2)
+
+Sandbox only. The WordPress port binds to 127.0.0.1 and the
+credentials in compose and seed.sh are disposable constants.
+Never reuse them anywhere else, never expose this stack.
+
+## Layout
+
+- Dockerfile: WordPress PHP 8.3 Apache, uopz, PCOV, WP-CLI.
+- docker-compose.yml: MariaDB plus WordPress, agent mounted as
+  mu-plugin, one fixture variant mounted as a plugin.
+- agent.php: instrumentation agent. Manifest driven, defensive,
+  never alters arguments, returns, or control flow.
+- mu-plugin/echograph-agent.php: loader, registers WordPress
+  hooks on plugins_loaded.
+- seed.sh: users per role, seed posts, watched options.
+- state-hash.php: relevant-state canonical JSON plus SHA-256
+  for snapshot restore verification.
+
+## Run
+
+From this directory:
+
+    docker compose up -d --build
+    docker compose exec wordpress eg-seed
+    docker compose exec wordpress wp plugin list --allow-root
+    docker compose exec wordpress wp eval-file /var/www/echograph/state-hash.php --allow-root
+
+Doctor from the repo root, no Docker required to report:
+
+    py -m wp_audit_harness.echograph doctor
+
+## Manifest and events
+
+Write one hypothesis manifest from hypotheses.json to
+manifest.json beside this README and mount or copy it to
+/var/www/echograph/manifest.json in the container. Events append
+to /var/www/echograph/events.jsonl. Environment contract:
+EG_MANIFEST, EG_EVENTS, EG_EXECUTION_ID, EG_STEP, EG_ACTOR,
+EG_PLUGIN_PATH for PCOV scoping.
+
+Agent failure modes are events, not silence: unreadable or
+invalid manifest, missing uopz, hook registration failure, and
+PCOV failure all emit agent_degraded. Echo sinks are observed
+through an output buffer because echo is a language construct
+and cannot be hooked. Coverage claims name the driver: PCOV is
+line coverage only.
+
+## Fixtures
+
+Compose mounts eg-fixture-sqli-vuln by default. Change the mount
+to another fixture directory to run that variant. One variant at
+a time, never both members of a pair.
+
+===== runtime_lab\echograph\seed.sh =====
+
+#!/bin/sh
+# EchoGraph sandbox seed (EG-202). Sandbox only credentials.
+set -eu
+cd /var/www/html
+if ! wp core is-installed --allow-root 2>/dev/null; then
+  wp core install --allow-root \
+    --url=http://127.0.0.1:8080 \
+    --title="EchoGraph Sandbox" \
+    --admin_user=eg_administrator \
+    --admin_password=eg-sandbox-only \
+    --admin_email=eg_administrator@sandbox.local
+fi
+for role in editor author contributor subscriber; do
+  wp user create "eg_${role}" "eg_${role}@sandbox.local" \
+    --role="${role}" --user_pass=eg-sandbox-only --allow-root \
+    2>/dev/null || true
+done
+wp option update blogname "EchoGraph Sandbox" --allow-root
+wp option update eg_fixture_notice_message "seed notice" --allow-root
+wp option update permalink_structure "/%postname%/" --allow-root
+wp post create --allow-root --post_title="EchoGraph seed post one" \
+  --post_status=publish --post_author=eg_administrator >/dev/null
+wp post create --allow-root --post_title="EchoGraph seed draft" \
+  --post_status=draft --post_author=eg_author >/dev/null
+echo "seed complete"
+
+===== runtime_lab\echograph\state-hash.php =====
+
+<?php
+/**
+ * Relevant-state hash for snapshot verification (EG-202).
+ * Run: wp eval-file state-hash.php --allow-root
+ * Prints canonical JSON of users, posts, and watched options,
+ * plus its SHA-256. Restore is correct only when this hash
+ * returns to the snapshot value.
+ */
+$users = array();
+foreach (get_users(array('orderby' => 'login')) as $user) {
+    $users[] = array('login' => $user->user_login,
+        'roles' => array_values($user->roles));
+}
+$posts = array();
+foreach (get_posts(array('post_type' => 'any', 'post_status' => 'any',
+        'numberposts' => -1, 'orderby' => 'title')) as $post) {
+    $posts[] = array('title' => $post->post_title,
+        'status' => $post->post_status, 'type' => $post->post_type);
+}
+$options = array();
+foreach (array('blogname', 'eg_fixture_notice_message',
+        'permalink_structure') as $key) {
+    $options[$key] = get_option($key);
+}
+$state = array('users' => $users, 'posts' => $posts,
+    'options' => $options);
+$json = json_encode($state);
+echo $json . "\n";
+echo 'sha256:' . hash('sha256', $json) . "\n";
+
+===== runtime_lab\echograph-agent\README.md =====
+
+# EchoGraph PHP agent (Phase 2 placeholder)
+
+Lives beside runtime_lab/mu-plugin/auditor-tracer.php, which is the
+existing tracer this agent extends or replaces. Do not create a new
+top-level php-bridge folder: the repo already has
+cog3_graph/php_bridge/ for static parsing and php_worker/ for the
+slicing worker. Runtime instrumentation belongs in runtime_lab/.
+
+===== runtime_lab\mu-plugin\auditor-tracer.php =====
+
+<?php
+/**
+ * Plugin Name: wp-audit-harness Lab Observation Tracer
+ * Description: Records bounded, non-secret WordPress registration and guard observations in the disposable lab only.
+ */
+
+declare(strict_types=1);
+
+if (!defined('ABSPATH') || !defined('WP_AUDIT_TRACE_OUTPUT')) {
+    return;
+}
+
+final class WpAuditLabTracer {
+    private const MAX_EVENTS = 2000;
+
+    /** @var array<string, mixed> */
+    private static array $trace = [
+        'schema_version' => '1.0.0',
+        'ajax_actions' => [],
+        'rest_routes' => [],
+        'shortcodes' => [],
+        'cap_checks' => [],
+        'option_writes' => [],
+        'blocked_outbound_http_count' => 0,
+        'truncated' => false,
+    ];
+
+    public static function boot(): void {
+        add_filter('pre_http_request', static function ($preempt, $args, $url) {
+            self::$trace['blocked_outbound_http_count']++;
+            return new WP_Error('wp_audit_lab_network_disabled', 'The runtime lab blocks outbound HTTP.');
+        }, 1, 3);
+
+        add_action('wp_loaded', [self::class, 'snapshotHooks'], PHP_INT_MAX);
+        add_action('rest_api_init', [self::class, 'snapshotRestRoutes'], PHP_INT_MAX);
+
+        add_filter('user_has_cap', static function (array $allcaps, array $caps, array $args): array {
+            self::append('cap_checks', [
+                'requested_caps' => array_values(array_filter($caps, 'is_string')),
+                'trace' => self::compactTrace(),
+            ]);
+            return $allcaps;
+        }, 10, 3);
+
+        add_action('updated_option', static function (string $option): void {
+            self::append('option_writes', ['option' => substr($option, 0, 200)]);
+        }, 10, 1);
+        add_action('added_option', static function (string $option): void {
+            self::append('option_writes', ['option' => substr($option, 0, 200)]);
+        }, 10, 1);
+        add_action('deleted_option', static function (string $option): void {
+            self::append('option_writes', ['option' => substr($option, 0, 200), 'operation' => 'delete']);
+        }, 10, 1);
+
+        register_shutdown_function([self::class, 'flushTrace']);
+    }
+
+    public static function snapshotHooks(): void {
+        global $wp_filter, $shortcode_tags;
+
+        foreach ($wp_filter as $hookName => $hookObject) {
+            if (!is_string($hookName)
+                || (!str_starts_with($hookName, 'wp_ajax_') && !str_starts_with($hookName, 'admin_post_'))
+                || !is_object($hookObject)
+                || !isset($hookObject->callbacks)
+            ) {
+                continue;
+            }
+            foreach ($hookObject->callbacks as $priority => $callbacks) {
+                foreach ($callbacks as $callback) {
+                    if (count(self::$trace['ajax_actions']) >= self::MAX_EVENTS) {
+                        self::$trace['truncated'] = true;
+                        return;
+                    }
+                    self::$trace['ajax_actions'][] = [
+                        'hook' => substr($hookName, 0, 200),
+                        'priority' => (int)$priority,
+                        'callable' => self::describeCallable($callback['function'] ?? null),
+                        'unauthenticated' => str_contains($hookName, '_nopriv_'),
+                    ];
+                }
+            }
+        }
+
+        if (is_array($shortcode_tags)) {
+            foreach (array_keys($shortcode_tags) as $tag) {
+                if (count(self::$trace['shortcodes']) >= self::MAX_EVENTS) {
+                    self::$trace['truncated'] = true;
+                    break;
+                }
+                if (is_string($tag)) {
+                    self::$trace['shortcodes'][] = substr($tag, 0, 200);
+                }
+            }
+        }
+    }
+
+    public static function snapshotRestRoutes(): void {
+        if (!function_exists('rest_get_server')) {
+            return;
+        }
+        $server = rest_get_server();
+        foreach ($server->get_routes() as $route => $endpoints) {
+            foreach ($endpoints as $endpoint) {
+                if (count(self::$trace['rest_routes']) >= self::MAX_EVENTS) {
+                    self::$trace['truncated'] = true;
+                    return;
+                }
+                self::$trace['rest_routes'][] = [
+                    'route' => is_string($route) ? substr($route, 0, 300) : 'unknown',
+                    'methods' => array_values(array_filter(array_keys($endpoint['methods'] ?? []), 'is_string')),
+                    'permission_callback' => self::describeCallable($endpoint['permission_callback'] ?? null),
+                    'callback' => self::describeCallable($endpoint['callback'] ?? null),
+                ];
+            }
+        }
+    }
+
+    private static function append(string $key, array $event): void {
+        if (count(self::$trace[$key]) >= self::MAX_EVENTS) {
+            self::$trace['truncated'] = true;
+            return;
+        }
+        self::$trace[$key][] = $event;
+    }
+
+    private static function describeCallable(mixed $callable): string {
+        if (is_string($callable)) {
+            return substr($callable, 0, 300);
+        }
+        if (is_array($callable) && count($callable) === 2) {
+            $class = is_object($callable[0]) ? get_class($callable[0]) : (string)$callable[0];
+            return substr($class . '::' . (string)$callable[1], 0, 300);
+        }
+        if ($callable instanceof Closure) {
+            $reflection = new ReflectionFunction($callable);
+            return sprintf('Closure@%s:%d', basename($reflection->getFileName() ?: ''), $reflection->getStartLine());
+        }
+        return 'unknown';
+    }
+
+    /** @return list<string> */
+    private static function compactTrace(): array {
+        $frames = debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS, 8);
+        return array_map(
+            static fn(array $frame): string => basename($frame['file'] ?? 'internal') . ':' . (int)($frame['line'] ?? 0),
+            array_slice($frames, 2, 5)
+        );
+    }
+
+    public static function flushTrace(): void {
+        $path = WP_AUDIT_TRACE_OUTPUT;
+        if (!is_string($path) || $path === '' || strlen($path) > 1024) {
+            return;
+        }
+        $json = json_encode(self::$trace, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
+        if (!is_string($json) || strlen($json) > 1048576) {
+            return;
+        }
+        file_put_contents($path, $json, LOCK_EX);
+    }
+}
+
+WpAuditLabTracer::boot();
+===== runtime_lab\README.md =====
+
+# Opt-in WordPress runtime observation lab
+
+This package is separate from all static Cog operations. It executes the
+explicitly selected local plugin during WordPress bootstrap/activation inside
+a disposable Docker Compose project; it is not included in `run_audit`, the CLI
+audit sequence, or stage-level Cog tools.
+
+Before enabling the `wp_audit_runtime_lab_trace` MCP tool, the operator must:
+
+1. Use a local MCP server with a local Docker Engine context (`npipe://` or
+   `unix://`); remote Docker contexts are rejected.
+2. Set `WP_AUDIT_RUNTIME_LAB_ENABLED=1` in the MCP host environment and keep
+   plugin and output paths inside `WP_AUDIT_ALLOWED_ROOTS`.
+3. Have the chosen WordPress CLI and MariaDB images already present locally and
+   supply their exact `@sha256:` digest references. The lab never pulls images.
+4. Select an extracted local plugin directory and its PHP entry file, choose an
+   empty output directory, and explicitly pass `confirm_execution=true`.
+
+The runner validates the normalized Compose model before startup and inspects
+the running containers and network before it executes the lab script. The
+containers use an internal-only network, no published ports, read-only root
+filesystems, read-only plugin source, bounded memory/CPU/process counts, dropped
+capabilities, disabled PHP network/process functions, and disposable tmpfs
+WordPress/database state. Runtime traces are capped at 1 MiB and written only
+to the single selected trace file. The result is untrusted: plugin code can
+influence runtime observations, and a quiet trace never means safe.
+
+Docker containers share the host kernel and are not a substitute for a
+disposable VM when analyzing high-risk samples. Use only a local disposable
+fixture/plugin, never a production site or production data. If a local image,
+container restriction, mount, or no-egress network cannot be verified, the
+runner refuses to proceed. Do not mount the host Docker socket into the harness
+container.
+===== runtime_lab\run.sh =====
+
+#!/bin/sh
+set -eu
+
+slug="${WP_AUDIT_PLUGIN_SLUG:?}"
+plugin_file="${WP_AUDIT_PLUGIN_FILE:?}"
+
+mkdir -p /var/www/html /var/www/html/wp-content/plugins /var/www/html/wp-content/mu-plugins
+cp -a /usr/src/wordpress/. /var/www/html/
+ln -s /lab/plugin "/var/www/html/wp-content/plugins/${slug}"
+cp /lab/auditor-tracer.php /var/www/html/wp-content/mu-plugins/wp-audit-lab-tracer.php
+cd /var/www/html
+
+wp config create \
+  --dbname="${WORDPRESS_DB_NAME}" \
+  --dbuser="${WORDPRESS_DB_USER}" \
+  --dbpass="${WORDPRESS_DB_PASSWORD}" \
+  --dbhost="${WORDPRESS_DB_HOST}" \
+  --skip-check \
+  --quiet
+wp config set WP_AUDIT_TRACE_OUTPUT "'/trace/trace.json'" --raw --quiet
+
+attempt=0
+until wp db check --quiet; do
+  attempt=$((attempt + 1))
+  if [ "$attempt" -ge 30 ]; then
+    exit 20
+  fi
+  sleep 1
+done
+
+wp core install \
+  --url="http://wp-audit.invalid" \
+  --title="Disposable wp-audit lab" \
+  --admin_user="wp_audit_lab_admin" \
+  --admin_password="${WP_AUDIT_ADMIN_PASSWORD}" \
+  --admin_email="lab@example.invalid" \
+  --skip-email \
+  --quiet
+wp plugin activate "${slug}/${plugin_file}" --quiet
+wp eval 'do_action("wp_loaded"); do_action("rest_api_init");' --quiet
+===== runtime_lab\runner.py =====
+
+"""Explicit, fail-closed launcher for the isolated WordPress observation lab."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import secrets
+import shutil
+import subprocess
+import uuid
+from dataclasses import dataclass, field
+from pathlib import Path, PurePosixPath
+from typing import Any
+
+_LAB_ROOT = Path(__file__).resolve().parent
+_COMPOSE_FILE = _LAB_ROOT / "compose.yaml"
+_TRACER_FILE = _LAB_ROOT / "mu-plugin" / "auditor-tracer.php"
+_RUN_SCRIPT = _LAB_ROOT / "run.sh"
+_PHP_INI = _LAB_ROOT / "php.ini"
+_IMAGE_DIGEST_RE = re.compile(r"@sha256:([a-f0-9]{64})$")
+_SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
+_MAX_TRACE_BYTES = 1024 * 1024
+_UNTRUSTED_WARNING = (
+    "Runtime trace is an untrusted observation from executed plugin code; it cannot clear static findings or prove safety."
+)
+
+
+@dataclass
+class RuntimeLabResult:
+    status: str
+    warnings: list[str] = field(default_factory=list)
+    trace_path: str | None = None
+    trace_sha256: str | None = None
+    observations: dict[str, int] = field(default_factory=dict)
+    runtime_images: dict[str, str] = field(default_factory=dict)
+    isolation: dict[str, Any] = field(default_factory=dict)
+
+
+def _is_within(path: Path, roots: tuple[Path, ...]) -> bool:
+    resolved = path.resolve()
+    return any(resolved == root or root in resolved.parents for root in roots)
+
+
+def _digest_from_image(image: str) -> str | None:
+    match = _IMAGE_DIGEST_RE.search(image)
+    return match.group(1) if match else None
+
+
+def _validate_plugin_file(plugin_root: Path, plugin_file: str) -> Path:
+    relative = PurePosixPath(plugin_file)
+    if (
+        not plugin_file
+        or "\\" in plugin_file
+        or relative.is_absolute()
+        or ".." in relative.parts
+        or relative.suffix.lower() != ".php"
+    ):
+        raise ValueError("plugin_file must be a relative PHP path inside the selected plugin directory.")
+    candidate = plugin_root.joinpath(*relative.parts)
+    if candidate.is_symlink():
+        raise ValueError("Runtime lab does not accept a symlinked plugin entry file.")
+    resolved = candidate.resolve(strict=True)
+    if plugin_root not in resolved.parents or not resolved.is_file():
+        raise ValueError("plugin_file must resolve to a regular file inside the selected plugin directory.")
+    return resolved
+
+
+def _run_command(command: list[str], *, env: dict[str, str], timeout: int) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        command,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=timeout,
+        env=env,
+        check=False,
+    )
+
+
+def _verify_local_image(docker: str, image: str, digest: str, env: dict[str, str]) -> bool:
+    result = _run_command(
+        [docker, "image", "inspect", "--format", "{{json .RepoDigests}}", image],
+        env=env,
+        timeout=15,
+    )
+    if result.returncode != 0:
+        return False
+    try:
+        repo_digests = json.loads(result.stdout)
+    except json.JSONDecodeError:
+        return False
+    return isinstance(repo_digests, list) and any(
+        isinstance(item, str) and item.endswith("@sha256:" + digest) for item in repo_digests
+    )
+
+
+def _bind_local_docker_context(docker: str, env: dict[str, str]) -> tuple[bool, str]:
+    for name in ("DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_TLS_VERIFY", "DOCKER_CERT_PATH"):
+        env.pop(name, None)
+    selected = _run_command([docker, "context", "show"], env=env, timeout=15)
+    context_name = selected.stdout.strip()
+    if selected.returncode != 0 or not context_name or any(char.isspace() for char in context_name):
+        return False, "Could not identify the selected local Docker context."
+    inspected = _run_command(
+        [docker, "context", "inspect", context_name, "--format", "{{json .Endpoints.docker.Host}}"],
+        env=env,
+        timeout=15,
+    )
+    if inspected.returncode != 0:
+        return False, "Could not inspect the selected Docker context endpoint."
+    try:
+        endpoint = json.loads(inspected.stdout)
+    except json.JSONDecodeError:
+        return False, "Docker context endpoint was not valid JSON."
+    if not isinstance(endpoint, str) or not endpoint.startswith(("npipe://", "unix://")):
+        return False, "Runtime lab only permits a local named-pipe or Unix-socket Docker endpoint."
+    env["DOCKER_CONTEXT"] = context_name
+    return True, endpoint
+
+
+def _verify_compose_config(
+    config: Any,
+    *,
+    plugin_dir: Path,
+    trace_file: Path,
+    wordpress_image: str,
+    database_image: str,
+) -> tuple[bool, str]:
+    if not isinstance(config, dict):
+        return False, "Compose configuration is not a JSON object."
+    services = config.get("services")
+    networks = config.get("networks")
+    if not isinstance(services, dict) or set(services) != {"db", "wordpress"}:
+        return False, "Runtime lab service set is not the expected two-container topology."
+    if not isinstance(networks, dict) or not any(
+        isinstance(network, dict) and network.get("internal") is True for network in networks.values()
+    ):
+        return False, "Runtime lab network is not configured as internal/no-egress."
+    wp = services["wordpress"]
+    db = services["db"]
+    if wp.get("image") != wordpress_image or db.get("image") != database_image:
+        return False, "Compose images differ from the explicitly pinned local images."
+    for service_name, service in (("wordpress", wp), ("db", db)):
+        if (
+            service.get("read_only") is not True
+            or service.get("privileged") is True
+            or service.get("network_mode") is not None
+            or service.get("ports")
+            or "ALL" not in service.get("cap_drop", [])
+            or not any("no-new-privileges" in item for item in service.get("security_opt", []))
+            or not service.get("pids_limit")
+            or not service.get("mem_limit")
+            or not service.get("cpus")
+        ):
+            return False, f"Runtime lab {service_name} service is missing a required container restriction."
+    volumes = wp.get("volumes", [])
+    plugin_mount = next(
+        (item for item in volumes if isinstance(item, dict) and item.get("target") == "/lab/plugin"), None
+    )
+    trace_mount = next(
+        (item for item in volumes if isinstance(item, dict) and item.get("target") == "/trace/trace.json"), None
+    )
+    if (
+        not isinstance(plugin_mount, dict)
+        or Path(str(plugin_mount.get("source", ""))).resolve() != plugin_dir.resolve()
+        or plugin_mount.get("read_only") is not True
+    ):
+        return False, "Selected plugin source is not mounted read-only at the expected container path."
+    if (
+        not isinstance(trace_mount, dict)
+        or Path(str(trace_mount.get("source", ""))).resolve() != trace_file.resolve()
+        or trace_mount.get("read_only") is True
+    ):
+        return False, "Runtime trace output is not isolated to the selected writable output directory."
+    if len(volumes) != 5:
+        return False, "Runtime lab has unexpected host bind mounts."
+    return True, "Verified pinned images, internal network, read-only source, and bounded containers."
+
+
+def _inspect_container(docker: str, container_id: str, env: dict[str, str]) -> dict[str, Any]:
+    result = _run_command([docker, "inspect", container_id], env=env, timeout=15)
+    if result.returncode != 0:
+        raise RuntimeError("Docker could not inspect the runtime lab container.")
+    parsed = json.loads(result.stdout)
+    if not isinstance(parsed, list) or not parsed or not isinstance(parsed[0], dict):
+        raise RuntimeError("Docker returned an invalid container inspection record.")
+    return parsed[0]
+
+
+def _verify_container(container: dict[str, Any], *, expected_image: str, required_mount: str) -> tuple[bool, str]:
+    config = container.get("Config", {})
+    host = container.get("HostConfig", {})
+    mounts = container.get("Mounts", [])
+    networks = container.get("NetworkSettings", {}).get("Networks", {})
+    if config.get("Image") != expected_image:
+        return False, "Running container image does not match the pinned image reference."
+    if (
+        host.get("ReadonlyRootfs") is not True
+        or host.get("Privileged") is True
+        or "ALL" not in host.get("CapDrop", [])
+        or not any("no-new-privileges" in item for item in host.get("SecurityOpt", []))
+        or not host.get("Memory")
+        or not host.get("NanoCpus")
+        or not host.get("PidsLimit")
+    ):
+        return False, "Running container security/resource settings differ from the required restrictions."
+    if len(networks) != 1:
+        return False, "Runtime lab container is attached to an unexpected number of networks."
+    if required_mount == "/var/lib/mysql":
+        if required_mount not in host.get("Tmpfs", {}):
+            return False, "Disposable database storage is not backed by tmpfs."
+    else:
+        bind = next((mount for mount in mounts if mount.get("Destination") == required_mount), None)
+        if bind is None:
+            return False, f"Runtime lab is missing the required mount {required_mount}."
+        if required_mount == "/lab/plugin" and bind.get("RW") is not False:
+            return False, "Selected plugin source is not read-only in the running container."
+        if required_mount == "/trace" and bind.get("RW") is not True:
+            return False, "Runtime trace output is not writable at its dedicated mount."
+    return True, next(iter(networks))
+
+
+def _validate_trace(path: Path) -> tuple[dict[str, int], str]:
+    if not path.is_file() or path.is_symlink():
+        raise ValueError("Runtime tracer did not produce a regular trace artifact.")
+    content = path.read_bytes()
+    if len(content) > _MAX_TRACE_BYTES:
+        raise ValueError("Runtime trace exceeded the 1 MiB output limit.")
+    document = json.loads(content.decode("utf-8"))
+    if not isinstance(document, dict) or document.get("schema_version") != "1.0.0":
+        raise ValueError("Runtime trace does not match the supported schema version.")
+    names = ("ajax_actions", "rest_routes", "shortcodes", "cap_checks", "option_writes")
+    observations: dict[str, int] = {}
+    for name in names:
+        value = document.get(name)
+        if not isinstance(value, list) or len(value) > 2000:
+            raise ValueError(f"Runtime trace field {name!r} is malformed or exceeds its event limit.")
+        observations[name] = len(value)
+    blocked = document.get("blocked_outbound_http_count")
+    if isinstance(blocked, bool) or not isinstance(blocked, int) or blocked < 0:
+        raise ValueError("Runtime trace outbound-block counter is malformed.")
+    observations["blocked_outbound_http_count"] = blocked
+    return observations, hashlib.sha256(content).hexdigest()
+
+
+def run_runtime_trace(
+    *,
+    plugin_dir: Path,
+    plugin_slug: str,
+    plugin_file: str,
+    output_dir: Path,
+    allowed_roots: tuple[Path, ...],
+    wordpress_image: str,
+    database_image: str,
+    confirm_execution: bool = False,
+    timeout_seconds: int = 180,
+    docker_binary: str | None = None,
+) -> RuntimeLabResult:
+    """Run an explicitly selected local plugin inside the disposable internal-network lab."""
+    if confirm_execution is not True:
+        return RuntimeLabResult("refused", ["Set confirm_execution=true to authorize isolated plugin-code execution."])
+    if os.environ.get("WP_AUDIT_RUNTIME_LAB_ENABLED") != "1":
+        return RuntimeLabResult(
+            "refused",
+            ["Runtime lab is disabled by default; set WP_AUDIT_RUNTIME_LAB_ENABLED=1 in the local MCP host environment to enable it."],
+        )
+    if not allowed_roots:
+        return RuntimeLabResult("refused", ["Runtime lab requires at least one explicit allowed root."])
+    if not _SLUG_RE.fullmatch(plugin_slug):
+        return RuntimeLabResult("refused", ["Plugin slug must contain only lowercase letters, digits, and hyphens."])
+    if not isinstance(wordpress_image, str) or not isinstance(database_image, str):
+        return RuntimeLabResult("refused", ["Runtime image references must be strings pinned by digest."])
+    if isinstance(timeout_seconds, bool) or not isinstance(timeout_seconds, int) or not 30 <= timeout_seconds <= 240:
+        return RuntimeLabResult("refused", ["Runtime lab timeout must be between 30 and 240 seconds."])
+
+    try:
+        roots = tuple(Path(root).resolve(strict=True) for root in allowed_roots)
+        original_plugin_root = Path(plugin_dir)
+        if original_plugin_root.is_symlink():
+            return RuntimeLabResult("refused", ["Runtime lab does not accept a symlinked plugin directory."])
+        plugin_root = original_plugin_root.resolve(strict=True)
+        out_dir = Path(output_dir).resolve()
+    except (OSError, RuntimeError) as exc:
+        return RuntimeLabResult("refused", [f"Runtime lab input path is invalid: {exc}"])
+    if not plugin_root.is_dir() or not _is_within(plugin_root, roots):
+        return RuntimeLabResult("refused", ["Plugin directory is outside the configured allowed roots."])
+    try:
+        _validate_plugin_file(plugin_root, plugin_file)
+    except (OSError, ValueError) as exc:
+        return RuntimeLabResult("refused", [str(exc)])
+    if not _is_within(out_dir, roots):
+        return RuntimeLabResult("refused", ["Trace output directory is outside the configured allowed roots."])
+    if out_dir == plugin_root or plugin_root in out_dir.parents or out_dir in plugin_root.parents:
+        return RuntimeLabResult("refused", ["Trace output and plugin source directories must be disjoint."])
+    if out_dir.exists() and (not out_dir.is_dir() or any(out_dir.iterdir())):
+        return RuntimeLabResult("refused", ["Trace output directory must be empty to avoid overwriting prior artifacts."])
+
+    wordpress_digest = _digest_from_image(wordpress_image)
+    database_digest = _digest_from_image(database_image)
+    if wordpress_digest is None or database_digest is None:
+        return RuntimeLabResult("refused", ["Both lab images must use an explicit sha256 digest reference."])
+    docker = docker_binary or shutil.which("docker")
+    if not docker:
+        return RuntimeLabResult("refused", ["Docker CLI is unavailable; runtime lab did not execute."])
+    if not all(path.is_file() for path in (_COMPOSE_FILE, _TRACER_FILE, _RUN_SCRIPT, _PHP_INI)):
+        return RuntimeLabResult("refused", ["Runtime lab package is incomplete."])
+
+    out_dir.mkdir(parents=True, exist_ok=True)
+    trace_path = out_dir / "trace.json"
+    project = "wpauditlab" + uuid.uuid4().hex[:12]
+    network_name = project + "_lab"
+    environment = os.environ.copy()
+    for variable in ("DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_TLS_VERIFY", "DOCKER_CERT_PATH"):
+        environment.pop(variable, None)
+    environment.update(
+        {
+            "WP_AUDIT_PLUGIN_DIR": str(plugin_root),
+            "WP_AUDIT_PLUGIN_SLUG": plugin_slug,
+            "WP_AUDIT_PLUGIN_FILE": plugin_file.replace("\\", "/"),
+            "WP_AUDIT_TRACE_FILE": str(trace_path),
+            "WP_AUDIT_TRACE_PLUGIN": str(_TRACER_FILE.resolve()),
+            "WP_AUDIT_LAB_SCRIPT": str(_RUN_SCRIPT.resolve()),
+            "WP_AUDIT_PHP_INI": str(_PHP_INI.resolve()),
+            "WP_AUDIT_LAB_NETWORK": network_name,
+            "WP_AUDIT_WORDPRESS_IMAGE": wordpress_image,
+            "WP_AUDIT_DB_IMAGE": database_image,
+            "WP_AUDIT_DB_PASSWORD": secrets.token_urlsafe(24),
+            "WP_AUDIT_DB_ROOT_PASSWORD": secrets.token_urlsafe(24),
+            "WP_AUDIT_ADMIN_PASSWORD": secrets.token_urlsafe(24),
+            "COMPOSE_DISABLE_ENV_FILE": "1",
+        }
+    )
+    compose = [docker, "compose", "--project-name", project, "--file", str(_COMPOSE_FILE)]
+    compose_started = False
+    images = {"wordpress": wordpress_image, "database": database_image}
+    try:
+        local_context, context_endpoint = _bind_local_docker_context(docker, environment)
+        if not local_context:
+            return RuntimeLabResult("refused", [context_endpoint])
+        for image, digest in ((wordpress_image, wordpress_digest), (database_image, database_digest)):
+            if not _verify_local_image(docker, image, digest, environment):
+                return RuntimeLabResult("refused", ["Pinned runtime image is not present locally with the expected digest; pulling is disabled."])
+        config_result = _run_command(compose + ["config", "--format", "json"], env=environment, timeout=20)
+        if config_result.returncode != 0:
+            return RuntimeLabResult("refused", ["Docker Compose rejected the lab configuration: " + config_result.stderr.strip()[:300]])
+        try:
+            compose_config = json.loads(config_result.stdout)
+        except json.JSONDecodeError:
+            return RuntimeLabResult("refused", ["Docker Compose returned invalid normalized configuration."])
+        valid, reason = _verify_compose_config(
+            compose_config,
+            plugin_dir=plugin_root,
+            trace_file=trace_path,
+            wordpress_image=wordpress_image,
+            database_image=database_image,
+        )
+        if not valid:
+            return RuntimeLabResult("refused", [reason])
+
+        trace_path.touch(exist_ok=False)
+        compose_started = True
+        start = _run_command(compose + ["up", "--detach", "db", "wordpress"], env=environment, timeout=60)
+        if start.returncode != 0:
+            return RuntimeLabResult("failed", ["Runtime lab containers did not start: " + start.stderr.strip()[:300]])
+
+        inspected_services: dict[str, dict[str, Any]] = {}
+        for service in ("db", "wordpress"):
+            id_result = _run_command(compose + ["ps", "--quiet", service], env=environment, timeout=15)
+            container_id = id_result.stdout.strip()
+            if id_result.returncode != 0 or not container_id:
+                return RuntimeLabResult("refused", [f"Could not identify the isolated {service} container."])
+            inspected_services[service] = _inspect_container(docker, container_id, environment)
+
+        wordpress_ok, wordpress_detail = _verify_container(
+            inspected_services["wordpress"], expected_image=wordpress_image, required_mount="/lab/plugin"
+        )
+        database_ok, database_detail = _verify_container(
+            inspected_services["db"], expected_image=database_image, required_mount="/var/lib/mysql"
+        )
+        if not wordpress_ok or not database_ok:
+            return RuntimeLabResult("refused", [wordpress_detail if not wordpress_ok else database_detail])
+        network_name_actual = next(iter(inspected_services["wordpress"]["NetworkSettings"]["Networks"]))
+        database_networks = inspected_services["db"]["NetworkSettings"]["Networks"]
+        if set(database_networks) != {network_name_actual}:
+            return RuntimeLabResult("refused", ["Database and WordPress are not isolated on the same single internal network."])
+        trace_mount_ok, trace_mount_detail = _verify_container(
+            inspected_services["wordpress"], expected_image=wordpress_image, required_mount="/trace/trace.json"
+        )
+        if not trace_mount_ok:
+            return RuntimeLabResult("refused", [trace_mount_detail])
+        network_result = _run_command([docker, "network", "inspect", network_name_actual], env=environment, timeout=15)
+        if network_result.returncode != 0:
+            return RuntimeLabResult("refused", ["Could not verify the runtime lab's Docker network."])
+        network_records = json.loads(network_result.stdout)
+        if not isinstance(network_records, list) or not network_records or network_records[0].get("Internal") is not True:
+            return RuntimeLabResult("refused", ["Docker network is not confirmed as internal/no-egress."])
+
+        wordpress_id = inspected_services["wordpress"].get("Id")
+        execution = _run_command(
+            [docker, "exec", str(wordpress_id), "/bin/sh", "/lab/run.sh"],
+            env=environment,
+            timeout=timeout_seconds,
+        )
+        if execution.returncode != 0:
+            return RuntimeLabResult("incomplete", ["Plugin lab run failed or timed out: " + execution.stderr.strip()[:300]])
+        observations, trace_hash = _validate_trace(trace_path)
+        return RuntimeLabResult(
+            "completed",
+            [_UNTRUSTED_WARNING],
+            str(trace_path),
+            trace_hash,
+            observations,
+            images,
+            {
+                "network_internal": True,
+                "plugin_mount_read_only": True,
+                "root_filesystem_read_only": True,
+                "bounded_resources": True,
+                "plugin_output_is_untrusted": True,
+                "docker_endpoint": context_endpoint,
+            },
+        )
+    except (OSError, subprocess.TimeoutExpired, RuntimeError, ValueError, json.JSONDecodeError) as exc:
+        return RuntimeLabResult("incomplete", [f"Runtime lab did not complete safely: {exc}"])
+    finally:
+        if compose_started:
+            try:
+                _run_command(compose + ["kill"], env=environment, timeout=10)
+                _run_command(
+                    compose + ["down", "--volumes", "--remove-orphans", "--timeout", "3"],
+                    env=environment,
+                    timeout=20,
+                )
+            except (OSError, subprocess.TimeoutExpired):
+                pass
+        if trace_path.exists() and trace_path.is_file() and trace_path.stat().st_size == 0:
+            trace_path.unlink(missing_ok=True)
+
+
+__all__ = ["RuntimeLabResult", "run_runtime_trace"]
+===== runtime_lab\tests\test_runner.py =====
+
+from __future__ import annotations
+
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from runtime_lab import runner
+
+
+class TestRuntimeLabRunner(unittest.TestCase):
+    def test_execution_requires_explicit_consent_before_any_docker_call(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            with mock.patch.object(runner.subprocess, "run") as docker_run:
+                result = runner.run_runtime_trace(
+                    plugin_dir=root,
+                    plugin_slug="fixture-plugin",
+                    plugin_file="plugin.php",
+                    output_dir=root / "trace",
+                    allowed_roots=(root,),
+                    wordpress_image="wordpress:cli@sha256:" + "a" * 64,
+                    database_image="mariadb:11@sha256:" + "b" * 64,
+                    confirm_execution=False,
+                )
+
+        self.assertEqual(result.status, "refused")
+        self.assertIn("confirm_execution=true", result.warnings[0])
+        docker_run.assert_not_called()
+
+    def test_unpinned_images_are_refused_before_docker_is_started(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            plugin = root / "plugin"
+            plugin.mkdir()
+            (plugin / "plugin.php").write_text("<?php\n", encoding="utf-8")
+            with (
+                mock.patch.dict("os.environ", {"WP_AUDIT_RUNTIME_LAB_ENABLED": "1"}),
+                mock.patch.object(runner.subprocess, "run") as docker_run,
+            ):
+                result = runner.run_runtime_trace(
+                    plugin_dir=plugin,
+                    plugin_slug="fixture-plugin",
+                    plugin_file="plugin.php",
+                    output_dir=root / "trace",
+                    allowed_roots=(root,),
+                    wordpress_image="wordpress:cli:latest",
+                    database_image="mariadb:latest",
+                    confirm_execution=True,
+                )
+
+        self.assertEqual(result.status, "refused")
+        self.assertIn("sha256 digest", result.warnings[0])
+        docker_run.assert_not_called()
+
+    def test_runtime_lab_is_disabled_by_default_even_with_call_consent(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            plugin = root / "plugin"
+            plugin.mkdir()
+            (plugin / "plugin.php").write_text("<?php\n", encoding="utf-8")
+            with mock.patch.dict("os.environ", {}, clear=True):
+                with mock.patch.object(runner.subprocess, "run") as docker_run:
+                    result = runner.run_runtime_trace(
+                        plugin_dir=plugin,
+                        plugin_slug="fixture-plugin",
+                        plugin_file="plugin.php",
+                        output_dir=root / "trace",
+                        allowed_roots=(root,),
+                        wordpress_image="wordpress:cli@sha256:" + "a" * 64,
+                        database_image="mariadb:11@sha256:" + "b" * 64,
+                        confirm_execution=True,
+                    )
+
+        self.assertEqual(result.status, "refused")
+        self.assertIn("disabled by default", result.warnings[0])
+        docker_run.assert_not_called()
+
+    def test_compose_preflight_requires_internal_network_and_read_only_plugin(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            plugin = root / "plugin"
+            plugin.mkdir()
+            trace_file = root / "trace.json"
+            wordpress = "wordpress:cli@sha256:" + "a" * 64
+            database = "mariadb:11@sha256:" + "b" * 64
+            volumes = [
+                {"type": "bind", "source": str(plugin), "target": "/lab/plugin", "read_only": True},
+                {"type": "bind", "source": str(trace_file), "target": "/trace/trace.json", "read_only": False},
+                {"type": "bind", "source": str(root / "tracer.php"), "target": "/lab/auditor-tracer.php", "read_only": True},
+                {"type": "bind", "source": str(root / "run.sh"), "target": "/lab/run.sh", "read_only": True},
+                {"type": "bind", "source": str(root / "php.ini"), "target": "/usr/local/etc/php/conf.d/lab.ini", "read_only": True},
+            ]
+            service = {
+                "read_only": True,
+                "privileged": False,
+                "network_mode": None,
+                "cap_drop": ["ALL"],
+                "security_opt": ["no-new-privileges:true"],
+                "pids_limit": 128,
+                "mem_limit": "768m",
+                "cpus": 1,
+                "volumes": volumes,
+            }
+            config = {
+                "services": {
+                    "wordpress": {**service, "image": wordpress},
+                    "db": {**{key: value for key, value in service.items() if key != "volumes"}, "image": database},
+                },
+                "networks": {"lab": {"internal": True}},
+            }
+
+            valid, _ = runner._verify_compose_config(
+                config,
+                plugin_dir=plugin,
+                trace_file=trace_file,
+                wordpress_image=wordpress,
+                database_image=database,
+            )
+            self.assertTrue(valid)
+
+            config["networks"]["lab"]["internal"] = False
+            valid, reason = runner._verify_compose_config(
+                config,
+                plugin_dir=plugin,
+                trace_file=trace_file,
+                wordpress_image=wordpress,
+                database_image=database,
+            )
+            self.assertFalse(valid)
+            self.assertIn("internal/no-egress", reason)
+
+    def test_plugin_file_cannot_escape_selected_directory(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            plugin = root / "plugin"
+            plugin.mkdir()
+            with self.assertRaisesRegex(ValueError, "relative PHP path"):
+                runner._validate_plugin_file(plugin, "../escape.php")
+
+
+if __name__ == "__main__":
+    unittest.main()
+===== npm_leg\__init__.py =====
+
+"""Patchstack npm leg: exact 110-package scope gating (interface only).
+
+No auditing, no network, no filing: this package loads the exact
+110-package list (Brendan's form list, 2026-12-19; the 12 extra
+rules-page packages are unverified in the form and do not pass) and
+gates a candidate description against the Dec 2026 npm rules.
+"""
+
+from .gate import NpmCandidate, NpmGateDecision, evaluate_npm_candidate
+from .scope import (
+    EXPECTED_PACKAGE_COUNT,
+    RULES_PAGE_ONLY_UNVERIFIED,
+    NpmScope,
+    NpmScopeError,
+    load_npm_scope,
+)
+
+__all__ = [
+    "EXPECTED_PACKAGE_COUNT",
+    "RULES_PAGE_ONLY_UNVERIFIED",
+    "NpmCandidate",
+    "NpmGateDecision",
+    "NpmScope",
+    "NpmScopeError",
+    "evaluate_npm_candidate",
+    "load_npm_scope",
+]
+__version__ = "1.0.0"
+
+===== npm_leg\__main__.py =====
+
+"""CLI: gate one npm candidate (JSON in, JSON decision out). No filing."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from typing import Sequence
+
+from .gate import NpmCandidate, evaluate_npm_candidate
+from .scope import load_npm_scope
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="npm_leg",
+        description="Patchstack npm exact-110 scope gate (interface only; no filing).",
+    )
+    parser.add_argument("--package", required=True, help="npm package name (exact)")
+    parser.add_argument("--version", default="")
+    parser.add_argument("--vuln-class", default="")
+    parser.add_argument("--policy", default=None, help="Override npm scope policy JSON")
+    parser.add_argument("--list-packages", action="store_true",
+                        help="Print the exact 110 list and exit")
+    for flag, dest in [
+        ("--in-listed-package-itself", "in_listed_package_itself"),
+        ("--supported-stable", "supported_stable"),
+        ("--documented-default-usage", "documented_default_usage"),
+        ("--package-alone-causes-impact", "package_alone_causes_impact"),
+        ("--app-mistake", "app_mistake"),
+        ("--attack-complexity-high", "attack_complexity_high"),
+        ("--xss-click-required", "xss_click_required"),
+        ("--has-working-exploit", "has_working_exploit"),
+    ]:
+        parser.add_argument(flag, dest=dest, action=argparse.BooleanOptionalAction,
+                            default=None)
+    parser.add_argument("--supply-chain-kind", default="")
+    parser.add_argument("--weekly-downloads", type=int, default=None)
+    return parser
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    scope = load_npm_scope(args.policy)
+    if args.list_packages:
+        print(json.dumps({
+            "policy_id": scope.policy_id,
+            "package_count": len(scope.packages),
+            "packages": sorted(scope.packages),
+        }, indent=2))
+        return 0
+    candidate = NpmCandidate(
+        package=args.package,
+        version=args.version,
+        vuln_class=args.vuln_class,
+        in_listed_package_itself=args.in_listed_package_itself,
+        supported_stable=args.supported_stable,
+        documented_default_usage=args.documented_default_usage,
+        package_alone_causes_impact=args.package_alone_causes_impact,
+        app_mistake=args.app_mistake,
+        attack_complexity_high=args.attack_complexity_high,
+        xss_click_required=args.xss_click_required,
+        has_working_exploit=args.has_working_exploit,
+        supply_chain_kind=args.supply_chain_kind,
+        weekly_downloads=args.weekly_downloads,
+    )
+    decision = evaluate_npm_candidate(candidate, scope)
+    print(json.dumps(decision.to_dict(), indent=2, sort_keys=True))
+    return 0 if decision.disposition == "PASS" else 3
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))
+
+===== npm_leg\gate.py =====
+
+"""npm candidate gating against the exact 110 list + Dec 2026 rules.
+
+Dispositions: PASS (in-scope-shaped; still needs dedupe + lab proof +
+human approval before any filing), REVIEW (a required fact is unknown
+-- fail-closed), OUT (known out of scope).  Unknown facts never PASS.
+
+Rules encoded (scope doc 3.3/3.4):
+- Listed package: vulnerable code in the listed package itself,
+  supported stable version, documented/default usage, package alone
+  causes impact, AC:H out, DoS/ReDoS out, prototype pollution needs a
+  working exploit, XSS must run on page open (click-required out),
+  app mistakes out.  No weekly-download minimum for listed packages.
+- The 12 rules-page-only packages are unverified in the form: OUT.
+- Unlisted package: only supply-chain scope (malicious live version /
+  publish-pipeline weakness / dependency confusion) at >=100,000
+  weekly downloads; proof must stop before harm (interface only --
+  nothing here publishes or probes anything).
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any
+
+from .scope import SUPPLY_CHAIN_MIN_WEEKLY_DOWNLOADS, NpmScope, load_npm_scope
+
+SUPPLY_CHAIN_KINDS = frozenset({
+    "malicious_live_version",
+    "publish_pipeline_weakness",
+    "dependency_confusion",
+})
+
+
+@dataclass(frozen=True)
+class NpmCandidate:
+    package: str
+    version: str = ""
+    vuln_class: str = ""  # e.g. xss, sqli, prototype_pollution, dos, redos, ssrf...
+    # Tri-state facts: True / False / None(unknown -> REVIEW).
+    in_listed_package_itself: bool | None = None
+    supported_stable: bool | None = None
+    documented_default_usage: bool | None = None
+    package_alone_causes_impact: bool | None = None
+    app_mistake: bool | None = None
+    attack_complexity_high: bool | None = None
+    xss_click_required: bool | None = None  # only relevant for xss
+    has_working_exploit: bool | None = None  # required for prototype_pollution
+    # Supply-chain leg (unlisted packages):
+    supply_chain_kind: str = ""
+    weekly_downloads: int | None = None
+
+
+@dataclass(frozen=True)
+class NpmGateDecision:
+    disposition: str  # PASS | REVIEW | OUT
+    route: str  # patchstack-npm | patchstack-npm-supply-chain | none
+    package: str
+    listed: bool
+    family: str | None = None
+    reasons: tuple[str, ...] = ()
+    checks: dict[str, str] = field(default_factory=dict)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "disposition": self.disposition,
+            "route": self.route,
+            "package": self.package,
+            "listed": self.listed,
+            "family": self.family,
+            "reasons": list(self.reasons),
+            "checks": dict(self.checks),
+        }
+
+
+def evaluate_npm_candidate(
+    candidate: NpmCandidate, scope: NpmScope | None = None
+) -> NpmGateDecision:
+    scope = scope or load_npm_scope()
+    pkg = candidate.package.strip()
+    checks: dict[str, str] = {}
+    reasons: list[str] = []
+
+    def out(reason: str) -> NpmGateDecision:
+        reasons.append(reason)
+        return NpmGateDecision("OUT", "none", pkg, scope.is_listed(pkg),
+                               scope.family_of(pkg), tuple(reasons), checks)
+
+    def review(reason: str) -> NpmGateDecision:
+        reasons.append(reason)
+        return NpmGateDecision("REVIEW", "none", pkg, scope.is_listed(pkg),
+                               scope.family_of(pkg), tuple(reasons), checks)
+
+    if not pkg:
+        checks["package"] = "missing"
+        return review("package name missing")
+    if scope.is_rules_page_only(pkg):
+        checks["listed_110"] = "rules_page_only_unverified"
+        return out(
+            f"{pkg} is one of the 12 rules-page-only packages, unverified in the "
+            "110-package report form list; not fileable until the form shows it"
+        )
+
+    if not scope.is_listed(pkg):
+        checks["listed_110"] = "no"
+        # Supply-chain leg is the only route for unlisted packages.
+        if candidate.supply_chain_kind not in SUPPLY_CHAIN_KINDS:
+            return out(
+                f"{pkg} is not in the exact 110 list and no supply-chain kind "
+                f"{sorted(SUPPLY_CHAIN_KINDS)} was claimed"
+            )
+        checks["supply_chain_kind"] = candidate.supply_chain_kind
+        if candidate.weekly_downloads is None:
+            checks["weekly_downloads"] = "unknown"
+            return review(
+                "weekly downloads unknown; supply-chain scope needs "
+                f">={SUPPLY_CHAIN_MIN_WEEKLY_DOWNLOADS:,} (record count + date checked)"
+            )
+        checks["weekly_downloads"] = str(candidate.weekly_downloads)
+        if candidate.weekly_downloads < SUPPLY_CHAIN_MIN_WEEKLY_DOWNLOADS:
+            return out(
+                f"weekly downloads {candidate.weekly_downloads:,} below supply-chain "
+                f"floor {SUPPLY_CHAIN_MIN_WEEKLY_DOWNLOADS:,}"
+            )
+        reasons.append(
+            "supply-chain scope; proof must stop before harm "
+            "(no publishing a confusion package, no account takeover, no exfiltration)"
+        )
+        return NpmGateDecision(
+            "PASS", "patchstack-npm-supply-chain", pkg, False, None,
+            tuple(reasons), checks,
+        )
+
+    checks["listed_110"] = "yes"
+    vuln = candidate.vuln_class.strip().lower().replace("-", "_").replace(" ", "_")
+    if vuln in ("dos", "redos", "denial_of_service", "regex_dos"):
+        checks["vuln_class"] = vuln
+        return out(f"{vuln} is out of scope for Patchstack npm (DoS/ReDoS out)")
+    if candidate.app_mistake is True:
+        checks["app_mistake"] = "yes"
+        return out("app mistake / documented-unsafe usage is out; package alone must cause impact")
+    if candidate.attack_complexity_high is True:
+        checks["attack_complexity"] = "high"
+        return out("AC:H is out of scope for Patchstack npm")
+    if vuln == "xss" and candidate.xss_click_required is True:
+        checks["xss_click_required"] = "yes"
+        return out("click-required XSS is out; XSS must run on page open")
+
+    # Tri-state required facts: False = OUT, None = REVIEW.
+    required: list[tuple[str, bool | None, str]] = [
+        ("in_listed_package_itself", candidate.in_listed_package_itself,
+         "vulnerable code must be in the listed package itself, not only a dependency/app code"),
+        ("supported_stable", candidate.supported_stable,
+         "must affect a supported stable version"),
+        ("documented_default_usage", candidate.documented_default_usage,
+         "documented/default usage required"),
+        ("package_alone_causes_impact", candidate.package_alone_causes_impact,
+         "the package alone must cause the impact"),
+    ]
+    if vuln == "prototype_pollution":
+        required.append((
+            "has_working_exploit", candidate.has_working_exploit,
+            "prototype pollution needs a working exploit",
+        ))
+    if vuln == "xss":
+        required.append((
+            "xss_runs_on_page_open",
+            None if candidate.xss_click_required is None
+            else (not candidate.xss_click_required),
+            "XSS must run on page open (no click)",
+        ))
+    for name, value, why in required:
+        if value is False:
+            checks[name] = "no"
+            return out(why)
+        if value is None:
+            checks[name] = "unknown"
+            return review(f"{name} unknown (fail-closed): {why}")
+        checks[name] = "yes"
+    if candidate.app_mistake is None:
+        checks["app_mistake"] = "unknown"
+        return review("app_mistake unknown (fail-closed): confirm documented/default usage, not app error")
+    checks["app_mistake"] = "no"
+    if candidate.attack_complexity_high is None:
+        checks["attack_complexity"] = "unknown"
+        return review("attack complexity unknown (fail-closed): AC:H is out, confirm AC:L")
+    checks["attack_complexity"] = "low"
+
+    reasons.append(
+        "in exact 110 list; no weekly-download minimum for listed packages; "
+        "still needs dedupe (incl. upstream GitHub issues), lab proof, human approval"
+    )
+    return NpmGateDecision(
+        "PASS", "patchstack-npm", pkg, True, scope.family_of(pkg),
+        tuple(reasons), checks,
+    )
+
+===== npm_leg\scope.py =====
+
+"""Exact Patchstack npm scope list loading + validation.
+
+Ground truth: ``policies/patchstack-npm-packages-2026-12-01.json``,
+copied from APEX ``tools/eligibility/policies/patchstack/
+npm-packages-2026-12-01.json`` (Brendan's exact form list pasted
+2026-12-19).  Exactly 110 packages are fileable.  Patchstack's live
+rules page lists 12 more (122 total) that were NOT in the form list;
+they are recorded here as unverified and never pass the gate until
+the form shows them.
+"""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+EXPECTED_PACKAGE_COUNT = 110
+SUPPLY_CHAIN_MIN_WEEKLY_DOWNLOADS = 100_000
+
+# Rules-page-only (122-list) packages absent from the 110 form list.
+RULES_PAGE_ONLY_UNVERIFIED: tuple[str, ...] = (
+    "@tanstack/react-router",
+    "@hono/node-server",
+    "@auth/core",
+    "@clerk/backend",
+    "@clerk/nextjs",
+    "@neondatabase/serverless",
+    "@prisma/client",
+    "@modelcontextprotocol/sdk",
+    "@modelcontextprotocol/server",
+    "@modelcontextprotocol/core",
+    "@react-router/node",
+    "@react-router/express",
+)
+
+_DEFAULT_POLICY = (
+    Path(__file__).resolve().parent.parent
+    / "policies"
+    / "patchstack-npm-packages-2026-12-01.json"
+)
+
+
+class NpmScopeError(ValueError):
+    """Raised when the npm scope policy is missing/malformed/not exact."""
+
+
+@dataclass(frozen=True)
+class NpmScope:
+    policy_id: str
+    effective_from: str
+    packages: frozenset[str]
+    families: dict[str, tuple[str, ...]]
+    rules: dict[str, Any]
+    source_path: str
+
+    def is_listed(self, package: str) -> bool:
+        """Exact match only: no case-folding, no prefix/family expansion."""
+        return package.strip() in self.packages
+
+    def is_rules_page_only(self, package: str) -> bool:
+        return package.strip() in RULES_PAGE_ONLY_UNVERIFIED
+
+    def family_of(self, package: str) -> str | None:
+        for family, members in self.families.items():
+            if package.strip() in members:
+                return family
+        return None
+
+
+def load_npm_scope(policy_path: Path | str | None = None) -> NpmScope:
+    """Load and strictly validate the exact-110 npm scope policy.
+
+    Fail-closed: any count/duplication/family inconsistency raises
+    NpmScopeError instead of gating against a guessed list.
+    """
+    path = Path(policy_path) if policy_path is not None else _DEFAULT_POLICY
+    if not path.is_file():
+        raise NpmScopeError(f"npm scope policy missing: {path}")
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise NpmScopeError(f"npm scope policy corrupt: {path}: {exc}") from exc
+    if not isinstance(raw, dict):
+        raise NpmScopeError("npm scope policy root is not an object")
+    packages = raw.get("packages")
+    if not isinstance(packages, list) or not all(
+        isinstance(p, str) and p.strip() == p and p for p in packages
+    ):
+        raise NpmScopeError("npm scope 'packages' is not a list of clean names")
+    if len(packages) != EXPECTED_PACKAGE_COUNT:
+        raise NpmScopeError(
+            f"npm scope must list exactly {EXPECTED_PACKAGE_COUNT} packages, "
+            f"found {len(packages)}; refusing to gate against a non-exact list"
+        )
+    if len(set(packages)) != len(packages):
+        raise NpmScopeError("npm scope packages contain duplicates")
+    declared = raw.get("package_count")
+    if declared != EXPECTED_PACKAGE_COUNT:
+        raise NpmScopeError(
+            f"npm scope package_count={declared!r} != {EXPECTED_PACKAGE_COUNT}"
+        )
+    overlap = set(packages) & set(RULES_PAGE_ONLY_UNVERIFIED)
+    if overlap:
+        raise NpmScopeError(
+            f"rules-page-only unverified packages leaked into the 110 list: {sorted(overlap)}"
+        )
+    families_raw = raw.get("families") or {}
+    families: dict[str, tuple[str, ...]] = {}
+    if isinstance(families_raw, dict):
+        for family, members in families_raw.items():
+            if isinstance(members, list):
+                unknown = [m for m in members if m not in packages]
+                if unknown:
+                    raise NpmScopeError(
+                        f"family {family!r} lists non-scope packages: {unknown}"
+                    )
+                families[str(family)] = tuple(str(m) for m in members)
+    rules = raw.get("rules") if isinstance(raw.get("rules"), dict) else {}
+    return NpmScope(
+        policy_id=str(raw.get("id", "patchstack-npm-packages-2026-12-01")),
+        effective_from=str(raw.get("effective_from", "")),
+        packages=frozenset(packages),
+        families=families,
+        rules=rules,
+        source_path=str(path),
+    )

@@ -1,0 +1,87 @@
+{
+  "candidates": 3,
+  "entrypoints": 10,
+  "handlers_resolved": 10,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 0,
+  "name_control_counts": {
+    "value_only": 3
+  },
+  "out_of_scope_actor": 3,
+  "php_files": 411,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 50000,
+      "actor": "above_low",
+      "candidate_id": "cand-6b2c2ceccd4aef1f",
+      "entrypoint": "divitorque-lite/v1/switch_dashboard_ui",
+      "guards": [
+        "capability:manage_options"
+      ],
+      "name_control": null,
+      "name_expr": "self::UI_OPTION",
+      "option_name": "divitorque_lite_dashboard_ui",
+      "permission_callback": "function () {\n                return current_user_can($this->capability);\n            }",
+      "permission_unresolved": false,
+      "plugin_slug": "addons-for-divi",
+      "score": 111.8,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "addons-for-divi/includes/dashboard.php:6",
+      "source_path": "ui",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 50000,
+      "actor": "above_low",
+      "candidate_id": "cand-a140a3b5f7fb982c",
+      "entrypoint": "divitorque-lite/v1/share_my_post_settings",
+      "guards": [
+        "capability:manage_options"
+      ],
+      "name_control": null,
+      "name_expr": "self::OPTION",
+      "option_name": "divitorque_share_my_post_settings",
+      "permission_callback": "array($this, 'permissions_check')",
+      "permission_unresolved": false,
+      "plugin_slug": "addons-for-divi",
+      "score": 111.8,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "addons-for-divi/includes/extensions/share-my-post/settings.php:169",
+      "source_path": "settings",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 50000,
+      "actor": "above_low",
+      "candidate_id": "cand-0afeecc5da745157",
+      "entrypoint": "wp_ajax_plugpress_insight",
+      "guards": [
+        "capability:activate_plugins",
+        "capability:manage_options",
+        "nonce:plugpress_insight"
+      ],
+      "name_control": null,
+      "name_expr": "self::OPTION",
+      "option_name": "plugpress_insight",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "addons-for-divi",
+      "score": 111.8,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "addons-for-divi/includes/insight/class-plugpress-insight.php:535",
+      "source_path": "product",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    }
+  ],
+  "unique_sinks": 3,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

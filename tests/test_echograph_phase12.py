@@ -90,8 +90,15 @@ class TestTriage(unittest.TestCase):
         self.assertEqual(len(cands), 1)
         self.assertEqual(cands[0]["name_control"]["kind"],
                          "full")
+        # phase157 contract: nonce minted only behind a
+        # manage_options menu, so the effective actor is
+        # admin even though admin_post admits subscribers.
+        guard = cands[0]["guards_observed"][0]
+        self.assertEqual(guard["exposure"], "admin_only")
+        self.assertEqual(guard["mint_caps"],
+                         ["manage_options"])
         self.assertEqual(scope_record(cands[0])["verdict"],
-                         "in_scope")
+                         "out_of_scope_actor")
 
     def test_nonce_minted_behind_menu(self):
         sites = nonce_sites("demo_nonce",

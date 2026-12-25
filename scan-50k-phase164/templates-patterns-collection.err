@@ -1,0 +1,107 @@
+{
+  "candidates": 6,
+  "entrypoints": 17,
+  "handlers_resolved": 17,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 5,
+  "name_control_counts": {
+    "value_only": 6
+  },
+  "out_of_scope_actor": 1,
+  "php_files": 45,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 100000,
+      "actor": "anonymous",
+      "candidate_id": "cand-4ccec16cf74c26ee",
+      "entrypoint": "wp_ajax_nopriv_skip_subscribe",
+      "guards": [
+        "nonce:skip_subscribe_nonce"
+      ],
+      "name_control": null,
+      "name_expr": "$this->skip_email_subscribe_namespace",
+      "option_name": "tpc_skip_email_subscribe",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "templates-patterns-collection",
+      "score": 129.0,
+      "sink": "update_option",
+      "sink_entrypoints": 2,
+      "site": "templates-patterns-collection/includes/Admin.php:379",
+      "source_path": "request",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 100000,
+      "actor": "anonymous",
+      "candidate_id": "cand-30aa42934d7e101b",
+      "entrypoint": "wp_ajax_nopriv_mark_onboarding_done",
+      "guards": [
+        "nonce:onboarding_done_nonce"
+      ],
+      "name_control": null,
+      "name_expr": "'tpc_onboarding_done'",
+      "option_name": "tpc_onboarding_done",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "templates-patterns-collection",
+      "score": 129.0,
+      "sink": "update_option",
+      "sink_entrypoints": 2,
+      "site": "templates-patterns-collection/includes/Admin.php:405",
+      "source_path": "request",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 100000,
+      "actor": "subscriber",
+      "candidate_id": "cand-036dfa065c369945",
+      "entrypoint": "wp_ajax_dismiss_new_tc_notice",
+      "guards": [
+        "nonce:dismiss_new_tc_notice"
+      ],
+      "name_control": null,
+      "name_expr": "self::TC_NEW_NOTICE_DISMISSED",
+      "option_name": "tiob_new_tc_notice_dismissed",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "templates-patterns-collection",
+      "score": 119.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "templates-patterns-collection/includes/Admin.php:167",
+      "source_path": "request",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 100000,
+      "actor": "above_low",
+      "candidate_id": "cand-7537edcc362b00ff",
+      "entrypoint": "Main::API_ROOT/import_single_templates",
+      "guards": [
+        "capability:manage_options"
+      ],
+      "name_control": null,
+      "name_expr": "Admin::IMPORTED_TEMPLATES_COUNT_OPT",
+      "option_name": "tiob_premade_imported",
+      "permission_callback": "function () {\n\t\t\t\t\treturn current_user_can( 'manage_options' );\n\t\t\t\t}",
+      "permission_unresolved": false,
+      "plugin_slug": "templates-patterns-collection",
+      "score": 113.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "templates-patterns-collection/includes/Rest_Server.php:404",
+      "source_path": "rest_param",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    }
+  ],
+  "unique_sinks": 4,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

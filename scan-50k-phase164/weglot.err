@@ -1,0 +1,64 @@
+{
+  "candidates": 2,
+  "entrypoints": 11,
+  "handlers_resolved": 11,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 1,
+  "name_control_counts": {
+    "value_only": 2
+  },
+  "out_of_scope_actor": 1,
+  "php_files": 180,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 50000,
+      "actor": "subscriber",
+      "candidate_id": "cand-2704ec6c93df2c4e",
+      "entrypoint": "admin_post_weglot_save_settings",
+      "guards": [
+        "nonce:weglot_save_settings"
+      ],
+      "name_control": null,
+      "name_expr": "$this->version_services::API_VERSION_OPTION_NAME",
+      "option_name": null,
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "weglot",
+      "score": 120.3,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "weglot/src/actions/admin/class-options-weglot.php:163",
+      "source_path": "post",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 50000,
+      "actor": "above_low",
+      "candidate_id": "cand-f870dbfbd6fd1835",
+      "entrypoint": "admin_post_weglot_delete_options",
+      "guards": [
+        "capability:manage_options",
+        "nonce:weglot_delete_options"
+      ],
+      "name_control": null,
+      "name_expr": "'weglot_settings_backup'",
+      "option_name": "weglot_settings_backup",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "weglot",
+      "score": 107.8,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "weglot/src/actions/admin/class-options-weglot.php:437",
+      "source_path": "_wpnonce",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    }
+  ],
+  "unique_sinks": 2,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

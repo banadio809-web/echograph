@@ -64,7 +64,15 @@ ABOVE_SUBSCRIBER_CAPS = ADMIN_CAPS | {
     # Custom caps that default to administrator or shop manager in
     # the current corpus; dominating checks with these price the
     # actor above subscriber under default configuration.
-    "super_admin", "manage_woocommerce", "aipkit_manage_role_manager",
+    "super_admin", "manage_woocommerce",
+    "manage_network", "manage_network_options",
+    "manage_network_plugins", "manage_network_themes",
+    "manage_network_users", "upgrade_network", "setup_network",
+    "manage_burst_statistics", "view_burst_statistics",
+    # Core / role-name caps observed dominating in the 50k band.
+    "administrator", "edit_roles", "create_roles", "delete_roles",
+    "view_site_health_checks", "manage_privacy_options",
+    "aipkit_manage_role_manager",
     "aipkit_manage_settings", "wpaicg_settings",
     "backwpup_jobs_edit", "backwpup_settings",
 }
@@ -87,6 +95,14 @@ def dominating_token_guards(c):
             and g.get("fails_closed") is not False]
 
 
+def unminted_nonces(c):
+    return [g for g in c.get("guards") or []
+            if isinstance(g, dict)
+            and (g.get("kind") or g.get("type")) == "nonce"
+            and g.get("dominates", True)
+            and g.get("exposure") == "unminted"]
+
+
 def admin_only_nonces(c):
     return [g for g in c.get("guards") or []
             if isinstance(g, dict)
@@ -105,11 +121,19 @@ def compute_verdict(c):
     # Actor is entrypoint reachability; a dominating capability above
     # subscriber level makes the effective actor out of scope.
     for cap in dominating_capabilities(c):
-        if cap in ABOVE_SUBSCRIBER_CAPS:
+        if cap.startswith("any_of:"):
+            branches = cap[len("any_of:"):].split("|")
+            if branches and all(
+                    branch in ABOVE_SUBSCRIBER_CAPS
+                    for branch in branches):
+                return "out_of_scope_actor"
+        elif cap in ABOVE_SUBSCRIBER_CAPS:
             return "out_of_scope_actor"
     if dominating_token_guards(c):
         return "out_of_scope_actor"
     if admin_only_nonces(c):
+        return "out_of_scope_actor"
+    if unminted_nonces(c):
         return "out_of_scope_actor"
     # Strong name control requires an unresolved name that is visibly
     # source-derived. A resolved option_name means allowlisted,
@@ -247,6 +271,8 @@ def guard_state(cand):
         return "token_guard"
     if admin_only_nonces(cand):
         return "nonce_admin_only"
+    if unminted_nonces(cand):
+        return "nonce_unminted"
     if any(cap and not cap.startswith("dynamic:")
            for cap in caps):
         return "capability_dominating"
@@ -300,6 +326,9 @@ def frontier_score(cand):
     elif state == "token_guard":
         score -= 25
         reasons.append("dominating token/HMAC guard (-25)")
+    elif state == "nonce_unminted":
+        score -= 25
+        reasons.append("nonce action never minted in plugin; handler unreachable (-25)")
     elif state == "nonce_admin_only":
         score -= 25
         reasons.append("nonce minted only behind above-low "

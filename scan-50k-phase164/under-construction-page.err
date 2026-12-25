@@ -1,0 +1,41 @@
+{
+  "candidates": 1,
+  "entrypoints": 2,
+  "handlers_resolved": 2,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 1,
+  "name_control_counts": {
+    "value_only": 1
+  },
+  "out_of_scope_actor": 0,
+  "php_files": 39,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 500000,
+      "actor": "subscriber",
+      "candidate_id": "cand-876bdc07efb425e5",
+      "entrypoint": "wp_ajax_ucp_dismiss_pointer",
+      "guards": [
+        "nonce:ucp_dismiss_pointer"
+      ],
+      "name_control": null,
+      "name_expr": "UCP_POINTERS_KEY",
+      "option_name": "ucp_pointers",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "under-construction-page",
+      "score": 119.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "under-construction-page/under-construction.php:412",
+      "source_path": "pointer",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    }
+  ],
+  "unique_sinks": 1,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

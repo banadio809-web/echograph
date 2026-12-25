@@ -1,0 +1,111 @@
+{
+  "candidates": 4,
+  "entrypoints": 74,
+  "handlers_resolved": 74,
+  "in_scope": 1,
+  "in_scope_by_plugin": {
+    "angie": 1
+  },
+  "in_scope_weak": 0,
+  "name_control_counts": {
+    "full": 1,
+    "prefixed": 1,
+    "value_only": 2
+  },
+  "out_of_scope_actor": 3,
+  "php_files": 134,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 200000,
+      "actor": "subscriber",
+      "candidate_id": "cand-63d9810627c31cdf",
+      "entrypoint": "angie/v1/wp-options",
+      "guards": [
+        "capability:manage_options (non-dominating)"
+      ],
+      "name_control": "full",
+      "name_expr": "$option_name",
+      "option_name": null,
+      "permission_callback": "[ $this, 'permissions_check' ]",
+      "permission_unresolved": false,
+      "plugin_slug": "angie",
+      "score": 138.5,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "angie/modules/angie-settings/components/wp-options.php:326",
+      "source_path": "options",
+      "strength": "arbitrary",
+      "verdict": "in_scope"
+    },
+    {
+      "active_installs": 200000,
+      "actor": "above_low",
+      "candidate_id": "cand-bd9532bbfbeda81f",
+      "entrypoint": "admin_post_angie_update_super_admin",
+      "guards": [
+        "nonce:angie_update_super_admin"
+      ],
+      "name_control": null,
+      "name_expr": "SuperAdmin::FEATURE_FLAG_OPTION",
+      "option_name": "angie_super_admin_enabled",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "angie",
+      "score": 113.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "angie/modules/consent-manager/components/consent-page.php:228",
+      "source_path": "angie_super_admin_state",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 200000,
+      "actor": "above_low",
+      "candidate_id": "cand-48fabafefa5c7e1f",
+      "entrypoint": "angie/v1/settings/(?P<name>[a-zA-Z0-9_-]+)",
+      "guards": [
+        "capability:manage_options"
+      ],
+      "name_control": "prefixed",
+      "name_expr": "$option_name",
+      "option_name": null,
+      "permission_callback": "[ $this, 'permissions_check' ]",
+      "permission_unresolved": false,
+      "plugin_slug": "angie",
+      "score": 112.5,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "angie/modules/angie-settings/components/settings.php:190",
+      "source_path": "name",
+      "strength": "prefixed",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 200000,
+      "actor": "above_low",
+      "candidate_id": "cand-3749da6058369c09",
+      "entrypoint": "angie/v1/consent",
+      "guards": [
+        "capability:manage_options"
+      ],
+      "name_control": null,
+      "name_expr": "ConsentManager::CONSENT_OPTION_NAME",
+      "option_name": "angie_external_scripts_consent",
+      "permission_callback": "[ $this, 'check_consent_permissions' ]",
+      "permission_unresolved": false,
+      "plugin_slug": "angie",
+      "score": 109.0,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "angie/modules/consent-manager/components/consent-page.php:135",
+      "source_path": "return_to",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    }
+  ],
+  "unique_sinks": 4,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

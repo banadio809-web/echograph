@@ -1,0 +1,42 @@
+{
+  "candidates": 1,
+  "entrypoints": 13,
+  "handlers_resolved": 13,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 0,
+  "name_control_counts": {
+    "value_only": 1
+  },
+  "out_of_scope_actor": 1,
+  "php_files": 29,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 50000,
+      "actor": "above_low",
+      "candidate_id": "cand-b4f648238f9d7f71",
+      "entrypoint": "wp_ajax_wpz-insta_dismiss-cron-notice",
+      "guards": [
+        "capability:manage_options",
+        "nonce:dismiss-cron-notice"
+      ],
+      "name_control": null,
+      "name_expr": "'_wpz-insta_cron-result'",
+      "option_name": "_wpz-insta_cron-result",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "instagram-widget-by-wpzoom",
+      "score": 107.8,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "instagram-widget-by-wpzoom/includes/class-wpzoom-instagram-widget-settings.php:557",
+      "source_path": "user_id",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    }
+  ],
+  "unique_sinks": 1,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

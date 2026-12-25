@@ -1,0 +1,710 @@
+REMAINING SAMPLES
+L11 google-analytics-dashboard-for-wp 10.3.1 169.0 
+L12 userfeedback-lite 1.13.0 169.0 
+L13 custom-facebook-feed 4.18.0 118.0 
+L14 mailin 3.4.0 118.0 
+L15 capability-manager-enhanced 2.55.2 113.0 
+L16 event-tickets 5.31.4 168.0 
+L17 suretriggers 1.1.46 168.0 
+L18 greenshift-animation-and-page-builder-blocks 13.2.5 168.0 
+L19 events-manager 7.10.2 164.0 
+L20 wp-live-chat-support 10.0.19 163.0 
+
+======================================================================
+L17
+======================================================================
+sample: L17 suretriggers 1.1.46 score 168.0 bucket frontier_fill rank1 6
+source zip: C:\Users\ACER\Downloads\wp-audit-harness-complete-2026-12-20\plugins\suretriggers.1.1.46.zip 4297972 files 1533
+actor: anonymous guard_state: none verdict: in_scope_weak option_relevance: sensitive
+entrypoint: {'callback': 'create_wp_connection', 'callback_state': 'resolved', 'id': 'SURE_TRIGGERS_REST_NAMESPACE/connection/create-wp-connection', 'kind': 'rest', 'permission_callback': '__return_true'}
+sink: {'arg': 1, 'context_hint': 'option_value', 'site': 'suretriggers/src/Controllers/RestController.php:215', 'target': 'update_option'}
+literals: {'name_expr': "'suretriggers_lifetime_user_plan_data'", 'option_name': 'suretriggers_lifetime_user_plan_data', 'value_expr': '$plan_data'}
+source: {'kind': 'rest_param', 'path': 'rest_param', 'type': 'string'} parameters: [{'name': 'rest_param', 'required': True, 'type': 'string'}]
+sanitizers: ['sanitize_text_field'] static_path: ['request:rest_param', 'helper:verify_user_token', 'update_option']
+
+context callback definition suretriggers/src/Controllers/RestController.php:89 key= suretriggers/src/Controllers/RestController.php
+   59   	 *
+   60   	 * @param WP_REST_Request $request Request.
+   61   	 * 
+   62   	 * @return bool
+   63   	 */
+   64   	public function autheticate_user( $request ) {
+   65   		$secret_key = $request->get_header( 'st_authorization' );
+   66   
+   67   		if ( ! is_string( $secret_key ) || empty( $secret_key ) || empty( $this->secret_key ) ) { 
+   68   			return false;
+   69   		}
+   70   
+   71   		$parsed = sscanf( $secret_key, 'Bearer %s' );
+   72   		if ( is_array( $parsed ) ) {
+   73   			list( $secret_key ) = $parsed;
+   74   		}
+   75   
+   76   		if ( empty( $secret_key ) ) { 
+   77   			return false;
+   78   		}
+   79   
+   80   		return ! empty( $this->secret_key ) && is_string( $this->secret_key ) && hash_equals( $this->secret_key, $secret_key );
+   81   	}
+   82   
+   83   	/**
+   84   	 * Create WP Connection.
+   85   	 * 
+   86   	 * @param WP_REST_Request $request Request data.
+   87   	 * @return WP_REST_Response
+   88   	 */
+   89 > 	public function create_wp_connection( $request ) {
+   90   
+   91   		$user_agent     = $request->get_header( 'user-agent' );
+   92   		$allowed_agents = [ 'OttoKit', 'SureTriggers' ];
+   93   		if ( ! in_array( $user_agent, $allowed_agents, true ) ) {
+   94   			return new WP_REST_Response(
+   95   				[
+   96   					'success' => false,
+   97   					'data'    => 'Unauthorized',
+   98   				],
+   99   				403
+  100   			);
+  101   		}
+  102   		$params = wp_unslash( $request->get_json_params() );
+  103   
+  104   		$username = isset( $params['wp-username'] ) ? sanitize_user( $params['wp-username'] ) : '';
+  105   		$password = isset( $params['wp-password'] ) ? $params['wp-password'] : '';
+  106   
+  107   		if ( empty( $username ) || empty( $password ) ) {
+  108   			return new WP_REST_Response(
+  109   				[
+  110   					'success' => false,
+  111   					'data'    => 'Authentication failed.',
+  112   				],
+  113   				401
+  114   			);
+  115   		}
+  116   
+  117   		$user = wp_authenticate_application_password( null, $username, $password );
+  118   
+  119   		if ( ! ( $user instanceof \WP_User ) ) {
+
+context sink suretriggers/src/Controllers/RestController.php:215 key= suretriggers/src/Controllers/RestController.php
+  180   				'data'    => 'Connected successfully.',
+  181   			],
+  182   			200
+  183   		);
+  184   	}
+  185   
+  186   	/**
+  187   	 * Verify user token.
+  188   	 * 
+  189   	 * @param string $token Token.
+  190   	 * 
+  191   	 * @return  array|WP_Error $response Response.
+  192   	 */
+  193   	public static function verify_user_token( $token = '' ) {
+  194   		if ( empty( $token ) ) {
+  195   			$token = SaasApiToken::get();
+  196   		}
+  197   		$args     = [
+  198   			'body'    => [
+  199   				'token'      => $token,
+  200   				'saas-token' => $token,
+  201   				'base_url'   => str_replace( '/wp-json/', '', get_rest_url() ),
+  202   			],
+  203   			'timeout' => 60, //phpcs:ignore WordPressVIPMinimum.Performance.RemoteRequestTimeout.timeout_timeout
+  204   		];
+  205   		$response = wp_remote_post( SURE_TRIGGERS_API_SERVER_URL . '/token/verify', $args );
+  206   		if ( ! is_wp_error( $response ) && 200 === wp_remote_retrieve_response_code( $response ) ) {
+  207   			$response_body = wp_remote_retrieve_body( $response );
+  208   			$data          = json_decode( $response_body, true );
+  209   			if ( is_array( $data ) && isset( $data['plan_id'] ) ) {
+  210   				// Save plan_id to database.
+  211   				$plan_data = [
+  212   					'plan_id' => sanitize_text_field( $data['plan_id'] ),
+  213   				];
+  214   				
+  215 > 				update_option( 'suretriggers_lifetime_user_plan_data', $plan_data );
+  216   			}
+  217   		}
+  218   		
+  219   		return $response;
+  220   	}
+  221   
+  222   	/**
+  223   	 * Verify connection.
+  224   	 * 
+  225   	 * @return  array|WP_Error $response Response.
+  226   	 */
+  227   	public static function suretriggers_verify_wp_connection() {
+  228   		$current_token = SaasApiToken::get();
+  229   		$body          = [
+  230   			'saas-token'     => $current_token,
+  231   			'base_url'       => str_replace( '/wp-json/', '', get_rest_url() ),
+  232   			'plugin_version' => SURE_TRIGGERS_VER,
+  233   		];
+  234   
+  235   		$sent_token = get_option( 'suretriggers_plugins_snapshot_sent', '' );
+  236   
+  237   		if ( $sent_token !== $current_token ) {
+  238   			$body['active_plugins'] = wp_json_encode( array_values( array_keys( self::get_installed_plugins() ) ) );
+  239   		}
+  240   
+  241   		$args     = [
+  242   			'body'    => $body,
+  243   			'timeout' => 60, //phpcs:ignore WordPressVIPMinimum.Performance.RemoteRequestTimeout.timeout_timeout
+  244   		];
+  245   		$response = wp_remote_post( SURE_TRIGGERS_API_SERVER_URL . '/connection/wordpress/ping', $args );
+  246   
+  247   		if ( isset( $body['active_plugins'] ) && ! is_wp_error( $response ) && 200 === wp_remote_retrieve_response_code( $response ) ) {
+  248   			update_option( 'suretriggers_plugins_snapshot_sent', $current_token );
+  249   		}
+  250   
+
+context evidence suretriggers/src/Controllers/RestController.php:215 key= suretriggers/src/Controllers/RestController.php
+skipped, overlaps earlier context at line 215
+
+context evidence suretriggers/src/Controllers/RoutesController.php:76 key= suretriggers/src/Controllers/RoutesController.php
+   60   				'permission_callback' => [ $rest_controller_obj, 'autheticate_user' ],
+   61   			]
+   62   		);
+   63   
+   64   		// Execute respective integration action event.
+   65   		register_rest_route(
+   66   			SURE_TRIGGERS_REST_NAMESPACE,
+   67   			'automation/action',
+   68   			[
+   69   				'methods'             => WP_REST_Server::CREATABLE,
+   70   				'callback'            => [ $rest_controller_obj, 'run_action' ],
+   71   				'permission_callback' => [ $rest_controller_obj, 'autheticate_user' ],
+   72   			]
+   73   		);
+   74   
+   75   		// Create new connection.
+   76 > 		register_rest_route(
+   77   			SURE_TRIGGERS_REST_NAMESPACE,
+   78   			'connection/create-wp-connection',
+   79   			[
+   80   				'methods'             => WP_REST_Server::CREATABLE,
+   81   				'callback'            => [ $rest_controller_obj, 'create_wp_connection' ],
+   82   				'permission_callback' => '__return_true',
+   83   			]
+   84   		);
+   85   
+   86   		// Revoke acccess_token.
+   87   		register_rest_route(
+   88   			SURE_TRIGGERS_REST_NAMESPACE,
+   89   			'connection/revoke',
+   90   			[
+   91   				'methods'             => WP_REST_Server::CREATABLE,
+   92   				'callback'            => [ $auth_controller_obj, 'revoke_connection' ],
+
+pattern searches:
+
+ action 'SURE_TRIGGERS_REST_NAMESPACE/connection/create-wp-connection' hits 0
+
+ callback 'create_wp_connection' hits 2
+  suretriggers/src/Controllers/RestController.php:89 public function create_wp_connection( $request ) {
+  suretriggers/src/Controllers/RoutesController.php:81 'callback'            => [ $rest_controller_obj, 'create_wp_connection' ],
+
+ option 'suretriggers_lifetime_user_plan_data' hits 7
+  suretriggers/src/Abilities/AbilitiesController.php:185 $plan_data       = get_option( 'suretriggers_lifetime_user_plan_data' );
+  suretriggers/src/Controllers/RestController.php:215 update_option( 'suretriggers_lifetime_user_plan_data', $plan_data );
+  suretriggers/src/Loader.php:305 $verification_data = get_option( 'suretriggers_lifetime_user_plan_data' );
+  suretriggers/src/Loader.php:453 $verification_data = get_option( 'suretriggers_lifetime_user_plan_data' );
+  suretriggers/src/Loader.php:1077 $verification_data = get_option( 'suretriggers_lifetime_user_plan_data' );
+  suretriggers/src/Loader.php:1092 $verification_data = get_option( 'suretriggers_lifetime_user_plan_data' );
+  suretriggers/src/Loader.php:1108 delete_option( 'suretriggers_lifetime_user_plan_data' );
+
+ permission 'permission_callback' hits 20
+  suretriggers/src/Abilities/AbilitiesController.php:132 'permission_callback' => [ $this, 'permission_manage_options' ],
+  suretriggers/src/Abilities/AbilitiesController.php:212 'permission_callback' => [ $this, 'permission_manage_options' ],
+  suretriggers/src/Abilities/AbilitiesController.php:290 'permission_callback' => [ $this, 'permission_manage_options' ],
+  suretriggers/src/Abilities/AbilitiesController.php:430 'permission_callback' => [ $this, 'permission_manage_options' ],
+  suretriggers/src/Abilities/AbilitiesController.php:522 'permission_callback' => [ $this, 'permission_manage_options' ],
+  suretriggers/src/Abilities/AbilitiesController.php:591 'permission_callback' => [ $this, 'permission_manage_options' ],
+  suretriggers/src/Abilities/AbilitiesController.php:715 'permission_callback' => [ $this, 'permission_manage_options' ],
+  suretriggers/src/Abilities/AbilitiesController.php:830 'permission_callback' => [ $this, 'permission_manage_options' ],
+  suretriggers/src/Controllers/RoutesController.php:60 'permission_callback' => [ $rest_controller_obj, 'autheticate_user' ],
+  suretriggers/src/Controllers/RoutesController.php:71 'permission_callback' => [ $rest_controller_obj, 'autheticate_user' ],
+  suretriggers/src/Controllers/RoutesController.php:82 'permission_callback' => '__return_true',
+  suretriggers/src/Controllers/RoutesController.php:93 'permission_callback' => [ $rest_controller_obj, 'autheticate_user' ],
+
+registration lines for: ['SURE_TRIGGERS_REST_NAMESPACE/connection/create-wp-connection', 'create_wp_connection']
+registration hits: 0
+
+guard terms in sink file: suretriggers/src/Controllers/RestController.php
+  41 * Access token for authentication.
+  43 * @var string $acccess_token
+  45 private $secret_key;
+  53 $this->secret_key = SaasApiToken::get();
+  65 $secret_key = $request->get_header( 'st_authorization' );
+  67 if ( ! is_string( $secret_key ) || empty( $secret_key ) || empty( $this->secret_key ) ) {
+  71 $parsed = sscanf( $secret_key, 'Bearer %s' );
+  73 list( $secret_key ) = $parsed;
+  76 if ( empty( $secret_key ) ) {
+  80 return ! empty( $this->secret_key ) && is_string( $this->secret_key ) && hash_equals( $this->secret_key, $secret_key );
+  163 $response = self::verify_user_token( $access_key );
+  187 * Verify user token.
+  189 * @param string $token Token.
+  193 public static function verify_user_token( $token = '' ) {
+  194 if ( empty( $token ) ) {
+  195 $token = SaasApiToken::get();
+  199 'token'      => $token,
+  200 'saas-token' => $token,
+  205 $response = wp_remote_post( SURE_TRIGGERS_API_SERVER_URL . '/token/verify', $args );
+  227 public static function suretriggers_verify_wp_connection() {
+  228 $current_token = SaasApiToken::get();
+  230 'saas-token'     => $current_token,
+  235 $sent_token = get_option( 'suretriggers_plugins_snapshot_sent', '' );
+  237 if ( $sent_token !== $current_token ) {
+  248 update_option( 'suretriggers_plugins_snapshot_sent', $current_token );
+  273 * app talks to this plugin with the `ST-Authorization` bearer token, and
+  295 if ( current_user_can( 'manage_options' ) ) {
+  508 'Authorization'  => 'Bearer ' . $this->secret_key,
+  602 $response   = self::verify_user_token();
+
+======================================================================
+L18
+======================================================================
+sample: L18 greenshift-animation-and-page-builder-blocks 13.2.5 score 168.0 bucket frontier_fill rank1 7
+source zip: C:\Users\ACER\Downloads\wp-audit-harness-complete-2026-12-20\plugins\greenshift-animation-and-page-builder-blocks.13.2.5.zip 4850106 files 35
+actor: anonymous guard_state: none verdict: in_scope_weak option_relevance: sensitive
+entrypoint: {'callback': 'gspb_update_global_settings', 'callback_state': 'resolved', 'id': 'greenshift/v1/figma_settings/', 'kind': 'rest', 'permission_callback': 'greenshift_app_pass_validation'}
+sink: {'arg': 1, 'context_hint': 'option_value', 'site': 'greenshift-animation-and-page-builder-blocks/init.php:3030', 'target': 'add_option'}
+literals: {'name_expr': "'gspb_global_settings'", 'option_name': 'gspb_global_settings', 'value_expr': '$params'}
+source: {'kind': 'rest_param', 'path': 'rest_param', 'type': 'string'} parameters: [{'name': 'rest_param', 'required': True, 'type': 'string'}]
+sanitizers: [] static_path: ['request:rest_param', 'add_option']
+
+context callback definition greenshift-animation-and-page-builder-blocks/init.php:3021 key= greenshift-animation-and-page-builder-blocks/init.php
+ 2991   		return array(
+ 2992   			'success' => false,
+ 2993   			'message' => $e->getMessage(),
+ 2994   		);
+ 2995   	}
+ 2996   }
+ 2997   
+ 2998   function gspb_get_public_assets()
+ 2999   {
+ 3000   	try {
+ 3001   		$settings = get_option('gspb_global_settings');
+ 3002   		$assets = [];
+ 3003   		$assets['colours'] = !empty($settings['colours']) ? $settings['colours'] : [];
+ 3004   		$assets['gradients'] = !empty($settings['gradients']) ? $settings['gradients'] : [];
+ 3005   		$assets['localfont'] = !empty($settings['localfont']) ? $settings['localfont'] : [];
+ 3006   		$assets['localfontcss'] = !empty($settings['localfontcss']) ? $settings['localfontcss'] : [];
+ 3007   		$assets['elements'] = !empty($settings['elements']) ? $settings['elements'] : [];
+ 3008   
+ 3009   		return array(
+ 3010   			'success'  => true,
+ 3011   			'settings' => $assets,
+ 3012   		);
+ 3013   	} catch (Exception $e) {
+ 3014   		return array(
+ 3015   			'success' => false,
+ 3016   			'message' => $e->getMessage(),
+ 3017   		);
+ 3018   	}
+ 3019   }
+ 3020   
+ 3021 > function gspb_update_global_settings($request)
+ 3022   {
+ 3023   
+ 3024   	try {
+ 3025   		$params = $request->get_params();
+ 3026   		$defaults = get_option('gspb_global_settings');
+ 3027   		$settings = '';
+ 3028   
+ 3029   		if ($defaults === false) {
+ 3030   			add_option('gspb_global_settings', $params);
+ 3031   			$settings = $params;
+ 3032   		} else {
+ 3033   			$newargs = wp_parse_args($params, $defaults);
+ 3034   			update_option('gspb_global_settings', $newargs);
+ 3035   			$settings = $newargs;
+ 3036   		}
+ 3037   
+ 3038   		if(!empty($params['global_classes'])){
+ 3039   			$default_global_classes = get_option('greenshift_global_classes');
+ 3040   			if ($default_global_classes === false) {
+ 3041   				add_option('greenshift_global_classes', $params['global_classes']);
+ 3042   			} else {
+ 3043   				update_option('greenshift_global_classes', $params['global_classes']);
+ 3044   			}
+ 3045   		}
+ 3046   
+ 3047   		$upload_dir = wp_upload_dir();
+ 3048   		require_once ABSPATH . 'wp-admin/includes/file.php';
+ 3049   		global $wp_filesystem;
+ 3050   		$dir = trailingslashit($upload_dir['basedir']) . 'GreenShift/'; // Set storage directory path
+ 3051   		WP_Filesystem(); // WP file system
+
+context sink greenshift-animation-and-page-builder-blocks/init.php:3030 key= greenshift-animation-and-page-builder-blocks/init.php
+skipped, overlaps earlier context at line 3021
+
+context evidence greenshift-animation-and-page-builder-blocks/init.php:3030 key= greenshift-animation-and-page-builder-blocks/init.php
+skipped, overlaps earlier context at line 3021
+
+context evidence greenshift-animation-and-page-builder-blocks/init.php:2811 key= greenshift-animation-and-page-builder-blocks/init.php
+ 2795   
+ 2796   	register_rest_route(
+ 2797   		'greenshift/v1',
+ 2798   		'/public_assets/',
+ 2799   		array(
+ 2800   			array(
+ 2801   				'methods'             => 'GET',
+ 2802   				'callback'            => 'gspb_get_public_assets',
+ 2803   				'permission_callback' => function () {
+ 2804   					return true;
+ 2805   				},
+ 2806   				'args'                => array(),
+ 2807   			),
+ 2808   		)
+ 2809   	);
+ 2810   
+ 2811 > 	register_rest_route(
+ 2812   		'greenshift/v1',
+ 2813   		'/figma_settings/',
+ 2814   		array(
+ 2815   			array(
+ 2816   				'methods'             => 'GET',
+ 2817   				'callback'            => 'gspb_get_global_settings',
+ 2818   				'permission_callback' => 'greenshift_app_pass_validation',
+ 2819   				'args'                => array(),
+ 2820   			),
+ 2821   			array(
+ 2822   				'methods'             => 'GET',
+ 2823   				'callback'            => 'gspb_get_license_settings',
+ 2824   				'permission_callback' => 'greenshift_app_pass_validation',
+ 2825   				'args'                => array(),
+ 2826   			),
+ 2827   			array(
+
+pattern searches:
+
+ action 'greenshift/v1/figma_settings/' hits 0
+
+ callback 'gspb_update_global_settings' hits 3
+  greenshift-animation-and-page-builder-blocks/init.php:2769 'callback'            => 'gspb_update_global_settings',
+  greenshift-animation-and-page-builder-blocks/init.php:2829 'callback'            => 'gspb_update_global_settings',
+  greenshift-animation-and-page-builder-blocks/init.php:3021 function gspb_update_global_settings($request)
+
+ option 'gspb_global_settings' hits 75
+  greenshift-animation-and-page-builder-blocks/blockrender/element/block.php:550 $global_settings = get_option('gspb_global_settings');
+  greenshift-animation-and-page-builder-blocks/blockrender/element/block.php:1018 $global_settings = get_option('gspb_global_settings');
+  greenshift-animation-and-page-builder-blocks/includes/abilities.php:363 * Get GreenShift custom colors from gspb_global_settings.
+  greenshift-animation-and-page-builder-blocks/includes/abilities.php:366 $settings = get_option( 'gspb_global_settings' );
+  greenshift-animation-and-page-builder-blocks/includes/abilities.php:380 $settings = get_option( 'gspb_global_settings' );
+  greenshift-animation-and-page-builder-blocks/includes/abilities.php:398 update_option( 'gspb_global_settings', $settings );
+  greenshift-animation-and-page-builder-blocks/includes/abilities.php:407 * Get element styles from gspb_global_settings.
+  greenshift-animation-and-page-builder-blocks/includes/abilities.php:410 $settings = get_option( 'gspb_global_settings' );
+  greenshift-animation-and-page-builder-blocks/includes/abilities.php:424 $settings = get_option( 'gspb_global_settings' );
+  greenshift-animation-and-page-builder-blocks/includes/abilities.php:430 update_option( 'gspb_global_settings', $settings );
+  greenshift-animation-and-page-builder-blocks/includes/abilities.php:487 $settings   = get_option( 'gspb_global_settings' );
+  greenshift-animation-and-page-builder-blocks/includes/abilities.php:497 $settings = get_option( 'gspb_global_settings' );
+
+ permission 'permission_callback' hits 23
+  greenshift-animation-and-page-builder-blocks/includes/abilities.php:46 'permission_callback' => function () {
+  greenshift-animation-and-page-builder-blocks/includes/abilities.php:77 'permission_callback' => function () {
+  greenshift-animation-and-page-builder-blocks/includes/abilities.php:99 'permission_callback' => function () {
+  greenshift-animation-and-page-builder-blocks/includes/abilities.php:130 'permission_callback' => function () {
+  greenshift-animation-and-page-builder-blocks/includes/abilities.php:152 'permission_callback' => function () {
+  greenshift-animation-and-page-builder-blocks/includes/abilities.php:213 'permission_callback' => function () {
+  greenshift-animation-and-page-builder-blocks/includes/abilities.php:235 'permission_callback' => function () {
+  greenshift-animation-and-page-builder-blocks/includes/abilities.php:266 'permission_callback' => function () {
+  greenshift-animation-and-page-builder-blocks/includes/abilities.php:288 'permission_callback' => function () {
+  greenshift-animation-and-page-builder-blocks/includes/abilities.php:345 'permission_callback' => function () {
+  greenshift-animation-and-page-builder-blocks/init.php:2762 'permission_callback' => function () {
+  greenshift-animation-and-page-builder-blocks/init.php:2770 'permission_callback' => function () {
+
+registration lines for: ['greenshift/v1/figma_settings/', 'gspb_update_global_settings']
+registration hits: 0
+
+guard terms in sink file: greenshift-animation-and-page-builder-blocks/init.php
+  79 // landscape range so its remaining device states map one-to-one to core.
+  197 add_action('init', 'gspb_greenShift_register_scripts_blocks');
+  376 wp_localize_script(
+  390 wp_localize_script(
+  598 wp_localize_script(
+  613 wp_localize_script(
+  755 wp_localize_script(
+  770 wp_localize_script(
+  818 wp_localize_script('gspb_api', 'gspbApiSettings', array(
+  819 'nonce' => wp_create_nonce('wp_rest'),
+  910 wp_localize_script(
+  915 'install_nonce' => wp_create_nonce('gspb_install_addon_nonce'),
+  916 'activate_nonce' => wp_create_nonce('gspb_activate_addon_nonce'),
+  917 'add_font_nonce' => wp_create_nonce('gspb_add_font_nonce')
+  1002 wp_enqueue_script('gs-lazyload');
+  1006 wp_enqueue_script('gsslightboxfront');
+  1027 wp_enqueue_script('gs-accordion');
+  1055 wp_enqueue_script('gspbswitcheraria');
+  1057 wp_enqueue_script('gspbswitcher');
+  1058 wp_enqueue_script('gspbcook');
+  1064 wp_enqueue_script('gs-toc');
+  1085 wp_enqueue_script('gspb_spline3d');
+  1090 wp_enqueue_script('gstoggler');
+  1118 wp_enqueue_script('gscounter');
+  1121 wp_enqueue_script('greenshift-inview');
+  1167 wp_enqueue_script('greenshift-inview');
+  1170 wp_enqueue_script('gspbcookbtn');
+  1173 wp_enqueue_script('gssmoothscrollto');
+  1176 wp_enqueue_script('gsslidingpanel');
+  1242 wp_enqueue_script('gspb_map');
+  1251 wp_enqueue_script('gspb_googlemaps',  $src,  array('gspb_map'),  false, true);
+  1254 wp_enqueue_script('gspb_osmap');
+  1261 wp_enqueue_script('greenshift-inview');
+  1264 wp_enqueue_script('greenshift-inview-bg');
+  1267 wp_enqueue_script('gsflipboxpanel');
+  1277 wp_enqueue_script('greenShift-scrollable-init');
+  1280 wp_enqueue_script('greenshift-drag-init');
+  1283 wp_enqueue_script('greenShift-aos-lib');
+  1309 wp_enqueue_script('greenshift-inview');
+  1312 wp_enqueue_script('greenshift-inview-bg');
+  1315 wp_enqueue_script('greenShift-scrollable-init');
+  1318 wp_enqueue_script('greenShift-aos-lib');
+  1323 wp_enqueue_script('greenshift-inview');
+  1326 wp_enqueue_script('greenshift-inview-bg');
+... guard terms truncated ...
+
+======================================================================
+L19
+======================================================================
+sample: L19 events-manager 7.10.2 score 164.0 bucket frontier_fill rank1 8
+source zip: C:\Users\ACER\Downloads\wp-audit-harness-complete-2026-12-20\plugins\events-manager.7.10.2.zip 17703693 files 871
+actor: anonymous guard_state: none verdict: in_scope_weak option_relevance: sensitive
+entrypoint: {'callback': 'handle', 'callback_state': 'resolved', 'id': '$ns/register', 'kind': 'rest', 'permission_callback': '__return_true'}
+sink: {'context_hint': 'option_value', 'site': 'events-manager/classes/lib/wp-oauth-app-passwords/src/Clients.php:82', 'target': 'update_option'}
+literals: {'name_expr': 'self::OPTION', 'option_name': 'pixelite_oauth_clients', 'value_expr': '$all'}
+source: {'kind': 'rest_param', 'path': 'rest_param', 'type': 'string'} parameters: [{'name': 'rest_param', 'required': True, 'type': 'string'}]
+sanitizers: ['sanitize_text_field'] static_path: ['request:rest_param', 'helper:register', 'update_option']
+
+context callback definition events-manager/admin/em-addons.php:155 key= events-manager/admin/em-addons.php
+  125   	}
+  126   
+  127   	/**
+  128   	 * Downloads the current catalogue from the store and saves it. Called when the screen is opened with a stale copy and by its Refresh link, never in the background.
+  129   	 *
+  130   	 * @param bool $manual whether the Refresh link asked for it, which uses up that link for a day
+  131   	 * @return bool
+  132   	 */
+  133   	public static function refresh( $manual = false ) {
+  134   		$saved = get_site_option( static::OPTION );
+  135   		$saved = is_array( $saved ) ? $saved : array();
+  136   		// Sent with WordPress's standard user agent, which carries the site's address: that is all the store learns about the site, and nothing is added to it. A site with no copy yet waits longer, since t
+  137   		$response = wp_remote_get( static::FEED, array( 'timeout' => empty( $saved['checked'] ) ? 10 : 5 ) );
+  138   		$catalogue = null;
+  139   		if ( ! is_wp_error( $response ) && wp_remote_retrieve_response_code( $response ) === 200 ) {
+  140   			$catalogue = static::clean( json_decode( wp_remote_retrieve_body( $response ), true ) );
+  141   		}
+  142   		if ( ! $catalogue ) {
+  143   			// Keeps whatever was saved before and notes the attempt, so load() leaves the store alone for an hour.
+  144   			$saved['tried'] = time();
+  145   			update_site_option( static::OPTION, $saved );
+  146   			return false;
+  147   		}
+  148   		$catalogue['checked'] = time();
+  149   		$catalogue['tried'] = 0;
+  150   		$catalogue['refreshed'] = $manual ? time() : ( ! empty( $saved['refreshed'] ) ? (int) $saved['refreshed'] : 0 );
+  151   		update_site_option( static::OPTION, $catalogue );
+  152   		return true;
+  153   	}
+  154   
+  155 > 	public static function handle_refresh() {
+  156   		if ( ! current_user_can( 'manage_options' ) ) {
+  157   			wp_die( esc_html__( 'You do not have permission to do that.', 'events-manager' ), 403 );
+  158   		}
+  159   		check_admin_referer( 'em_addons_refresh' );
+  160   		$action = static::refresh_action( static::catalogue() );
+  161   		if ( $action === 'wait' || $action === 'soon' ) {
+  162   			wp_safe_redirect( add_query_arg( 'em_addons_refreshed', $action, static::url() ) );
+  163   			exit;
+  164   		}
+  165   		$refreshed = static::refresh( $action === 'refresh' );
+  166   		wp_safe_redirect( add_query_arg( 'em_addons_refreshed', $refreshed ? '1' : '0', static::url() ) );
+  167   		exit;
+  168   	}
+  169   
+  170   	/**
+  171   	 * What a click on Refresh or Try again may do now. After a failed download it is a retry, which does not use up the day's Refresh but is held to one a minute; otherwise it is the once-a-day Refresh.
+  172   	 *
+  173   	 * @param array $catalogue See catalogue()
+  174   	 * @return string retry, soon (a retry was made under a minute ago), refresh or wait (the day's Refresh is used)
+  175   	 */
+  176   	public static function refresh_action( $catalogue ) {
+  177   		if ( $catalogue['tried'] ) {
+  178   			return $catalogue['tried'] > time() - MINUTE_IN_SECONDS ? 'soon' : 'retry';
+  179   		}
+  180   		return static::can_refresh( $catalogue ) ? 'refresh' : 'wait';
+  181   	}
+  182   
+  183   	/**
+  184   	 * @return string
+  185   	 */
+
+context callback definition events-manager/classes/editor/em-editor-tabs.php:77 key= events-manager/classes/editor/em-editor-tabs.php
+   47   	/** Per-request cache of the normalised, priority-sorted registry. */
+   48   	protected $cache = null;
+   49   
+   50   	protected function __construct() {}
+   51   
+   52   	/**
+   53   	 * The singleton for the called subclass — e.g. Event::instance(), Location::instance().
+   54   	 *
+   55   	 * @return static
+   56   	 */
+   57   	public static function instance() {
+   58   		$class = static::class;
+   59   		if ( ! isset( self::$instances[ $class ] ) ) {
+   60   			self::$instances[ $class ] = new static();
+   61   		}
+   62   		return self::$instances[ $class ];
+   63   	}
+   64   
+
+STDERR:
+Traceback (most recent call last):
+  File "C:\Users\ACER\Downloads\wp-audit-harness-complete-2026-12-20\wp-audit-harness-v2\wp-audit-harness\frontier_label_audit.py", line 122, in <module>
+    print_context("callback definition", key + ":" + str(i), 30)
+    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\ACER\Downloads\wp-audit-harness-complete-2026-12-20\wp-audit-harness-v2\wp-audit-harness\frontier_label_audit.py", line 65, in print_context
+    print("%5d %s %s" % (i, marker, lines[i - 1][:200]))
+    ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Python314\Lib\encodings\cp1252.py", line 19, in encode
+    return codecs.charmap_encode(input,self.errors,encoding_table)[0]
+           ~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+UnicodeEncodeError: 'charmap' codec can't encode characters in position 12-36: character maps to <undefined>
+
+======================================================================
+L20
+======================================================================
+sample: L20 wp-live-chat-support 10.0.19 score 163.0 bucket frontier_fill rank1 10
+source zip: C:\Users\ACER\Downloads\wp-audit-harness-complete-2026-12-20\plugins\wp-live-chat-support.10.0.19.zip 276862 files 17
+actor: anonymous guard_state: none verdict: in_scope_weak option_relevance: neutral
+entrypoint: {'callback': 'autoconfigure', 'callback_state': 'resolved', 'id': 'wp-live-chat-support/v1/autoconfigure', 'kind': 'rest', 'permission_callback': '__return_true'}
+sink: {'arg': 1, 'context_hint': 'option_value', 'site': 'wp-live-chat-support/public/class-wplc-plugin-public.php:165', 'target': 'update_option'}
+literals: {'name_expr': "'wplc_display_options'", 'option_name': 'wplc_display_options', 'value_expr': '$options'}
+source: {'kind': 'rest_param', 'path': 'chaturl', 'type': 'string'} parameters: [{'name': 'chaturl', 'required': True, 'type': 'string'}]
+sanitizers: [] static_path: ['request:chaturl', 'update_option']
+
+context callback definition wp-live-chat-support/public/class-wplc-plugin-public.php:144 key= wp-live-chat-support/public/class-wplc-plugin-public.php
+  114      * Add defer to callus.js script tag
+  115      *
+  116      * @since    10.0.0
+  117      */
+  118     public function defer_callus_js($url)
+  119     {
+  120       if (FALSE === strpos($url, 'callus.js')) return $url;
+  121       return str_replace(' src', ' defer src', $url);
+  122     }
+  123   
+  124     /**
+  125      * register REST endpoint for auto configuration
+  126      *
+  127      * @since    10.0.7
+  128      */
+  129     public function register_autoconfig_request()
+  130     {
+  131       register_rest_route('wp-live-chat-support/v1', '/autoconfigure', array(
+  132         'methods' => 'POST',
+  133         'callback' => [ $this, 'autoconfigure' ],
+  134         'show_in_index' => false,
+  135         'permission_callback' => '__return_true'
+  136       ));
+  137     }  
+  138   
+  139     /**
+  140      * handle REST request auto configuration
+  141      *
+  142      * @since    10.0.7
+  143      */
+  144 >   public function autoconfigure($data) {
+  145       $results='';
+  146       $nonce=$data->get_param('nonce');
+  147       $chaturl=$data->get_param('chaturl');
+  148       
+  149       $stored_nonce=get_option('wplc_callback_nonce');
+  150       if (empty($stored_nonce)) {
+  151         return new WP_Error( 'already_activated', 'This WordPress instance has already an active 3CX instance', array( 'status' => 400 ) );
+  152       }    
+  153       if (empty($nonce)) {
+  154         return new WP_Error( 'invalid_nonce', 'Empty nonce', array( 'status' => 400 ) );
+  155       }    
+  156       if ($nonce!==$stored_nonce) {
+  157         return new WP_Error( 'invalid_nonce', 'Nonce does not match', array( 'status' => 400 ) );
+  158       }    
+  159       if (empty($chaturl) || !wplc_Admin_Settings::sanitize_callus_url($chaturl)){
+  160         return new WP_Error( 'invalid_chaturl', 'Chaturl is invalid', array( 'status' => 400 ) );
+  161       }    
+  162       $options=$this->plugin_settings->read_config();
+  163       wplc_Admin_Settings::sanitize_callus_url($chaturl);
+  164       $options['callus_url']=$chaturl;
+  165       update_option('wplc_display_options', $options);
+  166       update_option('wplc_activated', 2);
+  167       update_option('wplc_callback_nonce', '');
+  168       return new WP_REST_Response();
+  169     }
+  170   }
+
+context sink wp-live-chat-support/public/class-wplc-plugin-public.php:165 key= wp-live-chat-support/public/class-wplc-plugin-public.php
+skipped, overlaps earlier context at line 144
+
+context evidence wp-live-chat-support/public/class-wplc-plugin-public.php:165 key= wp-live-chat-support/public/class-wplc-plugin-public.php
+  149       $stored_nonce=get_option('wplc_callback_nonce');
+  150       if (empty($stored_nonce)) {
+  151         return new WP_Error( 'already_activated', 'This WordPress instance has already an active 3CX instance', array( 'status' => 400 ) );
+  152       }    
+  153       if (empty($nonce)) {
+  154         return new WP_Error( 'invalid_nonce', 'Empty nonce', array( 'status' => 400 ) );
+  155       }    
+  156       if ($nonce!==$stored_nonce) {
+  157         return new WP_Error( 'invalid_nonce', 'Nonce does not match', array( 'status' => 400 ) );
+  158       }    
+  159       if (empty($chaturl) || !wplc_Admin_Settings::sanitize_callus_url($chaturl)){
+  160         return new WP_Error( 'invalid_chaturl', 'Chaturl is invalid', array( 'status' => 400 ) );
+  161       }    
+  162       $options=$this->plugin_settings->read_config();
+  163       wplc_Admin_Settings::sanitize_callus_url($chaturl);
+  164       $options['callus_url']=$chaturl;
+  165 >     update_option('wplc_display_options', $options);
+  166       update_option('wplc_activated', 2);
+  167       update_option('wplc_callback_nonce', '');
+  168       return new WP_REST_Response();
+  169     }
+  170   }
+
+context evidence wp-live-chat-support/public/class-wplc-plugin-public.php:131 key= wp-live-chat-support/public/class-wplc-plugin-public.php
+skipped, overlaps earlier context at line 144
+
+pattern searches:
+
+ action 'wp-live-chat-support/v1/autoconfigure' hits 1
+  wp-live-chat-support/wp-live-chat-support.php:76 $url.='&callback='.urlencode(get_site_url().'/wp-json/wp-live-chat-support/v1/autoconfigure?nonce='.$nonce);
+
+ callback 'autoconfigure' hits 4
+  wp-live-chat-support/public/class-wplc-plugin-public.php:131 register_rest_route('wp-live-chat-support/v1', '/autoconfigure', array(
+  wp-live-chat-support/public/class-wplc-plugin-public.php:133 'callback' => [ $this, 'autoconfigure' ],
+  wp-live-chat-support/public/class-wplc-plugin-public.php:144 public function autoconfigure($data) {
+  wp-live-chat-support/wp-live-chat-support.php:76 $url.='&callback='.urlencode(get_site_url().'/wp-json/wp-live-chat-support/v1/autoconfigure?nonce='.$nonce);
+
+ option 'wplc_display_options' hits 19
+  wp-live-chat-support/admin/class-wplc-plugin-settings.php:107 $temp_options = get_option('wplc_display_options', array());
+  wp-live-chat-support/admin/class-wplc-plugin-settings.php:141 settings_fields('wplc_display_options');
+  wp-live-chat-support/admin/class-wplc-plugin-settings.php:142 do_settings_sections('wplc_display_options');
+  wp-live-chat-support/admin/class-wplc-plugin-settings.php:178 'wplc_display_options'                    // Page on which to add this section of options
+  wp-live-chat-support/admin/class-wplc-plugin-settings.php:200 'wplc_display_options',
+  wp-live-chat-support/admin/class-wplc-plugin-settings.php:210 'wplc_display_options',
+  wp-live-chat-support/admin/class-wplc-plugin-settings.php:220 'wplc_display_options',
+  wp-live-chat-support/admin/class-wplc-plugin-settings.php:230 'wplc_display_options',
+  wp-live-chat-support/admin/class-wplc-plugin-settings.php:240 'wplc_display_options',
+  wp-live-chat-support/admin/class-wplc-plugin-settings.php:250 'wplc_display_options',
+  wp-live-chat-support/admin/class-wplc-plugin-settings.php:258 'wplc_display_options',
+  wp-live-chat-support/admin/class-wplc-plugin-settings.php:259 'wplc_display_options',
+
+ permission 'permission_callback' hits 1
+  wp-live-chat-support/public/class-wplc-plugin-public.php:135 'permission_callback' => '__return_true'
+
+registration lines for: ['wp-live-chat-support/v1/autoconfigure', 'autoconfigure']
+registration hits: 1
+  wp-live-chat-support/public/class-wplc-plugin-public.php:131 register_rest_route('wp-live-chat-support/v1', '/autoconfigure', array(
+
+guard terms in sink file: wp-live-chat-support/public/class-wplc-plugin-public.php
+  89 wp_enqueue_script($this->plugin_name . '-callus', plugin_dir_url(__FILE__) . 'js/callus.js', '', $this->version, true);
+  135 'permission_callback' => '__return_true'

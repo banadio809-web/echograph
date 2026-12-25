@@ -1,0 +1,63 @@
+{
+  "candidates": 4,
+  "entrypoints": 3,
+  "handlers_resolved": 3,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 4,
+  "name_control_counts": {
+    "value_only": 4
+  },
+  "out_of_scope_actor": 0,
+  "php_files": 27,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 60000,
+      "actor": "subscriber",
+      "candidate_id": "cand-733760549218a5f5",
+      "entrypoint": "wp_ajax_mtm_dismiss_admin_notice",
+      "guards": [
+        "nonce:dynamic:$_REQUEST['action'].$_REQUEST['notice'].get_current_user_id("
+      ],
+      "name_control": null,
+      "name_expr": "'mtm_custom'",
+      "option_name": "mtm_custom",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "meta-tag-manager",
+      "score": 122.1,
+      "sink": "update_option",
+      "sink_entrypoints": 2,
+      "site": "meta-tag-manager/admin/notices/admin-notices.php:81",
+      "source_path": "action",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 60000,
+      "actor": "subscriber",
+      "candidate_id": "cand-3fe0760730d0cfc1",
+      "entrypoint": "wp_ajax_mtm_dismiss_admin_notice",
+      "guards": [
+        "nonce:dynamic:$_REQUEST['action'].$_REQUEST['notice'].get_current_user_id("
+      ],
+      "name_control": null,
+      "name_expr": "'mtm_admin_notices'",
+      "option_name": "mtm_admin_notices",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "meta-tag-manager",
+      "score": 122.1,
+      "sink": "update_option",
+      "sink_entrypoints": 2,
+      "site": "meta-tag-manager/admin/notices/admin-notices.php:88",
+      "source_path": "action",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    }
+  ],
+  "unique_sinks": 2,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

@@ -1,0 +1,42 @@
+{
+  "candidates": 1,
+  "entrypoints": 1,
+  "handlers_resolved": 1,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 0,
+  "name_control_counts": {
+    "value_only": 1
+  },
+  "out_of_scope_actor": 1,
+  "php_files": 61,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 80000,
+      "actor": "above_low",
+      "candidate_id": "cand-4f449bae49d5df79",
+      "entrypoint": "wp_ajax_wpel_dismiss_notice",
+      "guards": [
+        "capability:administrator",
+        "nonce:wpel_dismiss_notice"
+      ],
+      "name_control": null,
+      "name_expr": "'wpel-pointers'",
+      "option_name": "wpel-pointers",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "wp-external-links",
+      "score": 108.6,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "wp-external-links/includes/class-wpel-plugin.php:51",
+      "source_path": "notice_name",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    }
+  ],
+  "unique_sinks": 1,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}

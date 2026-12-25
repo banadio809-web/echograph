@@ -1,0 +1,263 @@
+{
+  "candidates": 11,
+  "entrypoints": 38,
+  "handlers_resolved": 38,
+  "in_scope": 0,
+  "in_scope_by_plugin": {},
+  "in_scope_weak": 2,
+  "name_control_counts": {
+    "prefixed": 1,
+    "value_only": 10
+  },
+  "out_of_scope_actor": 9,
+  "php_files": 48,
+  "plugins_scanned": 1,
+  "top": [
+    {
+      "active_installs": 50000,
+      "actor": "subscriber",
+      "candidate_id": "cand-6ef07e60cda08986",
+      "entrypoint": "wp_ajax_limit-login-unlock",
+      "guards": [
+        "nonce:limit-login-unlock"
+      ],
+      "name_control": null,
+      "name_expr": "'titan_bruteforce_lockouts'",
+      "option_name": "titan_bruteforce_lockouts",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "anti-spam",
+      "score": 117.8,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "anti-spam/includes/bruteforce/class-limit-login-attempts.php:1000",
+      "source_path": "ip",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 50000,
+      "actor": "subscriber",
+      "candidate_id": "cand-e4623b6479d54f1e",
+      "entrypoint": "wp_ajax_limit-login-unlock",
+      "guards": [
+        "nonce:limit-login-unlock"
+      ],
+      "name_control": null,
+      "name_expr": "'titan_bruteforce_logged'",
+      "option_name": "titan_bruteforce_logged",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "anti-spam",
+      "score": 117.8,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "anti-spam/includes/bruteforce/class-limit-login-attempts.php:1015",
+      "source_path": "ip",
+      "strength": "value_only",
+      "verdict": "in_scope_weak"
+    },
+    {
+      "active_installs": 50000,
+      "actor": "above_low",
+      "candidate_id": "cand-43e03d3cc91f11e1",
+      "entrypoint": "titan-security/v1/audit/hide",
+      "guards": [
+        "capability:manage_options"
+      ],
+      "name_control": null,
+      "name_expr": "'titan_audit_hidden_items'",
+      "option_name": "titan_audit_hidden_items",
+      "permission_callback": "[ $this, 'check_permissions' ]",
+      "permission_unresolved": false,
+      "plugin_slug": "anti-spam",
+      "score": 111.8,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "anti-spam/admin/class-rest-controller.php:1801",
+      "source_path": "id",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 50000,
+      "actor": "above_low",
+      "candidate_id": "cand-a963daa6f0fbd2f0",
+      "entrypoint": "titan-security/v1/audit/unhide",
+      "guards": [
+        "capability:manage_options"
+      ],
+      "name_control": null,
+      "name_expr": "'titan_audit_hidden_items'",
+      "option_name": "titan_audit_hidden_items",
+      "permission_callback": "[ $this, 'check_permissions' ]",
+      "permission_unresolved": false,
+      "plugin_slug": "anti-spam",
+      "score": 111.8,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "anti-spam/admin/class-rest-controller.php:1819",
+      "source_path": "id",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 50000,
+      "actor": "above_low",
+      "candidate_id": "cand-bb33248ae542fb26",
+      "entrypoint": "wp_ajax_wtitan-change-antispam-mode",
+      "guards": [
+        "capability:manage_options",
+        "nonce:wtitan_change_antispam_mode"
+      ],
+      "name_control": null,
+      "name_expr": "'titan_antispam_mode'",
+      "option_name": "titan_antispam_mode",
+      "permission_callback": null,
+      "permission_unresolved": false,
+      "plugin_slug": "anti-spam",
+      "score": 111.8,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "anti-spam/includes/antispam/classes/class-antispam.php:90",
+      "source_path": "mode",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 50000,
+      "actor": "above_low",
+      "candidate_id": "cand-856871e495732376",
+      "entrypoint": "titan-security/v1/settings",
+      "guards": [
+        "capability:manage_options"
+      ],
+      "name_control": "prefixed",
+      "name_expr": "'titan_' . $key",
+      "option_name": null,
+      "permission_callback": "[ $this, 'check_permissions' ]",
+      "permission_unresolved": false,
+      "plugin_slug": "anti-spam",
+      "score": 111.3,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "anti-spam/admin/class-rest-controller.php:1096",
+      "source_path": "data",
+      "strength": "prefixed",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 50000,
+      "actor": "above_low",
+      "candidate_id": "cand-9145a9e87c10a0c0",
+      "entrypoint": "titan-security/v1/settings",
+      "guards": [
+        "capability:manage_options"
+      ],
+      "name_control": null,
+      "name_expr": "WTITAN_PLUGIN_NAMESPACE . '_logger_flag'",
+      "option_name": null,
+      "permission_callback": "[ $this, 'check_permissions' ]",
+      "permission_unresolved": false,
+      "plugin_slug": "anti-spam",
+      "score": 110.3,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "anti-spam/admin/class-rest-controller.php:1086",
+      "source_path": "data",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 50000,
+      "actor": "above_low",
+      "candidate_id": "cand-ddef6f3173d0483e",
+      "entrypoint": "titan-security/v1/backup/download",
+      "guards": [
+        "capability:manage_options"
+      ],
+      "name_control": null,
+      "name_expr": "'titan_backup_list'",
+      "option_name": "titan_backup_list",
+      "permission_callback": "[ $this, 'check_permissions' ]",
+      "permission_unresolved": false,
+      "plugin_slug": "anti-spam",
+      "score": 107.8,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "anti-spam/admin/class-rest-controller.php:2623",
+      "source_path": "date",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 50000,
+      "actor": "above_low",
+      "candidate_id": "cand-cb4c1aed9df94827",
+      "entrypoint": "titan-security/v1/bruteforce/unlock",
+      "guards": [
+        "capability:manage_options"
+      ],
+      "name_control": null,
+      "name_expr": "'titan_bruteforce_lockouts'",
+      "option_name": "titan_bruteforce_lockouts",
+      "permission_callback": "[ $this, 'check_permissions' ]",
+      "permission_unresolved": false,
+      "plugin_slug": "anti-spam",
+      "score": 107.8,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "anti-spam/admin/class-rest-controller.php:2172",
+      "source_path": "ip",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 50000,
+      "actor": "above_low",
+      "candidate_id": "cand-1e4d3f0eddd8bf42",
+      "entrypoint": "titan-security/v1/bruteforce/unlock",
+      "guards": [
+        "capability:manage_options"
+      ],
+      "name_control": null,
+      "name_expr": "'titan_bruteforce_logged'",
+      "option_name": "titan_bruteforce_logged",
+      "permission_callback": "[ $this, 'check_permissions' ]",
+      "permission_unresolved": false,
+      "plugin_slug": "anti-spam",
+      "score": 107.8,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "anti-spam/admin/class-rest-controller.php:2180",
+      "source_path": "ip",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    },
+    {
+      "active_installs": 50000,
+      "actor": "above_low",
+      "candidate_id": "cand-8eb42538fe12b10a",
+      "entrypoint": "titan-security/v1/database-prefix",
+      "guards": [
+        "capability:manage_options"
+      ],
+      "name_control": null,
+      "name_expr": "'titan_audit_results'",
+      "option_name": "titan_audit_results",
+      "permission_callback": "[ $this, 'check_permissions' ]",
+      "permission_unresolved": false,
+      "plugin_slug": "anti-spam",
+      "score": 107.8,
+      "sink": "update_option",
+      "sink_entrypoints": 1,
+      "site": "anti-spam/admin/class-rest-controller.php:1877",
+      "source_path": "new_prefix",
+      "strength": "value_only",
+      "verdict": "out_of_scope_actor"
+    }
+  ],
+  "unique_sinks": 11,
+  "zip_errors": {},
+  "zips_skipped_below_min": 0
+}
