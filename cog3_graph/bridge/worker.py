@@ -283,9 +283,33 @@ class PHPBridgeWorker:
                 "E_WORKER_EXITED",
             )
 
-        command = [
-            self.php_binary,
-            "-n",
+        required_extensions = ("ctype", "json", "tokenizer")
+        extension_probe = subprocess.run(
+            [
+                self.php_binary,
+                "-n",
+                "-r",
+                "foreach (['ctype', 'json', 'tokenizer'] as $name) { if (!extension_loaded($name)) echo $name, PHP_EOL; }",
+            ],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=5,
+            check=False,
+        )
+        extensions_to_load = []
+        if extension_probe.returncode == 0:
+            extensions_to_load = [
+                name
+                for name in extension_probe.stdout.splitlines()
+                if name in required_extensions
+            ]
+
+        command = [self.php_binary, "-n"]
+        for extension_name in extensions_to_load:
+            command.extend(["-d", f"extension={extension_name}"])
+        command.extend([
             "-d", "memory_limit=512M",
             "-d", "display_errors=0",
             "-d", "display_startup_errors=0",
@@ -297,7 +321,7 @@ class PHPBridgeWorker:
             "-d", "disable_functions=exec,shell_exec,system,passthru,proc_open,popen,fsockopen,pfsockopen,stream_socket_client,socket_create,socket_connect",
             str(self.bridge_script),
             "--worker",
-        ]
+        ])
         popen_options: dict[str, Any] = {}
         if os.name == "nt":
             popen_options["creationflags"] = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
