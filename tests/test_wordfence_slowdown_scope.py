@@ -22,7 +22,7 @@ def _manifest(installs: int = 1000) -> dict:
 
 
 def _finding(vuln_class: str, role: str = "unauth") -> dict:
-    return {
+    result = {
         "vuln_class": vuln_class,
         "attacker_role": role,
         "cvss": 9.8,
@@ -30,6 +30,13 @@ def _finding(vuln_class: str, role: str = "unauth") -> dict:
         "near_default": False,
         "attack_complexity": "H",
     }
+    if vuln_class.startswith("arbitrary_php_file_"):
+        result["php_file_impact"] = True
+    if vuln_class in {
+        "authentication_bypass_to_admin", "privilege_escalation_to_admin"
+    }:
+        result["admin_target"] = True
+    return result
 
 
 class WordfenceSlowdownScopeTests(unittest.TestCase):
@@ -89,6 +96,24 @@ class WordfenceSlowdownScopeTests(unittest.TestCase):
                     _manifest(), _finding(label), self.bundle
                 )
                 self.assertEqual(decision.decision, "ROUTE_WORDFENCE", decision.reasons)
+
+    def test_php_and_admin_impact_evidence_is_required(self) -> None:
+        for label in (
+            "arbitrary_file_upload",
+            "arbitrary_file_read",
+            "arbitrary_file_deletion",
+            "auth_bypass",
+            "priv_esc",
+        ):
+            with self.subTest(label=label):
+                decision = evaluate_finding(
+                    _manifest(), _finding(label), self.bundle
+                )
+                self.assertNotEqual(decision.decision, "ROUTE_WORDFENCE")
+                self.assertTrue(
+                    any("WORDFENCE_IMPACT_EVIDENCE_REQUIRED" in reason
+                        for reason in decision.reasons)
+                )
 
 
 if __name__ == "__main__":
