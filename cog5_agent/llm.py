@@ -97,7 +97,8 @@ class DeterministicMockAdapter:
         lines = _iter_slice_lines(slice_result)
         path_id = str(path_summary["path_id"])
         vuln_class = str(path_summary["vuln_class"])
-        auth_context = str(path_summary["auth_context"])
+        source_auth_hint = str(path_summary["auth_context"])
+        auth_context = "unknown"  # Mock mode cannot prove entry-point reachability or minimum role.
         annotations = path_summary.get("annotations", {})
 
         # Disproof Check 2: Strict type casts / safe integer coercion
@@ -194,7 +195,7 @@ class DeterministicMockAdapter:
         if not citations and lines:
             citations.append({"file": lines[0][0], "line": lines[0][1], "verbatim": lines[0][2]})
 
-        disproof_status = {name: "failed_to_block" for name in DISPROOF_CHECKS}
+        disproof_status = {name: "not_evaluated_mock_mode" for name in DISPROOF_CHECKS}
         disproof_status["permission_callback_inheritance"] = "absent"
         disproof_status["wp_invariants"] = "violated_nonce_not_authz" if has_nonce_only else "no_invariant_block"
         disproof_status["helper_stub_contract"] = "unsafe_passthrough"
@@ -203,7 +204,12 @@ class DeterministicMockAdapter:
         rationale = (
             "Nonce check present without capability enforcement (nonce != authz); path reaches sink unblocked."
             if has_nonce_only
-            else f"Path reaches {path_summary['sink_symbol']} under {auth_context} context with all 6 disproof checks failing to block."
+            else (
+                f"Mock mode matched {path_summary['sink_symbol']} as a static candidate. "
+                f"Upstream auth hint {source_auth_hint!r} is unverified; reachability, "
+                "authorization dominance, impact, and exploitability were not evaluated. "
+                "This is not a confirmed vulnerability or bounty-eligible report."
+            )
         )
 
         return {
@@ -213,7 +219,7 @@ class DeterministicMockAdapter:
                 "verdict": "SURVIVOR",
                 "vuln_class": vuln_class,
                 "auth_context": auth_context,
-                "confidence": 0.85,
+                "confidence": 0.0,
                 "disproof_checks": disproof_status,
                 "citations": citations,
                 "rationale": rationale,
