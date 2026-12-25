@@ -878,7 +878,16 @@ class Cog3Indexer:
                 result.bridge_status = "incomplete"
                 result.engine = "python-fallback-ast"
             elif not self._use_bridge and self.prefer_php_bridge and included_files:
-                self._bridge_startup_error = "PHP CLI or nikic/php-parser dependencies are unavailable; Python fallback used."
+                if not self._php_bin:
+                    self._bridge_startup_error = "PHP CLI executable is unavailable."
+                elif not PHP_BRIDGE_SCRIPT.is_file():
+                    self._bridge_startup_error = "Cog 3 PHP parser bridge script is unavailable."
+                else:
+                    self._bridge_startup_error = (
+                        "nikic/php-parser dependencies are missing; run composer install in cog3_graph/php_bridge."
+                    )
+                result.bridge_status = "incomplete"
+                result.engine = "python-fallback-ast"
 
             def _consume_parsed(task: dict[str, Any], bridge_future: Any | None = None) -> None:
                 bridge_result: BridgeCallResult | None = None
