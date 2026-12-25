@@ -17,9 +17,11 @@ An offline-first toolkit for defensive static auditing of WordPress plugin sourc
 
 ## Run a local audit
 
-Requires Python 3.11 or newer. Install the package and schema validation extra:
+Requires Python 3.11 or newer. Cog 3's PHP parser bridge needs PHP 8.2+ and Composer. Install both pinned PHP parser packages, then install the Python package and schema validation extra:
 
 ```powershell
+composer install --no-interaction --prefer-dist --working-dir=cog3_graph/php_bridge
+composer install --no-interaction --prefer-dist --working-dir=php_worker
 python -m pip install -e ".[schema]"
 python -m wp_audit_harness --plugin-dir .\path\to\plugin --out-dir .\out --offline --stop-after cog6
 ```
@@ -50,7 +52,7 @@ Set `INSTALL_PHP_WORKER=1` at build time to install the optional Cog 4 PHP worke
 
 ## Optional components
 
-- **PHP AST worker:** install with Composer from `php_worker/`, or build with `INSTALL_PHP_WORKER=1`; enable per run with `--run-php-worker`. Worker findings are candidates only.
+- **PHP AST worker:** its pinned parser dependency is installed with the setup commands above, or in the image with `INSTALL_PHP_WORKER=1`; enable per run with `--run-php-worker`. Worker findings are candidates only.
 - **Runtime observation lab:** an explicitly separate, opt-in facility under `runtime_lab/`. It executes selected plugin code in a disposable local Docker environment and is not part of static audits. Follow `runtime_lab/README.md` prerequisites and use only disposable fixtures.
 - **MCP server:** run with `python -m wp_audit_harness.mcp_server`; configure allowed local roots before exposing it to an MCP client.
 - **Artifacts:** generated local experiment outputs are grouped under `artifacts/`; normal audit output is written to the selected `--out-dir`.

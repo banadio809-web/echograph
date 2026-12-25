@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+from bisect import bisect_right
 from pathlib import Path
 
 from ..gates import REQUEST_INPUT_RE, canonicalize_path
@@ -18,6 +19,16 @@ ELIGIBILITY_ALIASES: dict[str, frozenset[str]] = {
     ),
     "arbitrary_file_upload": frozenset(
         {"arbitrary_file_upload", "file_upload", "upload"}
+    ),
+    "arbitrary_file_read": frozenset(
+        {"arbitrary_file_read", "arbitrary_php_file_read", "file_read"}
+    ),
+    "arbitrary_file_deletion": frozenset(
+        {"arbitrary_file_deletion", "arbitrary_php_file_deletion", "file_delete"}
+    ),
+    "auth_bypass": frozenset({"auth_bypass", "authentication_bypass"}),
+    "privilege_escalation": frozenset(
+        {"priv_esc", "privilege_escalation", "privilege_escalation_admin"}
     ),
     "broken_access_control": frozenset(
         {"broken_access_control", "privilege_escalation", "missing_auth"}
@@ -57,6 +68,23 @@ _STORED_SOURCE_RE = re.compile(
 _UPLOAD_RE = re.compile(
     r"\b(?:wp_handle_upload|wp_upload_bits|move_uploaded_file|media_handle_upload|"
     r"get_file_params)\s*\(|\$_FILES\s*\[", re.IGNORECASE
+)
+_FILE_READ_RE = re.compile(
+    r"\b(?:readfile|file_get_contents|fopen)\s*\(", re.IGNORECASE
+)
+_FILE_DELETE_RE = re.compile(
+    r"\b(?:unlink|wp_delete_file)\s*\(", re.IGNORECASE
+)
+_EXEC_RE = re.compile(
+    r"\b(?:eval|assert|exec|shell_exec|system|passthru|proc_open|popen)\s*\(",
+    re.IGNORECASE,
+)
+_AUTH_RE = re.compile(
+    r"\b(?:wp_set_auth_cookie|wp_set_current_user)\s*\(", re.IGNORECASE
+)
+_PRIVILEGE_RE = re.compile(
+    r"\b(?:wp_insert_user|wp_update_user|wp_create_user|set_role|add_cap)\s*\(",
+    re.IGNORECASE,
 )
 _SECRET_TOKEN_RE = re.compile(r"\buniqid\s*\(|\bmd5\s*\(\s*uniqid\s*\(", re.IGNORECASE)
 _INFO_DISCLOSURE_RE = re.compile(
@@ -103,7 +131,9 @@ def _mask_comments(source: str) -> str:
     return "".join(chars)
 
 
-def _statement(source: str, offset: int) -> tuple[str, int]:
+def _statement(
+    source: str, offset: int, *, line_starts: list[int] | None = None
+) -> tuple[str, int]:
     """Return the bounded expression containing a sink and its source line."""
     start = source.rfind("\n", 0, offset) + 1
     left = source.find(";", start, offset)
@@ -143,11 +173,19 @@ def _statement(source: str, offset: int) -> tuple[str, int]:
         elif char == "\n" and pos > offset and parens == brackets == braces == 0:
             end = pos
             break
-    return source[start:end].strip(), source.count("\n", 0, offset) + 1
+    line = (
+        bisect_right(line_starts, offset)
+        if line_starts is not None
+        else source.count("\n", 0, offset) + 1
+    )
+    return source[start:end].strip(), line
 
 
-def _context(source: str, line: int, radius: int = 12) -> str:
-    lines = source.splitlines()
+def _context(
+    source: str, line: int, radius: int = 12, *, lines: list[str] | None = None
+) -> str:
+    if lines is None:
+        lines = source.splitlines()
     start = max(0, line - radius - 1)
     end = min(len(lines), line + radius)
     return "\n".join(lines[start:end])
@@ -218,15 +256,18 @@ def _scan_file(
     wordfence_decjan_mode: bool,
 ) -> list[CandidatePath]:
     masked = _mask_comments(source)
+    line_starts = [0]
+    line_starts.extend(match.end() for match in re.finditer("\n", source))
+    source_lines = source.splitlines()
     candidates: list[CandidatePath] = []
 
     def add(class_id: str, offset: int, *, source_node: str | None = None, intermediates: list[str] | None = None) -> None:
         if not _eligible(class_id, eligible_classes):
             return
-        snippet, line = _statement(source, offset)
+        snippet, line = _statement(source, offset, line_starts=line_starts)
         if not snippet:
             return
-        context = _context(source, line)
+        context = _context(source, line, lines=source_lines)
         candidates.append(
             _make_candidate(
                 class_id,
@@ -243,14 +284,14 @@ def _scan_file(
         add("sql_injection", offset)
 
     for match in _XSS_RE.finditer(masked):
-        snippet, line = _statement(source, match.start())
+        snippet, line = _statement(source, match.start(), line_starts=line_starts)
         if not snippet:
             continue
         # Literal output is not a taint candidate; variables and calls are.
         tail = snippet[match.end() - match.start():].strip()
         if not re.search(r"\$|\b(?:get_|apply_filters|sprintf|wp_kses|esc_\w+)\w*\s*\(", tail, re.IGNORECASE):
             continue
-        context = _context(source, line)
+        context = _context(source, line, lines=source_lines)
         add("xss", match.start(), source_node=_source_for(snippet, context))
 
     for match in _INCLUDE_RE.finditer(masked):
@@ -270,12 +311,25 @@ def _scan_file(
         add("arbitrary_options_update", offset)
 
     for match in _UPLOAD_RE.finditer(masked):
-        if match.group(0).lower().startswith("$_files"):
-            continue
         add("arbitrary_file_upload", match.start())
 
+    for match in _FILE_READ_RE.finditer(masked):
+        add("arbitrary_file_read", match.start())
+
+    for match in _FILE_DELETE_RE.finditer(masked):
+        add("arbitrary_file_deletion", match.start())
+
+    for match in _EXEC_RE.finditer(masked):
+        add("exec", match.start())
+
+    for match in _AUTH_RE.finditer(masked):
+        add("auth_bypass", match.start())
+
+    for match in _PRIVILEGE_RE.finditer(masked):
+        add("privilege_escalation", match.start())
+
     for match in _SECRET_TOKEN_RE.finditer(masked):
-        snippet, line = _statement(source, match.start())
+        snippet, line = _statement(source, match.start(), line_starts=line_starts)
         if re.search(r"\$\w*(?:file|path|name)\w*\s*=", snippet, re.IGNORECASE):
             continue
         if re.search(r"\$\w+\s*=", snippet):
@@ -294,14 +348,14 @@ def _scan_file(
         stored_source = _STORED_SOURCE_RE.search(body)
         for ret in re.finditer(r"\breturn\s+[^;]*\bsprintf\s*\(", body, re.IGNORECASE | re.DOTALL):
             offset = start + ret.start()
-            snippet, line = _statement(source, offset)
+            snippet, line = _statement(source, offset, line_starts=line_starts)
             if not stored_source and not re.search(
                 r"\b(?:esc_html|esc_attr|esc_js|esc_url|wp_kses(?:_post)?)\s*\(",
                 snippet,
                 re.IGNORECASE,
             ):
                 continue
-            context = _context(source, line)
+            context = _context(source, line, lines=source_lines)
             if _eligible("xss", eligible_classes):
                 candidates.append(
                     _make_candidate(

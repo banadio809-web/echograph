@@ -23,7 +23,7 @@ from cog6_export.dedupe import (
     write_osv_snapshot,
 )
 from cog6_export.__main__ import _package_raw_analyzer_reports
-from cog6_export.models import SurvivorFinding, WorkspaceManifest
+from cog6_export.models import EligibilityDecision, SurvivorFinding, WorkspaceManifest
 from cog6_export.packets import (
     PacketValidationError,
     PatchstackPacketBuilder,
@@ -607,6 +607,15 @@ class TestCLIEndToEnd(unittest.TestCase):
             self.assertEqual(len(summary["lab_packs"]), 1)
             self.assertTrue((out_dir / "lab" / "surv-cli-1" / "README.md").exists())
             self.assertTrue((out_dir / "lab" / "surv-cli-1" / "video" / "README.md").exists())
+
+
+
+class TestEligibilityDecisionParsing(unittest.TestCase):
+    def test_scope_flag_requires_explicit_boolean_true(self) -> None:
+        self.assertTrue(EligibilityDecision.from_dict({"in_scope_flag": True}).in_scope_flag)
+        for raw in ({}, {"in_scope_flag": False}, {"in_scope_flag": "false"}, {"in_scope_flag": "true"}):
+            with self.subTest(raw=raw):
+                self.assertFalse(EligibilityDecision.from_dict(raw).in_scope_flag)
 
 
 if __name__ == "__main__":

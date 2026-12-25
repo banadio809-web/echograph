@@ -1922,7 +1922,7 @@ def _body_capability_guards(body: str, dominates: bool,
             "via": via})
     for guard in _token_guards_in_body(
             body, via, symbols, functions, hierarchy,
-            class_hint):
+            class_hint, bindings=bindings, context=context):
         guard = dict(guard)
         guard["dominates"] = dominates and guard["dominates"]
         guards.append(guard)
@@ -3857,7 +3857,8 @@ def _token_guards_before(body, offset, symbols=None,
 
 def _token_guards_in_body(body, via, symbols=None,
                           functions=None, hierarchy=None,
-                          class_hint=None):
+                          class_hint=None, bindings=None,
+                          context=None):
     guards = []
     for predicate, pred_offset in _predicate_exprs(body):
         for guard in _token_guards_from_predicate(

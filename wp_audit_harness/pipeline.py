@@ -151,6 +151,17 @@ def _utc_now_iso() -> str:
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
 
+def _apply_wordfence_decjan_override(bundle, enabled: bool):
+    """Use the slow-down policy consistently when the explicit mode flag is set."""
+    if enabled and bundle.wordfence_window_name != "wordfence-slowdown":
+        return replace(
+            bundle,
+            wordfence_active=bundle.wordfence_slowdown,
+            wordfence_window_name="wordfence-slowdown",
+        )
+    return bundle
+
+
 @dataclass(frozen=True)
 class PipelineConfig:
     """Configuration for an end-to-end defensive audit harness run."""
@@ -995,6 +1006,9 @@ def _run_pipeline(config: PipelineConfig, storage: StorageContext) -> PipelineSu
         as_of=as_of_date,
         mvdp_index_path=config.mvdp_index.resolve() if config.mvdp_index else None,
     )
+    bundle = _apply_wordfence_decjan_override(
+        bundle, config.wordfence_decjan_mode
+    )
     decision_path = cog2_out / "eligibility_decision.json"
 
     def run_cog2_operation():
@@ -1250,7 +1264,8 @@ def _run_pipeline(config: PipelineConfig, storage: StorageContext) -> PipelineSu
     # --wordfence-decjan-mode CLI flag; the policy loader selects
     # wordfence-slowdown based on the date, and we sync the mode here.
     wordfence_decjan_mode = bool(
-        getattr(bundle, "wordfence_window_name", "") == "wordfence-slowdown"
+        config.wordfence_decjan_mode
+        or getattr(bundle, "wordfence_window_name", "") == "wordfence-slowdown"
     )
     cog4_summary_path = cog4_out / "cog4_summary.json"
 

@@ -200,7 +200,7 @@ _CAP_RE = re.compile(r"current_user_can\s*\(\s*(['\"])((?:(?!\1).)+)\1")
 _CAP_DYNAMIC_RE = re.compile(r"current_user_can\s*\(\s*\$")
 _NONCE_RE = re.compile(r"\b(check_ajax_referer|check_admin_referer|wp_verify_nonce)\s*\(")
 _LOGGED_IN_RE = re.compile(r"\bis_user_logged_in\s*\(\s*\)")
-_PERM_CB_RE = re.compile(r"['\"]permission_callback['\"]\s*=>\s*([^,\]]+)")
+_PERM_CB_RE = re.compile(r"""['"]permission_callback['"]\s*=>\s*(\[[^\]]+\]|array\s*\([^)]*\)|[^,\]]+)""", re.IGNORECASE)
 _REST_RE = re.compile(r"register_rest_route\s*\(")
 _SHORTCODE_RE = re.compile(r"add_shortcode\s*\(\s*(['\"])((?:(?!\1).)+)\1")
 _AJAX_RE = re.compile(r"['\"](wp_ajax_(?:nopriv_)?[\w-]+|admin_post_(?:nopriv_)?[\w-]+)['\"]")
@@ -301,7 +301,13 @@ def _resolve_permission_callback(
     # 1) current_user_can('cap') anywhere in a permission_callback segment
     #    or in caller-supplied symbol evidence for the named callback.
     evidence_texts: list[tuple[str, int, str]] = []
-    short = perm.split("::")[-1].strip("[]'\"$this->, ")
+    callback_array = re.match(r"^(?:array\s*\(|\[)\s*(.*?)\s*(?:\)|\])$", perm, re.IGNORECASE)
+    if callback_array:
+        callback_parts = [part.strip().strip("\'\\\"") for part in callback_array.group(1).split(",")]
+        short = callback_parts[-1] if len(callback_parts) > 1 else callback_parts[0]
+    else:
+        short = perm
+    short = short.split("::")[-1].strip("[]\'\\\"$this->, ")
     for ev in symbol_evidence:
         if short and short.lower() in str(ev.get("fqname", "")).lower():
             evidence_texts.append((

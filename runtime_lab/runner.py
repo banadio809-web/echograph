@@ -218,7 +218,7 @@ def _verify_container(container: dict[str, Any], *, expected_image: str, require
             return False, f"Runtime lab is missing the required mount {required_mount}."
         if required_mount == "/lab/plugin" and bind.get("RW") is not False:
             return False, "Selected plugin source is not read-only in the running container."
-        if required_mount == "/trace" and bind.get("RW") is not True:
+        if (required_mount == "/trace" or required_mount.startswith("/trace/")) and bind.get("RW") is not True:
             return False, "Runtime trace output is not writable at its dedicated mount."
     return True, next(iter(networks))
 
