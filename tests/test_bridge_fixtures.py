@@ -25,7 +25,9 @@ class TestBridgeFailureFixtures(unittest.TestCase):
         for fixture in manifest["fixtures"]:
             path = (_FIXTURE_ROOT / fixture["path"]).resolve(strict=True)
             self.assertIn(_FIXTURE_ROOT.resolve(), path.parents)
-            source = path.read_bytes()
+            # Git may convert LF fixtures to CRLF in Windows worktrees.
+            # Pin hashes to canonical repository bytes on every OS.
+            source = path.read_bytes().replace(b"\r\n", b"\n")
             self.assertEqual(len(source), fixture["bytes"], fixture["path"])
             self.assertEqual(hashlib.sha256(source).hexdigest(), fixture["sha256"], fixture["path"])
             self.assertIn(fixture["status"], {"ok", "partial", "error"})

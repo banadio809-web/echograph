@@ -3,48 +3,48 @@
   "fixtures": [
     {
       "path": "bridge/fixtures/cyclic-hooks.php",
-      "bytes": 172,
-      "sha256": "e0d404a90f29b322e69bb4c52d75c5839c02482d2eabfd549c4e5f0830de0a71",
+      "bytes": 163,
+      "sha256": "dc12db9193acaadb5ce463110c1e4062ff745e5f73a7c201bf6463671a133e3c",
       "status": "ok",
       "error_code": null,
       "labels": ["cyclic_calls", "hook_registration"]
     },
     {
       "path": "bridge/fixtures/mixed-html.php",
-      "bytes": 197,
-      "sha256": "6009429c667106c3104f5a670bb041e0e478abe0ffe76639d524b8e1bd92ced4",
+      "bytes": 190,
+      "sha256": "8fad65c545cc4ce7b76a6fd5256d28817be5daaf2e6a14eb09aa351dc6cdfd36",
       "status": "ok",
       "error_code": null,
       "labels": ["mixed_html_php"]
     },
     {
       "path": "bridge/fixtures/recursive-source.php",
-      "bytes": 154,
-      "sha256": "614bf56af9224037ced24efada3c84177af79a1d8c055988bf43f70a17626097",
+      "bytes": 148,
+      "sha256": "390e866678f33bc59c5856fc338f2a34ccdc8d47180db07b147ff4cd9b3f82d3",
       "status": "ok",
       "error_code": null,
       "labels": ["recursive_call_source_only"]
     },
     {
       "path": "bridge/fixtures/runtime-looking-but-static.php",
-      "bytes": 127,
-      "sha256": "9bb08c4d0e63855847d1d0987aa965ef71a89d0ad604c43a8251f2f554997e57",
+      "bytes": 122,
+      "sha256": "6fef61964ba54a4477d006a942eabe07a46aa1dc3962cb83219e3d4c3a2c7a7f",
       "status": "ok",
       "error_code": null,
       "labels": ["infinite_loop_source_only", "no_execution"]
     },
     {
       "path": "bridge/fixtures/syntax-error.php",
-      "bytes": 69,
-      "sha256": "f2674dae08555fa05067f908e9ee35206e6de2f097165052502af03b7d81ad97",
+      "bytes": 66,
+      "sha256": "8251d0de27df625c715739cbd7a4b74ffbd7d9490de0158cd730772004e7f96d",
       "status": "partial",
       "error_code": "E_PARSE_SYNTAX",
       "labels": ["malformed_syntax"]
     },
     {
       "path": "php_bridge/fixtures/include-paths.php",
-      "bytes": 260,
-      "sha256": "cb9ec98db03076489609de773a336cd562c2f6c2c8e9c07b9c70537969d2a2e8",
+      "bytes": 254,
+      "sha256": "96cefcac98de602634ffa705b764fb03201d609d0281ea35a111f438206d1950",
       "status": "ok",
       "error_code": null,
       "labels": ["include_path_constant", "plugin_dir_path", "dynamic_include", "traversal_rejected"]

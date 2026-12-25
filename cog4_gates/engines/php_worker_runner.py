@@ -288,6 +288,28 @@ def run_php_worker(
     request = {"schema_version": _CONTRACT_VERSION, "plugin_root": str(root)}
     ini_path: Path | None = None
     try:
+        required_extensions = ("ctype", "json", "tokenizer")
+        extension_probe = subprocess.run(
+            [
+                str(php),
+                "-n",
+                "-r",
+                "foreach (['ctype', 'json', 'tokenizer'] as $name) { if (!extension_loaded($name)) echo $name, PHP_EOL; }",
+            ],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=5,
+            check=False,
+        )
+        extensions_to_load = []
+        if extension_probe.returncode == 0:
+            extensions_to_load = [
+                name
+                for name in extension_probe.stdout.splitlines()
+                if name in required_extensions
+            ]
         allowed_paths = os.pathsep.join((root.as_posix(), _WORKER_ROOT.resolve().as_posix()))
         with tempfile.NamedTemporaryFile(
             mode="w",
@@ -298,8 +320,10 @@ def run_php_worker(
             delete=False,
         ) as ini_file:
             ini_path = Path(ini_file.name)
+            extension_config = "".join(f"extension={name}\n" for name in extensions_to_load)
             ini_file.write(
-                f'open_basedir="{allowed_paths}"\n'
+                extension_config
+                + f'open_basedir="{allowed_paths}"\n'
                 "memory_limit=384M\n"
                 "max_execution_time=30\n"
                 "display_errors=0\n"
