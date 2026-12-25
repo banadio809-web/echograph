@@ -700,7 +700,6 @@ def evaluate_finding(
         and _wordfence_floor_ok(
             wf_tier, active_installs, is_wp_org_listed, wf
         )[0]
-        and _wordfence_slowdown_impact_ok(vuln_class, finding)
         and not (manifest.get("is_premium") and active_installs < 1000)
     )
     non_mvdp_blockers: list[str] = []
