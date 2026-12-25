@@ -273,8 +273,15 @@ class PHPBridgeWorker:
         if self._process is not None:
             self._terminate()
             self.restart_count += 1
-        if not Path(self.php_binary).is_file() or not self.bridge_script.is_file() or not self.autoload_path.is_file():
-            raise BridgeProtocolError("PHP executable or parser bridge files are unavailable.", "E_WORKER_EXITED")
+        if not Path(self.php_binary).is_file():
+            raise BridgeProtocolError("PHP CLI executable is unavailable.", "E_WORKER_EXITED")
+        if not self.bridge_script.is_file():
+            raise BridgeProtocolError("Cog 3 PHP parser bridge script is unavailable.", "E_WORKER_EXITED")
+        if not self.autoload_path.is_file():
+            raise BridgeProtocolError(
+                "nikic/php-parser dependencies are missing; run composer install in cog3_graph/php_bridge.",
+                "E_WORKER_EXITED",
+            )
 
         command = [
             self.php_binary,
