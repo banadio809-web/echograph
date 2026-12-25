@@ -21,6 +21,7 @@ eligibility or manifest JSON, e.g.::
 
 from __future__ import annotations
 
+from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -43,6 +44,10 @@ _VULN_CLASS_ALIASES = {
     "cross_site_request_forgery": "csrf",
     "insecure_direct_object_reference": "idor",
     "remote_code_execution": "rce",
+    "authentication_bypass_to_admin": "auth_bypass_admin",
+    "auth_bypass": "auth_bypass_admin",
+    "privilege_escalation_to_admin": "privilege_escalation_admin",
+    "priv_esc": "privilege_escalation_admin",
     "arbitrary_file_uploads": "arbitrary_file_upload",
     "priv_esc": "privilege_escalation",
     "php_object_injection": "php_object_injection",
@@ -88,6 +93,8 @@ def evaluate_scope_routing(
     wordfence_tier: str = "standard",
     wordfence_pending: int = 0,
     ledger_path: Path | str | None = None,
+    wordfence_slowdown: bool | None = None,
+    as_of: date | None = None,
 ) -> dict[str, Any]:
     """Evaluate Wordfence/Patchstack scope and route one survivor finding.
 
@@ -144,8 +151,15 @@ def evaluate_scope_routing(
     finding_dict.update(finding_ev)
     scope_finding = ScopeFinding.from_dict(finding_dict)
 
+    if wordfence_slowdown is None:
+        evaluation_date = as_of or datetime.now(timezone.utc).date()
+        wordfence_slowdown = (
+            date(2026, 12, 15) <= evaluation_date <= date(2027, 1, 15)
+        )
     researcher = Researcher(
-        wordfence_tier=wordfence_tier, wordfence_pending=wordfence_pending
+        wordfence_tier=wordfence_tier,
+        wordfence_pending=wordfence_pending,
+        wordfence_slowdown=wordfence_slowdown,
     )
     wf = evaluate_wordfence(scope_finding, plugin, researcher)
     ps = evaluate_patchstack(scope_finding, plugin)
@@ -178,6 +192,9 @@ def evaluate_scope_routing(
 
     return {
         "status": "evaluated",
+        "wordfence_window": (
+            "slowdown" if wordfence_slowdown else "standard"
+        ),
         "fingerprint": fp,
         "wordfence": wf.to_dict(),
         "patchstack": ps.to_dict(),
