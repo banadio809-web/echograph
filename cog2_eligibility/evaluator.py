@@ -83,7 +83,6 @@ CLASS_ALIASES = {
     "remote_code_execution": "rce",
     "file_upload": "arbitrary_file_upload",
     "arbitrary_file_upload": "arbitrary_file_upload",
-    "file_upload": "arbitrary_file_upload",
     "arbitrary_php_file_upload": "arbitrary_file_upload",
     "arbitrary_file_read": "arbitrary_file_read",
     "arbitrary_php_file_read": "arbitrary_file_read",
@@ -292,6 +291,26 @@ def _wordfence_floor_ok(
         not requires_wp_org or is_wp_org_listed
     )
     return ok, min_installs, requires_wp_org
+
+
+def _wordfence_slowdown_impact_ok(
+    vuln_class: str, finding: dict[str, Any]
+) -> bool:
+    """Require the specific high-impact outcome named by the slowdown scope."""
+    if vuln_class in {
+        "arbitrary_file_upload",
+        "arbitrary_file_read",
+        "arbitrary_file_deletion",
+    }:
+        return finding.get("php_file_impact") is True
+    if vuln_class in {"auth_bypass", "priv_esc"}:
+        target = str(
+            finding.get("target_privilege", finding.get("impact_target", ""))
+        ).strip().lower().replace("-", "_").replace(" ", "_")
+        return finding.get("admin_target") is True or target in {
+            "admin", "administrator", "site_administrator"
+        }
+    return True
 
 
 def _extract_manifest_fields(
@@ -681,6 +700,7 @@ def evaluate_finding(
         and _wordfence_floor_ok(
             wf_tier, active_installs, is_wp_org_listed, wf
         )[0]
+        and _wordfence_slowdown_impact_ok(vuln_class, finding)
         and not (manifest.get("is_premium") and active_installs < 1000)
     )
     non_mvdp_blockers: list[str] = []
@@ -714,7 +734,15 @@ def evaluate_finding(
     if manifest.get("is_premium") and active_installs < 1000:
         reasons.append("WORDFENCE_PREMIUM_EXCLUDED: premium plugins excluded below 1,000 installs.")
         wf_tier = None
-    if wf_tier is not None and attacker_role in wf_allowed_roles:
+    wf_impact_ok = (
+        bundle.wordfence_window_name != "wordfence-slowdown"
+        or _wordfence_slowdown_impact_ok(vuln_class, finding)
+    )
+    if (
+        wf_tier is not None
+        and attacker_role in wf_allowed_roles
+        and wf_impact_ok
+    ):
         ok, min_floor, req_wporg = _wordfence_floor_ok(
             wf_tier, active_installs, is_wp_org_listed, wf
         )
@@ -744,10 +772,21 @@ def evaluate_finding(
             f"{min_floor}+ active installs{wp_note} (got {active_installs})."
         )
     else:
-        reasons.append(
-            f"WORDFENCE_CLASS_EXCLUDED: '{vuln_class}' not eligible in "
-            f"'{bundle.wordfence_window_name}'."
-        )
+        if (
+            wf_tier is not None
+            and attacker_role in wf_allowed_roles
+            and not wf_impact_ok
+        ):
+            reasons.append(
+                f"WORDFENCE_IMPACT_EVIDENCE_REQUIRED: '{vuln_class}' requires "
+                "proof of PHP-file impact or an Administrator target during "
+                "the holiday window."
+            )
+        else:
+            reasons.append(
+                f"WORDFENCE_CLASS_EXCLUDED: '{vuln_class}' not eligible in "
+                f"'{bundle.wordfence_window_name}'."
+            )
 
     # Dec-Jan slowdown only excludes these classes from Wordfence; another
     # applicable program may still accept the finding.
