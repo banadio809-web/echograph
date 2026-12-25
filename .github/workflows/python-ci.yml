@@ -24,6 +24,14 @@ jobs:
           cache: pip
       - name: Install project and test tools
         run: python -m pip install --upgrade pip pytest ".[schema]"
+      - name: Build wheel
+        run: |
+          python -m pip install build
+          python -m build --wheel
+      - name: Install wheel into an isolated target and verify policy data
+        run: |
+          python -m pip install --no-deps --target "$RUNNER_TEMP/wp-audit-wheel" dist/*.whl
+          PYTHONPATH="$RUNNER_TEMP/wp-audit-wheel" python -c "from pathlib import Path; from wp_audit_harness.pipeline import _repo_root; assert (_repo_root() / 'policies' / 'wordfence-slowdown.json').is_file()"
       - name: Run maintained test suite
         # Phase snapshots superseded by later analyzer behavior; keep the
         # current-phase and cross-stage suites as the blocking CI contract.
