@@ -171,11 +171,7 @@ class DeterministicMockAdapter:
                         },
                     }
 
-        # No disproof check blocked the path -> SURVIVOR with verified citations
-        has_nonce_only = any(
-            kw in text for _, _, text in lines for kw in ("check_ajax_referer", "check_admin_referer", "wp_verify_nonce")
-        ) or bool(annotations.get("has_nonce_only"))
-
+        # Mock mode emits only a static candidate; it cannot confirm entry role or impact.
         citations: list[dict[str, Any]] = []
         for seg in slice_result.get("segments", []):
             if seg.get("role") in ("entry_callback", "sink"):
@@ -196,22 +192,13 @@ class DeterministicMockAdapter:
             citations.append({"file": lines[0][0], "line": lines[0][1], "verbatim": lines[0][2]})
 
         disproof_status = {name: "not_evaluated_mock_mode" for name in DISPROOF_CHECKS}
-        disproof_status["permission_callback_inheritance"] = "absent"
-        disproof_status["wp_invariants"] = "violated_nonce_not_authz" if has_nonce_only else "no_invariant_block"
-        disproof_status["helper_stub_contract"] = "unsafe_passthrough"
-        disproof_status["near_default_reachability"] = "reachable"
 
         rationale = (
-            "Nonce check present without capability enforcement (nonce != authz); path reaches sink unblocked."
-            if has_nonce_only
-            else (
-                f"Mock mode matched {path_summary['sink_symbol']} as a static candidate. "
-                f"Upstream auth hint {source_auth_hint!r} is unverified; reachability, "
-                "authorization dominance, impact, and exploitability were not evaluated. "
-                "This is not a confirmed vulnerability or bounty-eligible report."
-            )
+            f"Mock mode matched {path_summary['sink_symbol']} as a static candidate. "
+            f"Upstream auth hint {source_auth_hint!r} is unverified; reachability, "
+            "authorization dominance, impact, and exploitability were not evaluated. "
+            "This is not a confirmed vulnerability or bounty-eligible report."
         )
-
         return {
             "tool": "emit_finding",
             "payload": {
