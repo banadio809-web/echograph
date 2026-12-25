@@ -97,6 +97,24 @@ class WordfenceSlowdownScopeTests(unittest.TestCase):
                 )
                 self.assertEqual(decision.decision, "ROUTE_WORDFENCE", decision.reasons)
 
+    def test_manual_mode_override_selects_holiday_policy(self) -> None:
+        from wp_audit_harness.pipeline import _apply_wordfence_decjan_override
+
+        normal = load_policy_bundle(POLICY_DIR, as_of=date(2027, 1, 16))
+        self.assertEqual(normal.wordfence_window_name, "wordfence-normal")
+        forced = _apply_wordfence_decjan_override(normal, True)
+        self.assertEqual(forced.wordfence_window_name, "wordfence-slowdown")
+        self.assertEqual(
+            forced.wordfence_active["install_floors"]["high_threat"][
+                "min_active_installs"
+            ],
+            1000,
+        )
+        self.assertEqual(
+            _apply_wordfence_decjan_override(normal, False),
+            normal,
+        )
+
     def test_php_and_admin_impact_evidence_is_required(self) -> None:
         for label in (
             "arbitrary_file_upload",
