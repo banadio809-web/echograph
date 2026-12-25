@@ -186,7 +186,6 @@ def _context(
 ) -> str:
     if lines is None:
         lines = source.splitlines()
-    lines = source.splitlines()
     start = max(0, line - radius - 1)
     end = min(len(lines), line + radius)
     return "\n".join(lines[start:end])
