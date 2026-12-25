@@ -19,6 +19,16 @@ ELIGIBILITY_ALIASES: dict[str, frozenset[str]] = {
     "arbitrary_file_upload": frozenset(
         {"arbitrary_file_upload", "file_upload", "upload"}
     ),
+    "arbitrary_file_read": frozenset(
+        {"arbitrary_file_read", "arbitrary_php_file_read", "file_read"}
+    ),
+    "arbitrary_file_deletion": frozenset(
+        {"arbitrary_file_deletion", "arbitrary_php_file_deletion", "file_delete"}
+    ),
+    "auth_bypass": frozenset({"auth_bypass", "authentication_bypass"}),
+    "privilege_escalation": frozenset(
+        {"priv_esc", "privilege_escalation", "privilege_escalation_admin"}
+    ),
     "broken_access_control": frozenset(
         {"broken_access_control", "privilege_escalation", "missing_auth"}
     ),
@@ -57,6 +67,23 @@ _STORED_SOURCE_RE = re.compile(
 _UPLOAD_RE = re.compile(
     r"\b(?:wp_handle_upload|wp_upload_bits|move_uploaded_file|media_handle_upload|"
     r"get_file_params)\s*\(|\$_FILES\s*\[", re.IGNORECASE
+)
+_FILE_READ_RE = re.compile(
+    r"\b(?:readfile|file_get_contents|fopen)\s*\(", re.IGNORECASE
+)
+_FILE_DELETE_RE = re.compile(
+    r"\b(?:unlink|wp_delete_file)\s*\(", re.IGNORECASE
+)
+_EXEC_RE = re.compile(
+    r"\b(?:eval|assert|exec|shell_exec|system|passthru|proc_open|popen)\s*\(",
+    re.IGNORECASE,
+)
+_AUTH_RE = re.compile(
+    r"\b(?:wp_set_auth_cookie|wp_set_current_user)\s*\(", re.IGNORECASE
+)
+_PRIVILEGE_RE = re.compile(
+    r"\b(?:wp_insert_user|wp_update_user|wp_create_user|set_role|add_cap)\s*\(",
+    re.IGNORECASE,
 )
 _SECRET_TOKEN_RE = re.compile(r"\buniqid\s*\(|\bmd5\s*\(\s*uniqid\s*\(", re.IGNORECASE)
 _INFO_DISCLOSURE_RE = re.compile(
@@ -270,9 +297,22 @@ def _scan_file(
         add("arbitrary_options_update", offset)
 
     for match in _UPLOAD_RE.finditer(masked):
-        if match.group(0).lower().startswith("$_files"):
-            continue
         add("arbitrary_file_upload", match.start())
+
+    for match in _FILE_READ_RE.finditer(masked):
+        add("arbitrary_file_read", match.start())
+
+    for match in _FILE_DELETE_RE.finditer(masked):
+        add("arbitrary_file_deletion", match.start())
+
+    for match in _EXEC_RE.finditer(masked):
+        add("exec", match.start())
+
+    for match in _AUTH_RE.finditer(masked):
+        add("auth_bypass", match.start())
+
+    for match in _PRIVILEGE_RE.finditer(masked):
+        add("privilege_escalation", match.start())
 
     for match in _SECRET_TOKEN_RE.finditer(masked):
         snippet, line = _statement(source, match.start())
