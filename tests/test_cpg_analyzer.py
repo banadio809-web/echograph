@@ -62,6 +62,23 @@ class TestCpgAnalyzer(unittest.TestCase):
         self.assertEqual(find_low_sources("$_COOKIE['sid']", client_side=False), ["$_COOKIE['sid']"])
         self.assertEqual(find_low_sources("$_COOKIE['sid']", client_side=True), [])
 
+    def test_high_impact_wordpress_sink_catalog(self) -> None:
+        cases = {
+            "arbitrary_file_read": "file_get_contents($_GET['path']);",
+            "arbitrary_file_deletion": "wp_delete_file($_POST['path']);",
+            "arbitrary_file_upload": "move_uploaded_file($_FILES['f'], $_POST['path']);",
+            "rce": "eval($_POST['code']);",
+            "auth_bypass": "wp_set_auth_cookie($_GET['uid']);",
+            "priv_esc": "wp_update_user($_POST['user']);",
+        }
+        for vuln_class, sink in cases.items():
+            with self.subTest(vuln_class=vuln_class):
+                code = "<?php function handler() { " + sink + " }"
+                flows = trace_backward_flows(
+                    {"fixture.php": code}, vuln_classes=(vuln_class,)
+                )
+                self.assertTrue(flows, f"No source-to-sink flow for {vuln_class}")
+
     def test_unique_method_name_fallback(self) -> None:
         method_index = {
             "unique_method": [42],
