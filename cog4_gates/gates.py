@@ -56,12 +56,13 @@ from .semantic_evidence import (
 )
 
 # Dec-Jan window constants - defined locally to avoid circular import with builtin_scanner
-# These are the 6 Wordfence Standard accepted classes during the Dec 15 - Jan 15 high-threat window
+# These are the 7 Wordfence Standard accepted classes during the Dec 15 - Jan 15 high-threat window
 WORDFENCE_DECJAN_ACCEPTED_CLASSES = frozenset({
     "rce",
     "arbitrary_file_upload",
     "arbitrary_file_read",
     "arbitrary_file_deletion",
+    "arbitrary_options_update",
     "auth_bypass",
     "priv_esc",
 })
@@ -72,13 +73,14 @@ WORDFENCE_DECJAN_CWE_MAP = {
     "arbitrary_file_upload": "CWE-434",
     "arbitrary_file_read": "CWE-22",
     "arbitrary_file_deletion": "CWE-22",
+    "arbitrary_options_update": "CWE-862",
     "auth_bypass": "CWE-287",
     "priv_esc": "CWE-269",
 }
 from .models import CandidatePath, GateDecision
 
 # ---------------------------------------------------------------------------
-# Wordfence Dec 15 - Jan 15 high-threat window: only these six classes
+# Wordfence Dec 15 - Jan 15 high-threat window: only these seven classes
 # are accepted by Wordfence Standard (unauth/Subscriber/Customer,
 # 1,000+ active installs). Everything else is auto-rejected.
 # ---------------------------------------------------------------------------
@@ -847,15 +849,18 @@ def _var_is_literal_foreach(text: str, var: str) -> bool:
 # ---------------------------------------------------------------------------
 
 
-def gate_g0_wordfence_scope(candidate: CandidatePath) -> GateDecision:
+def gate_g0_wordfence_scope(
+    candidate: CandidatePath, *, enabled: bool | None = None
+) -> GateDecision:
     """Fail-closed scope gate for the Dec 15 - Jan 15 high-threat window.
 
-    When WORDFENCE_DECJAN_MODE is enabled, only candidates whose class_id
-    maps to one of the six Wordfence Standard accepted classes may proceed.
-    All other classes (sqli, stored_xss, reflected_xss, ssrf, idor,
-    dos_unauth, arbitrary_option_update, etc.) are auto-killed immediately.
+    The explicit per-call argument keeps concurrent runs with different modes
+    from sharing mutable global state. The module setting remains a legacy
+    fallback for direct gate callers.
     """
-    if not WORDFENCE_DECJAN_MODE:
+    if enabled is None:
+        enabled = WORDFENCE_DECJAN_MODE
+    if not enabled:
         return GateDecision.keep_open()
 
     if candidate.class_id in WORDFENCE_DECJAN_ACCEPTED_CLASSES:
@@ -1989,11 +1994,13 @@ def evaluate_all_gates(
     """Run G0—G9 in deterministic order; return the first kill decision or KEEP OPEN.
 
     When ``wordfence_decjan_mode`` is True, G0 first enforces the Dec 15 -
-    Jan 15 Wordfence Standard high-threat scope (six accepted classes only).
+    Jan 15 Wordfence Standard high-threat scope (seven accepted classes only).
     """
-    set_wordfence_decjan_mode(wordfence_decjan_mode)
-    for _, gate_fn in GATE_PIPELINE:
-        decision = gate_fn(candidate)
+    for gate_name, gate_fn in GATE_PIPELINE:
+        if gate_name == "G0":
+            decision = gate_fn(candidate, enabled=wordfence_decjan_mode)
+        else:
+            decision = gate_fn(candidate)
         if decision.killed:
             return decision
     return GateDecision.keep_open()
