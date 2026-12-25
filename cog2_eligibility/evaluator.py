@@ -83,14 +83,23 @@ CLASS_ALIASES = {
     "remote_code_execution": "rce",
     "file_upload": "arbitrary_file_upload",
     "arbitrary_file_upload": "arbitrary_file_upload",
+    "file_upload": "arbitrary_file_upload",
+    "arbitrary_php_file_upload": "arbitrary_file_upload",
     "arbitrary_file_read": "arbitrary_file_read",
+    "arbitrary_php_file_read": "arbitrary_file_read",
     "arbitrary_file_deletion": "arbitrary_file_deletion",
+    "arbitrary_php_file_deletion": "arbitrary_file_deletion",
     "arbitrary_file_delete": "arbitrary_file_deletion",
-    "arbitrary_option_update": "arbitrary_option_update",
+    "arbitrary_option_update": "arbitrary_options_update",
+    "arbitrary_options_update": "arbitrary_options_update",
     "auth_bypass": "auth_bypass",
     "authentication_bypass": "auth_bypass",
+    "auth_bypass_admin": "auth_bypass",
+    "authentication_bypass_to_admin": "auth_bypass",
     "priv_esc": "priv_esc",
     "privilege_escalation": "priv_esc",
+    "privilege_escalation_admin": "priv_esc",
+    "privilege_escalation_to_admin": "priv_esc",
     "lfi": "lfi",
     "local_file_inclusion": "lfi",
     "php_object_injection": "php_object_injection",
@@ -660,13 +669,26 @@ def evaluate_finding(
             reasons=tuple(reasons),
         )
 
-    # Outside mVDP, near-default setup and AC:L are required.
+    # Outside mVDP, near-default setup and AC:L apply to the normal program
+    # routes. The temporary Wordfence high-threat window has its own explicit
+    # attacker/install/type gates and must not inherit these unrelated limits.
+    wf = bundle.wordfence_active
+    wf_tier = _wordfence_tier_for_class(vuln_class, wf)
+    wf_slowdown_candidate = (
+        bundle.wordfence_window_name == "wordfence-slowdown"
+        and wf_tier is not None
+        and attacker_role in set(wf.get("allowed_roles", []))
+        and _wordfence_floor_ok(
+            wf_tier, active_installs, is_wp_org_listed, wf
+        )[0]
+        and not (manifest.get("is_premium") and active_installs < 1000)
+    )
     non_mvdp_blockers: list[str] = []
-    if not near_default:
+    if not near_default and not wf_slowdown_candidate:
         non_mvdp_blockers.append(
             "PRECONDITION_FAIL: near_default=false is disallowed outside mVDP."
         )
-    if attack_complexity != "L":
+    if attack_complexity != "L" and not wf_slowdown_candidate:
         non_mvdp_blockers.append(
             f"COMPLEXITY_FAIL: AC:{attack_complexity} exceeds AC:L ceiling outside mVDP."
         )
