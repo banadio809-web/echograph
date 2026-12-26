@@ -151,7 +151,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--wordfence-decjan-mode",
         action="store_true",
         help="Enable Dec 15 - Jan 15 Wordfence Standard high-threat window: "
-        "only six accepted classes (RCE, arbitrary file upload/read/deletion, "
+        "only seven accepted classes (RCE, arbitrary file upload/read/deletion, "
         "auth bypass to admin, priv esc to admin), unauth/Subscriber/Customer, "
         "1,000+ active installs. All other classes auto-killed by Cog 4 G0.",
     )

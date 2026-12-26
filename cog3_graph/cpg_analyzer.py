@@ -62,6 +62,27 @@ _SINK_PATTERNS: dict[str, re.Pattern[str]] = {
         re.IGNORECASE,
     ),
     "file_io": re.compile(r"\bfopen\s*\(", re.IGNORECASE),
+    "arbitrary_file_read": re.compile(
+        r"\b(?:readfile|file_get_contents|fopen)\s*\(", re.IGNORECASE
+    ),
+    "arbitrary_file_deletion": re.compile(
+        r"\b(?:unlink|wp_delete_file)\s*\(", re.IGNORECASE
+    ),
+    "arbitrary_file_upload": re.compile(
+        r"\b(?:move_uploaded_file|wp_handle_upload|wp_upload_bits|media_handle_upload)\s*\(",
+        re.IGNORECASE,
+    ),
+    "rce": re.compile(
+        r"\b(?:eval|assert|exec|shell_exec|system|passthru|proc_open|popen)\s*\(",
+        re.IGNORECASE,
+    ),
+    "auth_bypass": re.compile(
+        r"\b(?:wp_set_auth_cookie|wp_set_current_user)\s*\(", re.IGNORECASE
+    ),
+    "priv_esc": re.compile(
+        r"\b(?:wp_insert_user|wp_update_user|wp_create_user|add_cap|set_role)\s*\(",
+        re.IGNORECASE,
+    ),
     "xss": re.compile(r"\b(?:echo|print|printf|vprintf)\b", re.IGNORECASE),
     "session_fixation": re.compile(r"\bsetcookie\s*\(", re.IGNORECASE),
     "unserialize": re.compile(r"\bunserialize\s*\(", re.IGNORECASE),

@@ -40,7 +40,7 @@
       "arbitrary_file_upload",
       "arbitrary_file_read",
       "arbitrary_file_deletion",
-      "arbitrary_option_update",
+      "arbitrary_options_update",
       "auth_bypass",
       "priv_esc"
     ],

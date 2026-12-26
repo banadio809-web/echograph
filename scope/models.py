@@ -57,12 +57,16 @@ class Finding:
     submitted_elsewhere: Optional[str] = None
     privileges_required: str = "none"  # none|low|high
     blind_ssrf: bool = False
+    php_file_impact: Optional[bool] = None
+    admin_target: Optional[bool] = None
+    target_privilege: Optional[str] = None
     @classmethod
     def from_dict(cls,d): return cls(**{k:v for k,v in (d or {}).items() if k in cls.__dataclass_fields__})
 @dataclass
 class Researcher:
     wordfence_tier: str = "standard"  # standard|resourceful|1337
     wordfence_pending: int = 0
+    wordfence_slowdown: bool = False
 @dataclass
 class Reason:
     rule: str; outcome: str; evidence: str  # pass|fail|unknown|warn

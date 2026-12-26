@@ -152,6 +152,49 @@ class TestReachability(unittest.TestCase):
         self.assertEqual(v.disposition, "REVIEW")
 
 
+class TestRestArrayPermissionCallback(unittest.TestCase):
+    def test_array_callback_method_is_not_truncated_at_first_comma(self) -> None:
+        verdict = trace_reachability(
+            _summary(
+                "register_rest_route",
+                annotations={"entry_kind": "rest"},
+            ),
+            _slice(
+                ("entry_callback", "rest.php", [
+                    (3, "register_rest_route('x/v1', '/y', ['permission_callback' => [$this, 'check_permission']]);"),
+                ]),
+                ("sink", "rest.php", [(9, "update_option('x', $request['v']);")]),
+            ),
+            symbol_evidence=[{
+                "fqname": "Controller::check_permission",
+                "file": "rest.php",
+                "line": 5,
+                "snippet": "return current_user_can('manage_options');",
+            }],
+        )
+        self.assertEqual((verdict.min_role, verdict.disposition), ("administrator", "HIGH_ROLE"))
+
+
+class TestRestArrayFunctionPermissionCallback(unittest.TestCase):
+    def test_php_array_permission_callback_resolves_admin_method(self) -> None:
+        verdict = trace_reachability(
+            _summary("register_rest_route", annotations={"entry_kind": "rest"}),
+            _slice(
+                ("entry_callback", "rest.php", [
+                    (3, "register_rest_route('x/v1', '/y', array('permission_callback' => array('AccessCrafter_Admin', 'can_manage')));"),
+                ]),
+                ("sink", "rest.php", [(9, "update_option('x', $request['v']);")]),
+            ),
+            symbol_evidence=[{
+                "fqname": "AccessCrafter_Admin::can_manage",
+                "file": "includes/class-accesscrafter-admin.php",
+                "line": 42,
+                "snippet": "return current_user_can('manage_options');",
+            }],
+        )
+        self.assertEqual((verdict.min_role, verdict.disposition), ("administrator", "HIGH_ROLE"))
+
+
 class TestDedupeInterfaces(unittest.TestCase):
     def test_no_caches_is_unknown_never_clear(self) -> None:
         verdict = DedupeChecker.from_caches().check(DedupeQuery(slug="demo"))

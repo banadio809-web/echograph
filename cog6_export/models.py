@@ -98,7 +98,7 @@ class EligibilityDecision:
         programs = raw.get("eligible_programs", ())
         return cls(
             eligible_programs=tuple(str(p).lower() for p in programs),
-            in_scope_flag=bool(raw.get("in_scope_flag", True)),
+            in_scope_flag=raw.get("in_scope_flag") is True,
             version_bounds=str(raw.get("version_bounds", "")),
             exclusion_reason=str(raw.get("exclusion_reason", "")),
             policy_snapshot_at=str(raw.get("policy_snapshot_at", "")),

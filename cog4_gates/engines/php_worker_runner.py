@@ -288,7 +288,7 @@ def run_php_worker(
     request = {"schema_version": _CONTRACT_VERSION, "plugin_root": str(root)}
     ini_path: Path | None = None
     try:
-        allowed_paths = ";".join((root.as_posix(), _WORKER_ROOT.resolve().as_posix()))
+        allowed_paths = os.pathsep.join((root.as_posix(), _WORKER_ROOT.resolve().as_posix()))
         with tempfile.NamedTemporaryFile(
             mode="w",
             encoding="utf-8",

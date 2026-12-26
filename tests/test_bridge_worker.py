@@ -79,6 +79,21 @@ class TestPHPBridgeWorker(unittest.TestCase):
         self.assertGreaterEqual(peak_active, 2)
         self.assertLessEqual(peak_active, 2)
         self.assertEqual(over_budget.error_code, "E_PLUGIN_BUDGET_EXCEEDED")
+    def test_missing_parser_dependency_has_actionable_startup_error(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            php = root / "php"
+            script = root / "parse_plugin.php"
+            autoload = root / "vendor" / "autoload.php"
+            php.write_text("placeholder", encoding="utf-8")
+            script.write_text("<?php\\n", encoding="utf-8")
+
+            with self.assertRaisesRegex(
+                BridgeProtocolError, "nikic/php-parser dependencies are missing"
+            ):
+                PHPBridgeWorker.create(str(php), script, autoload)
+
+
     @unittest.skipUnless(_BRIDGE_AVAILABLE, "PHP CLI and pinned Cog 3 parser dependencies are not installed")
     def test_worker_parses_source_bytes_without_executing_plugin_code(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

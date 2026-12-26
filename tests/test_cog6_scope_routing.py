@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import tempfile
 import unittest
+from datetime import date
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -66,6 +67,52 @@ class TestScopeRoutingAdapter(unittest.TestCase):
         self.assertEqual(result["status"], "evaluated")
         self.assertNotEqual(result["wordfence"]["status"], "eligible")
         self.assertIn(result["decision"]["route_to"], {"hold", "none", "patchstack"})
+
+
+    def test_wordfence_holiday_window_is_applied_to_packet_routing(self) -> None:
+        def route_finding(vulnerability_type, installs=5000, finding_evidence=None, as_of=None):
+            evidence = {
+                "plugin": {
+                    "active_installs": installs,
+                    "last_updated_at": "2026-12-01",
+                    "patchstack_mvdp": "no",
+                },
+                "finding": finding_evidence or {},
+            }
+            return evaluate_scope_routing(
+                _finding(vulnerability_type=vulnerability_type),
+                _manifest(evidence),
+                _eligibility(),
+                as_of=as_of,
+            )
+
+        rce = route_finding("RCE", installs=999)
+        self.assertEqual(rce["wordfence_window"], "slowdown")
+        self.assertEqual(rce["wordfence"]["status"], "ineligible")
+        rce_eligible = route_finding("RCE", installs=1000)
+        self.assertEqual(rce_eligible["wordfence"]["status"], "eligible")
+
+        xss = route_finding("Stored XSS", installs=100000)
+        self.assertEqual(xss["wordfence"]["status"], "ineligible")
+
+        upload_unknown = route_finding("Arbitrary File Upload")
+        self.assertEqual(upload_unknown["wordfence"]["status"], "ineligible")
+        upload_proven = route_finding(
+            "Arbitrary File Upload", finding_evidence={"php_file_impact": True}
+        )
+        self.assertEqual(upload_proven["wordfence"]["status"], "eligible")
+
+        auth_unknown = route_finding("Authentication Bypass to Admin")
+        self.assertEqual(auth_unknown["wordfence"]["status"], "ineligible")
+        auth_proven = route_finding(
+            "Authentication Bypass to Admin",
+            finding_evidence={"admin_target": True},
+        )
+        self.assertEqual(auth_proven["wordfence"]["status"], "eligible")
+
+        normal = route_finding("RCE", installs=500, as_of=date(2027, 1, 16))
+        self.assertEqual(normal["wordfence_window"], "standard")
+        self.assertEqual(normal["wordfence"]["status"], "eligible")
 
     def test_ledger_lock_blocks_other_program(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

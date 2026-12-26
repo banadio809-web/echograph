@@ -7,8 +7,8 @@
   "active_window": {
     "start_date": "2026-12-15",
     "end_date": "2027-01-15",
-    "end_date_provisional": true,
-    "note": "Official end date unconfirmed; update end_date in this JSON without modifying engine code."
+    "end_date_provisional": false,
+    "note": "The holiday window date range is the scope supplied for this evaluation."
   },
   "allowed_roles": [
     "unauth",
@@ -83,7 +83,7 @@
   "own_bounty_closes_scope": true,
   "install_risk_rules": {
     "nominal_threshold": 10000,
-    "floor_multiplier": 3.0,
+    "floor_multiplier": 3,
     "flag": "INSTALL-ELIGIBILITY-RISK"
   }
 }

@@ -43,6 +43,7 @@ include = [
     "scope*",
     "php_worker",
     "runtime_lab",
+    "policies",
 ]
 exclude = [
     "tests",
@@ -54,6 +55,7 @@ exclude = [
 ]
 
 [tool.setuptools.package-data]
+policies = ["*.json", "echograph/*.json"]
 cog3_graph = [
     "schema.sql",
     "wp_stubs_contract.json",
