@@ -47,6 +47,7 @@ from cog6_export.__main__ import run_pipeline as run_cog6_pipeline
 from .stage_api import RunEvidence, execute_stage_operation, hash_path
 from .storage_ports import StorageContext, resolve_wpharness_home
 from .storage_adr import uuidv7_str
+from .observability import tracer_from_env
 
 STAGES = ("cog1", "cog2", "cog3", "cog4", "cog5", "cog6")
 
@@ -217,6 +218,15 @@ class PipelineConfig:
     opengrep_full_sweep: bool = False
     # ADR-0001 storage root. None resolves through WPHARNESS_HOME or the default.
     wpharness_home: Path | None = None
+    # Scan mode preset (full/quick/decjan/rest-api/ajax/shortcode/file-ops/database/auth/xss/deserialization).
+    # When set, individual engine/class/hook flags below are derived from the preset.
+    scan_mode: str | None = None
+    # Explicit override of eligible vulnerability classes (class_ids, e.g. "sqli","xss","rce").
+    eligible_classes: tuple[str, ...] | None = None
+    # Explicit override of Cog 3 hook types to trace (e.g. "rest","ajax","shortcode").
+    hook_types: tuple[str, ...] | None = None
+    # Explicit component focus for targeted component scans.
+    focus_components: tuple[str, ...] | None = None
 
     def __post_init__(self) -> None:
         if (
@@ -701,6 +711,7 @@ def run_pipeline(config: PipelineConfig) -> PipelineSummary:
             }
         )
         _write_json(effective_config.out_dir / "pipeline_summary.json", summary.to_dict())
+        _record_stage_spans(effective_config, run_manifest, summary)
         return summary
     except Exception as exc:
         _mark_running_stage_failed(effective_config, storage, exc)
@@ -711,6 +722,43 @@ def run_pipeline(config: PipelineConfig) -> PipelineSummary:
         raise
     finally:
         storage.close()
+
+
+def _record_stage_spans(
+    config: PipelineConfig,
+    run_manifest: dict[str, Any],
+    summary: PipelineSummary,
+) -> None:
+    """Write per-stage spans when WP_AUDIT_TRACE_FILE is configured."""
+    tracer = tracer_from_env()
+    if tracer.path is None:
+        return
+    from datetime import datetime as _dt
+
+    fmt = "%Y-%m-%dT%H:%M:%SZ"
+    for stage, info in (run_manifest.get("stages") or {}).items():
+        if not isinstance(info, dict):
+            continue
+        duration_ms = 0.0
+        started = info.get("started_at")
+        finished = info.get("finished_at")
+        if started and finished:
+            try:
+                duration_ms = (
+                    _dt.strptime(finished, fmt) - _dt.strptime(started, fmt)
+                ).total_seconds() * 1000.0
+            except ValueError:
+                duration_ms = 0.0
+        tracer.record(
+            stage=str(stage),
+            name=f"{stage}.run",
+            duration_ms=duration_ms,
+            attrs={
+                "plugin_slug": summary.plugin_slug,
+                "status": info.get("status"),
+                "warnings": len(info.get("warnings") or []),
+            },
+        )
 
 
 def _pipeline_config_hash(config: PipelineConfig) -> str:

@@ -222,6 +222,14 @@ def detect_second_order_flow(candidate_or_text: Any) -> bool:
     return has_writer and has_reader
 
 
+def extract_state_flow_chains(text: str, file_path: str = "<memory>") -> list[dict[str, Any]]:
+    """Return structured writer/reader pairs for stored-flow candidates."""
+    from .state_flow import StateFlowIndex, extract_state_accesses
+
+    index = StateFlowIndex(extract_state_accesses(file_path, text))
+    return [flow.to_dict() for flow in index.flows()]
+
+
 def update_sink_class_stats(
     sink_class: str,
     decision: str,

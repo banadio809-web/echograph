@@ -11,6 +11,7 @@ from typing import Sequence
 from cog5_agent.contracts import DEFAULT_PLUGIN_TOKEN_BUDGET, MAX_PLUGIN_TOKEN_BUDGET
 
 from .pipeline import STAGES, PipelineConfig, run_pipeline
+from .scan_modes import ScanModeConfig, get_scan_mode, list_scan_modes, scan_mode_choices
 
 
 def _parse_token_budget(value: str) -> int:
@@ -34,7 +35,7 @@ def build_parser() -> argparse.ArgumentParser:
             "human-approved coordinated disclosure packets; no auto-submission)."
         ),
     )
-    src = parser.add_mutually_exclusive_group(required=True)
+    src = parser.add_mutually_exclusive_group()
     src.add_argument("--plugin-zip", type=Path, help="Path to local WordPress plugin .zip archive.")
     src.add_argument("--plugin-dir", type=Path, help="Path to local extracted WordPress plugin directory.")
 
@@ -101,6 +102,23 @@ def build_parser() -> argparse.ArgumentParser:
         help="Stop pipeline cleanly after the specified stage (default: cog6).",
     )
     parser.add_argument(
+        "--scan-mode",
+        choices=list(scan_mode_choices()),
+        default=None,
+        help=(
+            "Scan mode preset. Choices: "
+            + ", ".join(scan_mode_choices())
+            + ". Overrides engine selection, eligible classes, hook types, "
+            "token budget, and context lines. Use --list-scan-modes to see descriptions."
+        ),
+    )
+    parser.add_argument(
+        "--list-scan-modes",
+        action="store_true",
+        default=False,
+        help="List all scan mode descriptions and exit.",
+    )
+    parser.add_argument(
         "--max-tokens",
         type=_parse_token_budget,
         default=DEFAULT_PLUGIN_TOKEN_BUDGET,
@@ -162,6 +180,20 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
 
+    if args.list_scan_modes:
+        for name in sorted(list_scan_modes()):
+            desc = list_scan_modes()[name]
+            print(f"  {name}: {desc}")
+        return 0
+
+    if not args.plugin_zip and not args.plugin_dir:
+        parser.error("one of the arguments --plugin-zip --plugin-dir is required")
+
+    # Apply scan mode preset (overrides individual engine/class/hook flags).
+    scan_cfg: ScanModeConfig | None = None
+    if args.scan_mode:
+        scan_cfg = get_scan_mode(args.scan_mode)
+
     config = PipelineConfig(
         out_dir=args.out_dir,
         plugin_zip=args.plugin_zip,
@@ -173,13 +205,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         mvdp_index=args.mvdp_index,
         own_bounty=bool(args.own_bounty),
         program_policy=args.program_policy,
-        stop_after=args.stop_after,
-        max_tokens=args.max_tokens,
+        stop_after=scan_cfg.stop_after if scan_cfg else args.stop_after,
+        max_tokens=scan_cfg.max_tokens if scan_cfg else args.max_tokens,
         as_of=args.as_of,
-        run_psalm=bool(args.run_psalm),
-        run_opengrep=bool(args.run_opengrep),
-        run_phpstan=bool(args.run_phpstan),
-        run_php_worker=bool(args.run_php_worker),
+        run_psalm=scan_cfg.run_psalm if scan_cfg else bool(args.run_psalm),
+        run_opengrep=scan_cfg.run_opengrep if scan_cfg else bool(args.run_opengrep),
+        run_phpstan=scan_cfg.run_phpstan if scan_cfg else bool(args.run_phpstan),
+        run_php_worker=scan_cfg.run_php_worker if scan_cfg else bool(args.run_php_worker),
         opengrep_full_sweep=bool(args.opengrep_full_sweep),
         incremental=bool(args.incremental),
         wordfence_cache=args.wordfence_cache,
@@ -187,6 +219,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         github_cache=args.github_cache,
         scaffold_lab_packs=bool(args.scaffold_lab_packs),
         wpharness_home=args.wpharness_home,
+        scan_mode=args.scan_mode,
+        wordfence_decjan_mode=scan_cfg.wordfence_decjan_mode if scan_cfg else bool(args.wordfence_decjan_mode),
+        eligible_classes=scan_cfg.eligible_classes if scan_cfg else None,
+        hook_types=scan_cfg.hook_types if scan_cfg else None,
+        focus_components=scan_cfg.focus_components if scan_cfg else None,
     )
 
     try:

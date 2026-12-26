@@ -25,6 +25,7 @@ from cog5_agent.contracts import MAX_CONTEXT_LINES, MAX_PLUGIN_TOKEN_BUDGET
 
 from .pipeline import STAGES, PipelineConfig, run_pipeline
 from .registry import RegistryStore
+from .scan_modes import ScanModeConfig, get_scan_mode, scan_mode_choices
 from .stage_api import execute_cog_stage, inspect_run, read_run_artifact, run_batch_audits
 
 PROTOCOL_VERSION = "2024-11-05"
@@ -96,6 +97,12 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
                     "enum": list(STAGES),
                     "default": "cog6",
                     "description": "Stop cleanly after this stage.",
+                },
+                "scan_mode": {
+                    "type": "string",
+                    "enum": list(scan_mode_choices()),
+                    "default": None,
+                    "description": "Scan mode preset: " + ", ".join(scan_mode_choices()) + ".",
                 },
                 "triage_mode": {
                     "type": "string",
@@ -492,6 +499,11 @@ def _handle_run_audit(args: dict[str, Any]) -> dict[str, Any]:
     osv_cache = _resolve_allowed_path(args["osv_cache"], must_exist=True) if args.get("osv_cache") else None
     gh_cache = _resolve_allowed_path(args["github_cache"], must_exist=True) if args.get("github_cache") else None
 
+    # Apply scan mode preset.
+    scan_cfg: ScanModeConfig | None = None
+    if args.get("scan_mode"):
+        scan_cfg = get_scan_mode(args["scan_mode"])
+
     config = PipelineConfig(
         out_dir=out_dir,
         plugin_dir=plugin_dir,
@@ -499,18 +511,24 @@ def _handle_run_audit(args: dict[str, Any]) -> dict[str, Any]:
         slug=args.get("slug"),
         offline=True,
         triage_mode=str(args.get("triage_mode", "mock")),
-        stop_after=str(args.get("stop_after", "cog6")),
+        stop_after=scan_cfg.stop_after if scan_cfg else str(args.get("stop_after", "cog6")),
+        max_tokens=scan_cfg.max_tokens if scan_cfg else DEFAULT_PLUGIN_TOKEN_BUDGET,
         as_of=args.get("as_of"),
-        run_psalm=bool(args.get("run_psalm", False)),
-        run_opengrep=bool(args.get("run_opengrep", False)),
-        run_phpstan=bool(args.get("run_phpstan", False)),
-        run_php_worker=bool(args.get("run_php_worker", False)),
+        run_psalm=scan_cfg.run_psalm if scan_cfg else bool(args.get("run_psalm", False)),
+        run_opengrep=scan_cfg.run_opengrep if scan_cfg else bool(args.get("run_opengrep", False)),
+        run_phpstan=scan_cfg.run_phpstan if scan_cfg else bool(args.get("run_phpstan", False)),
+        run_php_worker=scan_cfg.run_php_worker if scan_cfg else bool(args.get("run_php_worker", False)),
         incremental=bool(args.get("incremental", False)),
         wordfence_cache=wf_cache,
         osv_cache=osv_cache,
         github_cache=gh_cache,
         registry_url=args.get("registry_url"),
         skip_if_seen=bool(args.get("skip_if_seen", False)),
+        scan_mode=args.get("scan_mode"),
+        wordfence_decjan_mode=scan_cfg.wordfence_decjan_mode if scan_cfg else False,
+        eligible_classes=scan_cfg.eligible_classes if scan_cfg else None,
+        hook_types=scan_cfg.hook_types if scan_cfg else None,
+        focus_components=scan_cfg.focus_components if scan_cfg else None,
     )
     summary = run_pipeline(config)
     return summary.to_dict()
