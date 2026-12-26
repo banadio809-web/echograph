@@ -61,4 +61,4 @@ Set `INSTALL_PHP_WORKER=1` at build time to install the optional Cog 4 PHP worke
 
 Static analysis is evidence, not proof of exploitability or eligibility. Review paths, source context, unresolved coverage, policy decisions, and deduplication status manually. Unknown, stale, or incomplete evidence should remain unresolved rather than being promoted to a positive finding.
 
-For a component map and storage design rationale, see [PROJECT_OVERVIEW.md](PROJECT_OVERVIEW.md) and [docs/adr/](docs/adr/).
+For a component map and storage design rationale, see [PROJECT_OVERVIEW.md](PROJECT_OVERVIEW.md) and [instructive/informative/docs/adr/](instructive/informative/docs/adr/).
