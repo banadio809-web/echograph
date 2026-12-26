@@ -481,8 +481,12 @@ def run_cog4_pipeline(
                 # including on incremental runs with no changed source files.
                 futures[executor.submit(run_php_worker, workspace)] = "php_worker"
 
-            for future in concurrent.futures.as_completed(futures):
-                engine = futures[future]
+            # Consume engine results in deterministic engine-name order even
+            # though execution is parallel.  Using as_completed here made the
+            # candidate insertion order (and therefore receipt-chain hashes)
+            # depend on thread scheduling, which broke repeat-run shard
+            # idempotency.
+            for future, engine in sorted(futures.items(), key=lambda pair: pair[1]):
                 try:
                     res = future.result()
                     if engine in ("psalm", "opengrep", "phpstan"):
