@@ -90,7 +90,83 @@ _WP_CONTROLS: dict[str, tuple[str, str]] = {
         "// Escape untrusted string before rendering HTML output:\n"
         "echo esc_html( $value );",
     ),
+    "esc_attr": (
+        "esc_attr",
+        "// Escape untrusted string before rendering HTML attribute:\n"
+        "echo esc_attr( $value );",
+    ),
+    "esc_url": (
+        "esc_url",
+        "// Escape untrusted string before rendering URL:\n"
+        "echo esc_url( $value );",
+    ),
+    "esc_js": (
+        "esc_js",
+        "// Escape untrusted string before rendering JS context:\n"
+        "echo esc_js( $value );",
+    ),
+    "wp_kses": (
+        "wp_kses",
+        "// Sanitize untrusted HTML with allowed elements:\n"
+        "echo wp_kses( $value, $allowed_html );",
+    ),
+    "template_escape": (
+        "htmlspecialchars",
+        "// Escape template output:\n"
+        "echo htmlspecialchars( $value, ENT_QUOTES, 'UTF-8' );",
+    ),
+    "validate_path": (
+        "basename",
+        "// Constrain file path to basename to prevent traversal:\n"
+        "$file = basename( $file );",
+    ),
+    "csv_escape": (
+        "fputcsv",
+        "// Use fputcsv for CSV output to prevent formula injection.",
+    ),
+    "validate_redirect": (
+        "wp_safe_redirect",
+        "// Use wp_safe_redirect() for validated redirects.",
+    ),
 }
+
+_CWE_TO_OWASP: dict[str, str] = {
+    "CWE-89": "A03:2021 - Injection",
+    "CWE-79": "A03:2021 - Injection",
+    "CWE-862": "A01:2021 - Broken Access Control",
+    "CWE-287": "A07:2021 - Identification and Authentication Failures",
+    "CWE-352": "A01:2021 - Broken Access Control",
+    "CWE-434": "A08:2021 - Software and Data Integrity Failures",
+    "CWE-20": "A04:2021 - Insecure Design",
+    "CWE-306": "A07:2021 - Identification and Authentication Failures",
+    "CWE-22": "A01:2021 - Broken Access Control",
+    "CWE-94": "A03:2021 - Injection",
+    "CWE-78": "A03:2021 - Injection",
+    "CWE-73": "A01:2021 - Broken Access Control",
+    "CWE-611": "A05:2021 - Security Misconfiguration",
+    "CWE-400": "A04:2021 - Insecure Design",
+    "CWE-502": "A08:2021 - Software and Data Integrity Failures",
+    "CWE-918": "A10:2021 - Server-Side Request Forgery (SSRF)",
+    "CWE-601": "A01:2021 - Broken Access Control",
+    "CWE-338": "A02:2021 - Cryptographic Failures",
+    "CWE-621": "A07:2021 - Identification and Authentication Failures",
+    "CWE-1236": "A03:2021 - Injection",
+    "CWE-93": "A03:2021 - Injection",
+    "CWE-532": "A09:2021 - Security Logging and Monitoring Failures",
+    "CWE-327": "A02:2021 - Cryptographic Failures",
+    "CWE-798": "A07:2021 - Identification and Authentication Failures",
+    "CWE-778": "A09:2021 - Security Logging and Monitoring Failures",
+    "CWE-98": "A03:2021 - Injection",
+    "CWE-362": "A04:2021 - Insecure Design",
+    "CWE-200": "A01:2021 - Broken Access Control",
+    "CWE-522": "A07:2021 - Identification and Authentication Failures",
+    "CWE-732": "A01:2021 - Broken Access Control",
+}
+
+
+def validate_cwe_candidate(cwe: str) -> str:
+    """Return OWASP category for a CWE candidate, or 'unknown' if unmapped."""
+    return _CWE_TO_OWASP.get(cwe.upper(), "unknown")
 
 
 def synthesize_remediation(finding: SurvivorFinding) -> dict[str, Any]:
@@ -118,6 +194,38 @@ def synthesize_remediation(finding: SurvivorFinding) -> dict[str, Any]:
         patch_snippets.append(snip)
     if "esc_" in missing or "xss" in sink or "escape" in missing:
         ctrl, snip = _WP_CONTROLS["esc_html"]
+        selected_controls.append(ctrl)
+        patch_snippets.append(snip)
+    if "attr" in missing or "attribute" in sink:
+        ctrl, snip = _WP_CONTROLS["esc_attr"]
+        selected_controls.append(ctrl)
+        patch_snippets.append(snip)
+    if "url" in missing or "url" in sink:
+        ctrl, snip = _WP_CONTROLS["esc_url"]
+        selected_controls.append(ctrl)
+        patch_snippets.append(snip)
+    if "js" in missing or "javascript" in sink:
+        ctrl, snip = _WP_CONTROLS["esc_js"]
+        selected_controls.append(ctrl)
+        patch_snippets.append(snip)
+    if "template" in missing or "ssti" in sink:
+        ctrl, snip = _WP_CONTROLS["template_escape"]
+        selected_controls.append(ctrl)
+        patch_snippets.append(snip)
+    if "path" in missing or "traversal" in sink:
+        ctrl, snip = _WP_CONTROLS["validate_path"]
+        selected_controls.append(ctrl)
+        patch_snippets.append(snip)
+    if "redirect" in missing:
+        ctrl, snip = _WP_CONTROLS["validate_redirect"]
+        selected_controls.append(ctrl)
+        patch_snippets.append(snip)
+    if "csv" in missing:
+        ctrl, snip = _WP_CONTROLS["csv_escape"]
+        selected_controls.append(ctrl)
+        patch_snippets.append(snip)
+    if "template_injection" in missing:
+        ctrl, snip = _WP_CONTROLS["wp_kses"]
         selected_controls.append(ctrl)
         patch_snippets.append(snip)
 
@@ -203,6 +311,8 @@ def build_sarif_document(
                     "text": "Defensive static review finding recommending idiomatic WordPress security controls."
                 },
                 "defaultConfiguration": {"level": "warning"},
+                "helpUri": "https://cwe.mitre.org/data/definitions/" + finding.cwe_candidate.replace("CWE-", "") + ".html",
+                "properties": {"owasp": validate_cwe_candidate(finding.cwe_candidate)},
             }
         dedupe = dedupe_map.get(finding.finding_id) if dedupe_map else None
         rem = synthesize_remediation(finding)

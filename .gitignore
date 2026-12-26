@@ -6,3 +6,16 @@ wp_audit_out/
 *.sqlite3
 *.sqlite3.gz
 *.db
+# Build artifacts
+build/
+cmake-build-debug/
+dist/
+CMakeLists.txt
+# Scan outputs (transient, may contain secrets/PII)
+scan-50k*/
+scan-50k*.log
+scan-50k*.jsonl
+*.log
+# IDE
+.idea/
+.vscode/

@@ -129,7 +129,7 @@ class DeterministicMockAdapter:
                     }
 
         # Disproof Check 1 / 3: Capability guard or inherited custom guard
-        if annotations.get("has_custom_guard") or vuln_class in ("authz", "csrf", "sqli"):
+        if annotations.get("has_custom_guard") or vuln_class in ("authz", "auth_session", "csrf", "sqli"):
             for file_rel, lno, text in lines:
                 if "current_user_can(" in text and ("wp_die" in text or "return" in text or "if (" in text):
                     return {
@@ -171,9 +171,14 @@ class DeterministicMockAdapter:
                     }
 
         # No disproof check blocked the path -> SURVIVOR with verified citations
-        has_nonce_only = any(
+        has_nonce_check = any(
             kw in text for _, _, text in lines for kw in ("check_ajax_referer", "check_admin_referer", "wp_verify_nonce")
         ) or bool(annotations.get("has_nonce_only"))
+        has_capability_check = any(
+            re.search(r"\b(?:current_user_can|user_can)\s*\(", code)
+            for _, _, code in lines
+        )
+        has_nonce_only = has_nonce_check and not has_capability_check
 
         citations: list[dict[str, Any]] = []
         for seg in slice_result.get("segments", []):
@@ -196,15 +201,26 @@ class DeterministicMockAdapter:
 
         disproof_status = {name: "failed_to_block" for name in DISPROOF_CHECKS}
         disproof_status["permission_callback_inheritance"] = "absent"
-        disproof_status["wp_invariants"] = "violated_nonce_not_authz" if has_nonce_only else "no_invariant_block"
+        disproof_status["wp_invariants"] = (
+            "violated_nonce_not_authz" if has_nonce_only
+            else "capability_check_observed_dominance_unverified" if has_capability_check
+            else "no_invariant_block"
+        )
         disproof_status["helper_stub_contract"] = "unsafe_passthrough"
         disproof_status["near_default_reachability"] = "reachable"
 
-        rationale = (
-            "Nonce check present without capability enforcement (nonce != authz); path reaches sink unblocked."
-            if has_nonce_only
-            else f"Path reaches {path_summary['sink_symbol']} under {auth_context} context with all 6 disproof checks failing to block."
-        )
+        if has_nonce_only:
+            rationale = "Nonce check present without capability enforcement (nonce != authz); path reaches sink unblocked."
+        elif has_capability_check:
+            rationale = (
+                f"Capability check is present in the slice, but the mock does not prove it dominates "
+                f"{path_summary['sink_symbol']}; treat this path as unverified."
+            )
+        else:
+            rationale = (
+                f"Path reaches {path_summary['sink_symbol']} under {auth_context} context "
+                "with all 6 disproof checks failing to block."
+            )
 
         return {
             "tool": "emit_finding",

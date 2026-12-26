@@ -215,6 +215,22 @@ CREATE TABLE IF NOT EXISTS audit_receipts (
   FOREIGN KEY (occurrence_id) REFERENCES finding_occurrences(occurrence_id)
 );
 
+CREATE TABLE IF NOT EXISTS db_option_meta_bridge (
+  id             INTEGER PRIMARY KEY AUTOINCREMENT,
+  store_kind     TEXT NOT NULL CHECK (store_kind IN (
+                   'option','user_meta','post_meta','transient','site_option'
+                 )),
+  key_pattern    TEXT NOT NULL,
+  writer_node    TEXT NOT NULL,
+  writer_file    TEXT NOT NULL,
+  writer_line    INTEGER NOT NULL,
+  reader_node    TEXT NOT NULL,
+  reader_file    TEXT NOT NULL,
+  reader_line    INTEGER NOT NULL,
+  source_hash    TEXT NOT NULL,
+  UNIQUE (store_kind, key_pattern, writer_node, reader_node, source_hash)
+);
+
 CREATE VIRTUAL TABLE IF NOT EXISTS graph_fts USING fts5(
   entity_id UNINDEXED,
   entity_type UNINDEXED,

@@ -16,6 +16,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import re
 import shutil
 import sqlite3
 from dataclasses import asdict, dataclass, field, replace
@@ -75,6 +76,7 @@ _VULN_TO_CWE = {
     "OPTIONS_UPDATE": "CWE-862",
     "MISSING_AUTH": "CWE-862",
     "AUTHZ": "CWE-862",
+    "AUTH_SESSION": "CWE-287",
     "IDOR": "CWE-639",
     "PRIV_ESC": "CWE-269",
     "PRIVILEGE_ESCALATION": "CWE-269",
@@ -101,6 +103,7 @@ _VULN_TO_MISSING_CONTROL = {
     "UNSERIALIZE": "missing_allowed_classes_false",
     "MISSING_AUTH": "missing_capability_check",
     "AUTHZ": "missing_capability_check",
+    "AUTH_SESSION": "missing_authentication_check",
     "ARBITRARY_OPTIONS_UPDATE": "missing_capability_check",
     "OPTIONS_UPDATE": "missing_capability_check",
     "CSRF": "missing_nonce_check",
@@ -135,6 +138,8 @@ _COG4_CLASS_TO_COG5_CLASS = {
     "csrf": "CSRF",
     "missing_auth": "MISSING_AUTH",
     "broken_access_control": "MISSING_AUTH",
+    "auth_bypass_admin": "AUTH_SESSION",
+    "auth_session_switch": "AUTH_SESSION",
     "privilege_escalation": "PRIV_ESC",
     "priv_esc": "PRIV_ESC",
     "info_disclosure": "INFO_DISCLOSURE",
@@ -355,8 +360,14 @@ def bridge_cog4_open_paths_to_cog5_db(
             path_id = f"p_{digest}"
             line_num = max(1, int(line or 1))
             raw_class = str(class_id or "").lower()
-            vuln_class = normalize_vuln_class(
-                _COG4_CLASS_TO_COG5_CLASS.get(raw_class, raw_class or "unknown"))
+            session_sink = bool(re.search(
+                r"\b(?:wp_set_auth_cookie|wp_set_current_user|switch_to_user|wp_login)\b",
+                str(sink_node or ""), re.IGNORECASE,
+            ))
+            vuln_class = (
+                "auth_session" if session_sink else normalize_vuln_class(
+                    _COG4_CLASS_TO_COG5_CLASS.get(raw_class, raw_class or "unknown"))
+            )
             hook_text = str(hook or "")
             auth_context = "unauthenticated" if "nopriv" in hook_text.lower() else "subscriber"
             entry_point = str(source_node or hook_text or "entry")
@@ -418,7 +429,7 @@ def bridge_cog4_open_paths_to_cog5_db(
                         auth_context = "unauthenticated"
                     break
             annotations_json = json.dumps(annotations)
-            cog5_conn.execute(
+            insert_cursor = cog5_conn.execute(
                 """
                 INSERT OR IGNORE INTO candidate_paths (
                     path_id, plugin_slug, plugin_version,
@@ -447,7 +458,7 @@ def bridge_cog4_open_paths_to_cog5_db(
                     annotations_json,
                 ),
             )
-            inserted += 1
+            inserted += int(insert_cursor.rowcount == 1)
 
         # Seed symbols from Cog 3 code_graph.db into Cog 5 symbols table if present.
         if cog3_db_path is not None and cog3_db_path.is_file():

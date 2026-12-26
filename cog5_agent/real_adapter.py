@@ -57,11 +57,14 @@ _CLASS_NORMALIZE = {
     "privilege_escalation": "priv_esc",
     "missing_authorization": "missing_auth",
     "broken_access_control": "authz",
+    "auth_bypass_admin": "auth_session",
+    "authentication_bypass": "auth_session",
+    "auth_session_switch": "auth_session",
 }
 _KNOWN_CLASSES = {
     "sqli", "xss", "authz", "ssrf", "lfi", "obj_inj", "csrf", "file_upload",
     "file_read", "file_delete", "rce", "cmdi", "options_update",
-    "missing_auth", "priv_esc", "idor",
+    "missing_auth", "priv_esc", "idor", "auth_session",
 }
 
 

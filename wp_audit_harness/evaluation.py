@@ -20,6 +20,7 @@ class BenchmarkRecord:
     prediction: str
     canonical_fingerprint: str = ""
     clone_family: str = ""
+    rule_id: str = ""
     gate_killed: bool | None = None
     entry_point_covered: bool | None = None
     triage_seconds: float | None = None
@@ -71,12 +72,106 @@ def _record_from_mapping(item: Mapping[str, Any], index: int) -> BenchmarkRecord
         prediction=prediction,
         canonical_fingerprint=text("canonical_fingerprint", optional=True),
         clone_family=text("clone_family", optional=True),
+        rule_id=text("rule_id", optional=True),
         gate_killed=_optional_bool(item.get("gate_killed"), f"Record {index}: gate_killed"),
         entry_point_covered=_optional_bool(
             item.get("entry_point_covered"), f"Record {index}: entry_point_covered"
         ),
         triage_seconds=triage_seconds,
     )
+
+
+def _rate(numerator: int | float, denominator: int | float) -> float | None:
+    return round(numerator / denominator, 6) if denominator else None
+
+
+def _metrics_by_field(
+    records: list[BenchmarkRecord],
+    field_name: str,
+) -> dict[str, Any]:
+    """Compute overall metrics grouped by an optional string field (rule_id, sink_class, ...)."""
+    groups: dict[str, list[BenchmarkRecord]] = defaultdict(list)
+    for record in records:
+        key = getattr(record, field_name, "") or "unspecified"
+        groups[key].append(record)
+    return {name: _metrics(records_by_name) for name, records_by_name in sorted(groups.items())}
+
+
+def evaluate_by_rule(
+    records: Iterable[BenchmarkRecord | Mapping[str, Any]],
+) -> dict[str, Any]:
+    """Return per-rule_id metrics; records without a rule_id fall under 'unspecified'."""
+    audit = audit_labeled_findings(records)
+    if audit["contradictory_label_groups"]:
+        raise ValueError("Resolve contradictory labels before computing per-rule metrics.")
+    normalized = [
+        _record_from_mapping(item, index)
+        for index, item in enumerate(audit["usable_records"], start=1)
+    ]
+    by_rule = _metrics_by_field(normalized, "rule_id")
+    return {
+        "data_audit": {key: value for key, value in audit.items() if key != "usable_records"},
+        "overall": _metrics(normalized),
+        "per_rule": by_rule,
+    }
+
+
+class FPBudgetExceeded(RuntimeError):
+    """Raised by check_fp_budget() when a rule exceeds its FP budget."""
+
+    def __init__(self, violations: list[dict[str, Any]]) -> None:
+        self.violations = violations
+        super().__init__(
+            f"Per-rule FP budget exceeded by {len(violations)} rule(s): "
+            + "; ".join(
+                f"{v['rule_id']}={v['false_positive']}fp" + (
+                    f" (rate {v['false_positive_rate']})" if v["false_positive_rate"] is not None else ""
+                )
+                for v in violations
+            )
+        )
+
+
+def check_fp_budget(
+    records: Iterable[BenchmarkRecord | Mapping[str, Any]],
+    *,
+    max_fp_per_rule: int = 0,
+    max_fp_rate_per_rule: float | None = 0.0,
+) -> dict[str, Any]:
+    """Fail-closed per-rule FP budget gate (Item 363).
+
+    Computes false positives per rule_id and raises ``FPBudgetExceeded`` if any
+    rule exceeds ``max_fp_per_rule`` or, when ``max_fp_rate_per_rule`` is set,
+    its FP rate among negative records. Returns the full per-rule breakdown
+    when within budget.
+    """
+    result = evaluate_by_rule(records)
+    violations: list[dict[str, Any]] = []
+    for rule_id, metrics in result["per_rule"].items():
+        fp = metrics["false_positive"]
+        negatives = metrics["true_negative"] + metrics["false_positive"]
+        fp_rate = metrics["false_positive_rate"]
+        over_count = fp > max_fp_per_rule
+        over_rate = (
+            max_fp_rate_per_rule is not None
+            and fp_rate is not None
+            and fp_rate > max_fp_rate_per_rule
+        )
+        if over_count or over_rate:
+            violations.append(
+                {
+                    "rule_id": rule_id,
+                    "false_positive": fp,
+                    "false_positive_rate": fp_rate,
+                    "max_fp_per_rule": max_fp_per_rule,
+                    "max_fp_rate_per_rule": max_fp_rate_per_rule,
+                    "over_count": over_count,
+                    "over_rate": over_rate,
+                }
+            )
+    if violations:
+        raise FPBudgetExceeded(violations)
+    return result
 
 
 def load_labeled_jsonl(path: Path) -> list[BenchmarkRecord]:
@@ -274,10 +369,6 @@ def plugin_grouped_folds(
     }
 
 
-def _rate(numerator: int | float, denominator: int | float) -> float | None:
-    return round(numerator / denominator, 6) if denominator else None
-
-
 def _metrics(records: list[BenchmarkRecord]) -> dict[str, Any]:
     tp = sum(record.truth == "positive" and record.prediction == "finding" for record in records)
     fp = sum(record.truth == "negative" and record.prediction == "finding" for record in records)
@@ -335,7 +426,10 @@ def evaluate_labeled_findings(
 
 __all__ = [
     "BenchmarkRecord",
+    "FPBudgetExceeded",
     "audit_labeled_findings",
+    "check_fp_budget",
+    "evaluate_by_rule",
     "evaluate_labeled_findings",
     "load_labeled_jsonl",
     "plugin_grouped_folds",

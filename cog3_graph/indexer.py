@@ -7,6 +7,7 @@ import hashlib
 import os
 import re
 import shutil
+import sqlite3
 import sys
 import subprocess
 import threading
@@ -775,6 +776,50 @@ class Cog3Indexer:
         if owner_cls in eligible_classes:
             return "none", 0.5
         return "none", 0.0
+
+    def register_db_option_meta_bridge(
+        self,
+        db: CodeGraphDB,
+        *,
+        store_kind: str,
+        key_pattern: str,
+        writer_node: str,
+        writer_file: str,
+        writer_line: int,
+        reader_node: str,
+        reader_file: str,
+        reader_line: int,
+        source_hash: str,
+    ) -> None:
+        """Record a cross-script DB option/meta bridge edge.
+
+        Stores (store_kind, key_pattern, writer_node, reader_node) to power
+        fast, deterministic second-order stored XSS, SQLi, and deserialization
+        queries (Item 201). Fail-safe: never raises.
+        """
+        try:
+            db.conn.execute(
+                """
+                INSERT OR IGNORE INTO db_option_meta_bridge (
+                    store_kind, key_pattern, writer_node, writer_file, writer_line,
+                    reader_node, reader_file, reader_line, source_hash
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    store_kind,
+                    key_pattern,
+                    writer_node,
+                    writer_file,
+                    int(writer_line),
+                    reader_node,
+                    reader_file,
+                    int(reader_line),
+                    source_hash,
+                ),
+            )
+            db.conn.commit()
+        except sqlite3.Error:
+            pass
 
     def run(self, incremental: bool = False) -> IndexResult:
         self._bridge_startup_error = None

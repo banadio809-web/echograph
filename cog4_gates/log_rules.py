@@ -253,6 +253,14 @@ _RULES: tuple[tuple[str, str, str, str, str, re.Pattern[str], str], ...] = (
         re.compile(r"__NAMESPACE__\s*\.\s*['\"]\\{1,2}[A-Za-z_]\w*['\"]"),
         "Namespaced REST/hook callback (__NAMESPACE__ . '\\fn') detected; normalize to FQN before authz check.",
     ),
+    ("WPAH-111-AUTH-BYPASS-MISSING-CAP", "auth_bypass", "CWE-862", "high", "write", re.compile(r"\b(?:update_option|delete_option|wp_insert_post|wp_update_post|wp_delete_post)\s*\(", re.I), "State-changing function called without current_user_can capability check"),
+    ("WPAH-112-CSRF-MISSING-NONCE", "csrf", "CWE-352", "high", "write", re.compile(r"\b(?:update_option|wp_insert_post|wp_update_post)\s*\(", re.I), "State-changing function called without wp_verify_nonce"),
+    ("WPAH-113-UNSERIALIZE-NO-ALLOWED-CLASSES", "unserialize", "CWE-502", "critical", "action", re.compile(r"\bunserialize\s*\(", re.I), "unserialize() without allowed_classes restriction"),
+    ("WPAH-114-CMDI-TAINTED-SHELL", "command_injection", "CWE-78", "critical", "action", re.compile(r"\b(?:exec|shell_exec|system|passthru|popen)\s*\(", re.I), "Shell execution function with potentially tainted input"),
+    ("WPAH-115-LFI-TAINTED-INCLUDE", "local_file_inclusion", "CWE-98", "high", "read", re.compile(r"\b(?:include|include_once|require|require_once)\s*\(", re.I), "Include/require with potentially tainted path"),
+    ("WPAH-116-SSRF-REMOTE-FETCH", "ssrf", "CWE-918", "high", "read", re.compile(r"\b(?:wp_remote_get|wp_remote_post|file_get_contents|curl_exec)\s*\(", re.I), "Remote fetch without wp_safe_remote_* or host allowlist"),
+    ("WPAH-117-HEADER-INJECTION-MAIL", "header_injection", "CWE-93", "medium", "action", re.compile(r"\bwp_mail\s*\(", re.I), "wp_mail() with potentially tainted headers"),
+    ("WPAH-118-WEAK-CRYPTO-PREDICTABLE", "weak_crypto", "CWE-338", "medium", "action", re.compile(r"\b(?:md5|sha1|uniqid|rand|mt_rand)\s*\(", re.I), "Weak/predictable random generation for security tokens"),
 )
 
 
@@ -316,17 +324,23 @@ class WP_REST_Request {
 /** @psalm-taint-escape html */
 function esc_html(string $text): string { return $text; }
 
-/** @psalm-taint-escape html */
+/** @psalm-taint-escape attr */
 function esc_attr(string $text): string { return $text; }
 
-/** @psalm-taint-escape html */
+/** @psalm-taint-escape url */
 function esc_url(string $url): string { return $url; }
 
-/** @psalm-taint-escape html */
+/** @psalm-taint-escape js */
 function esc_js(string $text): string { return $text; }
 
 /** @psalm-taint-escape html */
 function wp_kses_post(string $data): string { return $data; }
+
+/** @psalm-taint-escape css */
+function esc_css(string $text): string { return $text; }
+
+/** @psalm-taint-escape template */
+function esc_template_part(string $text): string { return $text; }
 
 /** @psalm-taint-escape sql */
 function esc_sql(string $data): string { return $data; }

@@ -3,7 +3,10 @@ from __future__ import annotations
 import unittest
 
 from wp_audit_harness.evaluation import (
+    FPBudgetExceeded,
     audit_labeled_findings,
+    check_fp_budget,
+    evaluate_by_rule,
     evaluate_labeled_findings,
     plugin_grouped_folds,
     plugin_grouped_split,
@@ -114,6 +117,51 @@ class TestEvaluation(unittest.TestCase):
             evaluate_labeled_findings(records)
         with self.assertRaisesRegex(ValueError, "Resolve contradictory labels"):
             plugin_grouped_split(records)
+
+    def test_per_rule_metrics_include_rule_id(self) -> None:
+        records = [
+            _record("p1", "f1", "sqli", "positive", "finding", rule_id="G6-prepare"),
+            _record("p1", "f2", "sqli", "negative", "finding", rule_id="G6-prepare"),
+            _record("p2", "f3", "xss", "positive", "finding", rule_id="G7-escape"),
+            _record("p2", "f4", "xss", "negative", "cleared", rule_id="G7-escape"),
+        ]
+        result = evaluate_by_rule(records)
+        self.assertEqual(result["per_rule"]["G6-prepare"]["false_positive"], 1)
+        self.assertEqual(result["per_rule"]["G7-escape"]["false_positive"], 0)
+        self.assertEqual(result["per_rule"]["G7-escape"]["true_negative"], 1)
+        records_no_rule = [_record("p3", "f5", "lfi", "negative", "cleared")]
+        result2 = evaluate_by_rule(records_no_rule)
+        self.assertIn("unspecified", result2["per_rule"])
+
+    def test_check_fp_budget_passes_within_budget(self) -> None:
+        records = [
+            _record("p1", "f1", "sqli", "positive", "finding", rule_id="G6"),
+            _record("p2", "f2", "xss", "negative", "cleared", rule_id="G7"),
+        ]
+        result = check_fp_budget(records, max_fp_per_rule=0)
+        self.assertEqual(result["per_rule"]["G6"]["false_positive"], 0)
+
+    def test_check_fp_budget_raises_on_exceed(self) -> None:
+        records = [
+            _record("p1", "f1", "sqli", "negative", "finding", rule_id="G6"),
+            _record("p2", "f2", "sqli", "negative", "finding", rule_id="G6"),
+            _record("p3", "f3", "xss", "negative", "cleared", rule_id="G7"),
+        ]
+        with self.assertRaises(FPBudgetExceeded) as ctx:
+            check_fp_budget(records, max_fp_per_rule=0)
+        self.assertEqual(len(ctx.exception.violations), 1)
+        self.assertEqual(ctx.exception.violations[0]["rule_id"], "G6")
+        self.assertEqual(ctx.exception.violations[0]["false_positive"], 2)
+
+    def test_check_fp_budget_raises_on_rate_exceed(self) -> None:
+        records = [
+            _record("p1", "f1", "sqli", "negative", "finding", rule_id="G6"),
+            _record("p2", "f2", "xss", "negative", "cleared", rule_id="G7"),
+        ]
+        with self.assertRaises(FPBudgetExceeded) as ctx:
+            check_fp_budget(records, max_fp_per_rule=0, max_fp_rate_per_rule=0.5)
+        self.assertEqual(len(ctx.exception.violations), 1)
+        self.assertEqual(ctx.exception.violations[0]["rule_id"], "G6")
 
 
 if __name__ == "__main__":

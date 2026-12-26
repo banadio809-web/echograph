@@ -82,7 +82,7 @@ from .models import CandidatePath, GateDecision
 # are accepted by Wordfence Standard (unauth/Subscriber/Customer,
 # 1,000+ active installs). Everything else is auto-rejected.
 # ---------------------------------------------------------------------------
-WORDFENCE_DECJAN_MODE = False
+WORDFENCE_DECJAN_MODE = True
 
 
 def set_wordfence_decjan_mode(enabled: bool) -> None:
@@ -145,6 +145,17 @@ SANITIZERS_BY_CLASS = {
     "file_deletion": (r"\bbasename\s*\(", "basename_partial_evidence"),
     "arbitrary_options_update": (r"\b(?:sanitize_key|sanitize_text_field|absint|intval)\s*\(", "option_key_evidence"),
     "options_update": (r"\b(?:sanitize_key|sanitize_text_field|absint|intval)\s*\(", "option_key_evidence"),
+    "ssrf": (r"\b(?:wp_safe_remote_get|wp_safe_remote_post|wp_safe_remote_head|wp_safe_remote_request|wp_http_validate_url)\s*\(", "ssrf_safe_remote"),
+    "open_redirect": (r"\b(?:wp_safe_redirect|wp_validate_redirect)\s*\(", "open_redirect_safe"),
+    "rce": (r"\b(?:escapeshellarg|escapeshellcmd)\s*\(", "shell_escape_evidence"),
+    "command_injection": (r"\b(?:escapeshellarg|escapeshellcmd)\s*\(", "shell_escape_evidence"),
+    "unserialize": (r"\ballowed_classes\s*=>\s*(?:false|\[\])\b", "allowed_classes_false"),
+    "weak_crypto": (r"\b(?:random_bytes|hash_equals|wp_generate_password|wp_rand)\s*\(", "crypto_evidence"),
+    "header_injection": (r"\b(?:sanitize_text_field|str_replace)\s*\(", "crlf_strip_evidence"),
+    "file_upload": (r"\b(?:wp_handle_upload|wp_check_filetype|wp_check_filetype_and_ext)\s*\(", "upload_validation_evidence"),
+    "broken_access_control": (r"\b(?:current_user_can|is_user_logged_in|check_ajax_referer|wp_verify_nonce)\s*\(", "auth_guard_evidence"),
+    "privilege_escalation": (r"\b(?:current_user_can|is_user_logged_in)\s*\(", "auth_guard_evidence"),
+    "csv_injection": (r"\bfputcsv\s*\(", "csv_safe_evidence"),
 }
 
 # ---------------------------------------------------------------------------

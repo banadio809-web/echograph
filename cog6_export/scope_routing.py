@@ -45,10 +45,23 @@ _VULN_CLASS_ALIASES = {
     "remote_code_execution": "rce",
     "arbitrary_file_uploads": "arbitrary_file_upload",
     "priv_esc": "privilege_escalation",
+    "auth_session": "auth_bypass_admin",
+    "authentication_bypass": "auth_bypass_admin",
     "php_object_injection": "php_object_injection",
     "server_side_request_forgery": "ssrf",
     "local_file_inclusion": "lfi",
     "remote_file_inclusion": "rfi",
+    "template_injection": "template_injection",
+    "ssti": "ssti",
+    "auth_bypass": "auth_bypass",
+    "path_traversal": "path_traversal",
+    "xxe": "xxe",
+    "deserialization": "deserialization",
+    "open_redirect": "open_redirect",
+    "race_condition": "race_condition",
+    "csv_injection": "csv_injection",
+    "weak_crypto": "weak_crypto",
+    "phar_deserialization": "phar_deserialization",
 }
 
 _XSS_KIND = {"reflected_xss": "reflected", "dom_xss": "dom", "stored_xss": "stored"}

@@ -66,30 +66,54 @@ _SINK_PATTERNS: dict[str, re.Pattern[str]] = {
     "session_fixation": re.compile(r"\bsetcookie\s*\(", re.IGNORECASE),
     "unserialize": re.compile(r"\bunserialize\s*\(", re.IGNORECASE),
     "arbitrary_options_update": re.compile(r"\bupdate_(?:site_)?option\s*\(", re.IGNORECASE),
+    "ssrf": re.compile(
+        r"\b(?:wp_remote_get|wp_remote_post|wp_remote_head|wp_remote_request|file_get_contents|fopen|curl_init)\s*\(",
+        re.IGNORECASE,
+    ),
+    "open_redirect": re.compile(
+        r"\b(?:wp_redirect|header)\s*\(",
+        re.IGNORECASE,
+    ),
+    "broken_access_control": re.compile(
+        r"\b(?:get_post|get_user_by|get_userdata|get_option|get_user_meta)\s*\(",
+        re.IGNORECASE,
+    ),
+    "privilege_escalation": re.compile(
+        r"\b(?:wp_insert_user|wp_update_user|wp_create_user|set_role|add_role)\s*\(",
+        re.IGNORECASE,
+    ),
+    "file_upload": re.compile(
+        r"\b(?:move_uploaded_file|wp_handle_upload|wp_upload_bits)\s*\(",
+        re.IGNORECASE,
+    ),
+    "header_injection": re.compile(
+        r"\b(?:wp_mail|mail|header)\s*\(",
+        re.IGNORECASE,
+    ),
+    "weak_crypto": re.compile(
+        r"\b(?:md5|sha1|uniqid|rand|mt_rand)\s*\(",
+        re.IGNORECASE,
+    ),
+    "csv_injection": re.compile(
+        r"\bfputcsv\s*\(",
+        re.IGNORECASE,
+    ),
 }
 
-_SANITIZERS_BY_CLASS: dict[str, re.Pattern[str]] = {
-    "sql_injection": re.compile(
-        r"\b(?:esc_sql|intval|absint|mysql_real_escape_string|pg_escape_string|sqlite_escape_string)\s*\(|"
-        r"\$wpdb\s*->\s*prepare\s*\(|\(\s*int\s*\)",
-        re.IGNORECASE,
-    ),
-    "command_injection": re.compile(
-        r"\b(?:escapeshellcmd|escapeshellarg|intval|absint)\s*\(|\(\s*int\s*\)",
-        re.IGNORECASE,
-    ),
-    "xss": re.compile(
-        r"\b(?:esc_html|esc_attr|esc_url|esc_js|esc_textarea|wp_kses|wp_kses_post|"
-        r"htmlspecialchars|htmlentities|strip_tags|intval|absint|sanitize_text_field)\s*\(|\(\s*int\s*\)",
-        re.IGNORECASE,
-    ),
-    "local_file_inclusion": re.compile(r"\b(?:basename|intval|absint)\s*\(|\(\s*int\s*\)", re.IGNORECASE),
-    "file_io": re.compile(r"\b(?:basename|intval|absint)\s*\(|\(\s*int\s*\)", re.IGNORECASE),
-    "code_injection": re.compile(r"\b(?:intval|absint)\s*\(|\(\s*int\s*\)", re.IGNORECASE),
-    "session_fixation": re.compile(r"\b(?:intval|absint)\s*\(|\(\s*int\s*\)", re.IGNORECASE),
-    "unserialize": re.compile(r"\ballowed_classes['\"]?\s*=>\s*false\b", re.IGNORECASE),
-    "arbitrary_options_update": re.compile(r"\b(?:intval|absint)\s*\(|\(\s*int\s*\)", re.IGNORECASE),
+_SANITIZERS_BY_CLASS = {
+    "sql_injection": re.compile(r"\b(esc_sql|prepare|wpdb->prepare|sanitize_sql_orderby|PDO::quote|mysqli_real_escape_string|addslashes|wpdb->esc_like|intval|absint)\b", re.I),
+    "xss": re.compile(r"\b(esc_html|esc_html__|esc_html_e|esc_attr|esc_attr__|esc_attr_e|esc_url|esc_url_raw|esc_js|wp_kses|wp_kses_post|wp_kses_allowed_html|sanitize_text_field|sanitize_textarea_field|sanitize_title)\b", re.I),
+    "path_traversal": re.compile(r"\b(realpath|basename|sanitize_file_name|wp_normalize_path|pathinfo)\b", re.I),
+    "command_injection": re.compile(r"\b(escapeshellarg|escapeshellcmd)\b", re.I),
+    "unserialize": re.compile(r"\ballowed_classes\s*=>\s*(false|\[\])\b", re.I),
+    "file_upload": re.compile(r"\b(wp_check_filetype|sanitize_file_name|get_allowed_mime_types|wp_handle_upload)\b", re.I),
+    "ssrf": re.compile(r"\b(wp_safe_remote_get|wp_safe_remote_post|filter_var.*FILTER_VALIDATE_URL|esc_url_raw)\b", re.I),
+    "template_injection": re.compile(r"\b(htmlspecialchars|htmlentities|strip_tags)\b", re.I),
+    "auth_bypass": re.compile(r"\b(current_user_can|is_user_logged_in|check_ajax_referer|wp_verify_nonce)\b", re.I),
+    "open_redirect": re.compile(r"\b(wp_safe_redirect|wp_validate_redirect)\b", re.I),
+    "csv_injection": re.compile(r"\b(fputcsv|str_getcsv)\b", re.I),
 }
+
 
 _VAR_RE = re.compile(r"\$([A-Za-z_][A-Za-z0-9_]*)")
 _ASSIGN_RE = re.compile(r"^\s*\$([A-Za-z_][A-Za-z0-9_]*)\s*(?:\.=|=)(?![=>])\s*(.+?)\s*;?\s*$")
@@ -137,6 +161,7 @@ class FlowPath:
     sink_code: str
     source_kind: str
     steps: tuple[dict[str, Any], ...] = field(default_factory=tuple)
+    truncated: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -146,6 +171,7 @@ class FlowPath:
             "sink_code": self.sink_code,
             "source_kind": self.source_kind,
             "steps": list(self.steps),
+            "truncated": self.truncated,
         }
 
 
@@ -342,19 +368,27 @@ def trace_backward_flows(
         target_vars: set[str],
         vuln_class: str,
         depth: int,
+        max_depth: int,
         visited: set[tuple[str, int, str]],
         trail: list[dict[str, Any]],
-    ) -> list[tuple[str, list[dict[str, Any]]]]:
+    ) -> tuple[list[tuple[str, list[dict[str, Any]]]], bool]:
+        """Trace backward through a unit; returns (findings, truncated).
+
+        ``truncated`` is True when the interprocedural depth cap stopped
+        further traversal before reaching a source — callers must not treat
+        a bounded stop as verified-clean code.
+        """
         client_side = vuln_class in ("xss", "session_fixation")
         found: list[tuple[str, list[dict[str, Any]]]] = []
         active_vars = set(target_vars)
+        truncated = False
 
         for idx in range(start_idx, -1, -1):
             stmt = unit.statements[idx]
             if idx == start_idx:
                 if _stmt_sanitizes_var(stmt.code, vuln_class):
                     # Direct sanitizer wrapping inside the sink call.
-                    return []
+                    return found, False
                 direct_src = find_low_sources(stmt.code, client_side=client_side)
                 if direct_src:
                     found.append((direct_src[0], list(trail)))
@@ -371,7 +405,7 @@ def trace_backward_flows(
                 # Sanitizer interrupts data dependence for these defined vars.
                 active_vars -= hit_defs
                 if not active_vars:
-                    return found
+                    return found, False
                 continue
 
             src_hits = find_low_sources(stmt.code, client_side=client_side)
@@ -379,7 +413,7 @@ def trace_backward_flows(
                 found.append((src_hits[0], new_trail))
                 active_vars -= hit_defs
                 if not active_vars:
-                    return found
+                    return found, False
                 continue
 
             # Propagate backwards to RHS USEs.
@@ -420,18 +454,23 @@ def trace_backward_flows(
                         (i for i, s in enumerate(caller_unit.statements) if s.line == cs.line),
                         len(caller_unit.statements) - 1,
                     )
-                    found.extend(
-                        _trace_var_in_unit(
-                            caller_unit,
-                            cs_idx,
-                            arg_vars,
-                            vuln_class,
-                            depth + 1,
-                            visited,
-                            trail + [cs_step],
-                        )
+                    sub_found, sub_truncated = _trace_var_in_unit(
+                        caller_unit,
+                        cs_idx,
+                        arg_vars,
+                        vuln_class,
+                        depth + 1,
+                        max_depth,
+                        visited,
+                        trail + [cs_step],
                     )
-        return found
+                    found.extend(sub_found)
+                    truncated = truncated or sub_truncated
+        elif depth >= max_depth:
+            # Depth cap hit: bounded traversal stop, not verified-clean.
+            truncated = True
+
+        return found, truncated
 
     for vc in classes:
         for unit, sink_idx in index_sinks(all_units, vc):
@@ -443,8 +482,8 @@ def trace_backward_flows(
                 "code": sink_stmt.code,
             }
             seed_vars = set(sink_stmt.uses)
-            results = _trace_var_in_unit(
-                unit, sink_idx, seed_vars, vc, 0, set(), [sink_step]
+            results, truncated = _trace_var_in_unit(
+                unit, sink_idx, seed_vars, vc, 0, max_depth, set(), [sink_step]
             )
             for src_kind, steps in results:
                 flows.append(
@@ -455,6 +494,7 @@ def trace_backward_flows(
                         sink_code=sink_stmt.code,
                         source_kind=src_kind,
                         steps=tuple(steps),
+                        truncated=truncated,
                     )
                 )
     return flows

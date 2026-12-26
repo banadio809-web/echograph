@@ -244,7 +244,23 @@ class _CacheSource:
         )
 
     def _match(self, query: DedupeQuery, entries: list[dict[str, Any]]) -> list[DedupeHit]:
-        raise NotImplementedError
+        """Default fuzzy match across cached entries."""
+        hits = []
+        for entry in entries:
+            if not _slug_matches(query, entry):
+                continue
+            title = str(entry.get("title", "") or entry.get("summary", ""))
+            text = f"{title} {entry.get('description', '')} {entry.get('details', '')} {entry.get('body', '')}"
+            if not _class_overlaps(query, text):
+                continue
+            hits.append(DedupeHit(
+                self.source_name,
+                str(entry.get("id") or entry.get("cve") or entry.get("number") or "UNKNOWN"),
+                title or f"Potential duplicate for {query.slug}",
+                str(entry.get("url") or entry.get("reference") or entry.get("html_url") or ""),
+                "incomplete_patch_tail" if _is_tail(text) else "public_issue",
+            ))
+        return hits
 
     def check(self, query: DedupeQuery) -> SourceResult:
         loaded = self._load()

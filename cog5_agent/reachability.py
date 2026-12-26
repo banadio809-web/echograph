@@ -247,6 +247,39 @@ def _classify_entry(
         m = _SHORTCODE_RE.search(code)
         if m:
             return "shortcode", m.group(2), "unauthenticated", []
+    # Cron hooks
+    for _role, _f, _n, code in lines:
+        if "wp_schedule_event" in code or ("do_action" in code and "cron" in code.lower()):
+            return "cron", entry_point or "cron_hook", "subscriber", []
+    # Admin menu pages
+    for text in haystacks:
+        low = text.lower()
+        if "add_menu_page" in low or "add_submenu_page" in low:
+            return "admin_menu", entry_point, "administrator", []
+    for _role, _f, _n, code in lines:
+        if "add_menu_page" in code or "add_submenu_page" in code:
+            return "admin_menu", entry_point or "admin_menu_page", "administrator", []
+    # Template hooks
+    for text in haystacks:
+        low = text.lower()
+        if "template_redirect" in low or "template_include" in low:
+            return "template_hook", entry_point, "unauthenticated", []
+    for _role, _f, _n, code in lines:
+        if "template_redirect" in code or "template_include" in code:
+            return "template_hook", entry_point or "template_redirect", "unauthenticated", []
+    # Widget init
+    for text in haystacks:
+        low = text.lower()
+        if "register_widget" in low or "widgets_init" in low:
+            return "widget", entry_point, "unauthenticated", []
+    for _role, _f, _n, code in lines:
+        if "register_widget" in code or "widgets_init" in code:
+            return "widget", entry_point or "widget_init", "unauthenticated", []
+    # Init hook
+    for _role, _f, _n, code in lines:
+        if re.search(r"add_action\s*\(\s*['\"]init['\"]", code):
+            return "init_hook", entry_point or "init", "unauthenticated", []
+
     # Auth context from upstream stages is a hint, not proof of the gate stack.
     auth = str(path_summary.get("auth_context", "")).strip().lower()
     hint = {
@@ -486,3 +519,19 @@ def trace_reachability(
         unknown_reasons=tuple(dict.fromkeys(unknowns)),
         notes=tuple(dict.fromkeys(notes)),
     )
+
+
+def verify_proof_path(hops, cpg_edges):
+    edge_set = set()
+    for e in (cpg_edges or []):
+        if isinstance(e, (tuple, list)) and len(e) >= 2:
+            edge_set.add((e[0], e[1]))
+    missing = []
+    for h in hops or []:
+        f = h.get("from", h.get("caller"))
+        t = h.get("to", h.get("callee"))
+        if (f, t) not in edge_set:
+            missing.append(h)
+    return (len(missing) == 0, missing)
+
+__all__ = ["verify_proof_path"]

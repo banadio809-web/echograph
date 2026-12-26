@@ -12,6 +12,8 @@ services:
       - ALL
     security_opt:
       - no-new-privileges:true
+      - apparmor=docker-default
+      - seccomp=docker-default
     pids_limit: 256
     mem_limit: 2g
     cpus: 2.0
@@ -51,6 +53,8 @@ services:
       - ALL
     security_opt:
       - no-new-privileges:true
+      - apparmor=docker-default
+      - seccomp=docker-default
     pids_limit: 256
     mem_limit: 2g
     cpus: 2.0

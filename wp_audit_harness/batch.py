@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import os
 import shutil
 import sqlite3
@@ -348,6 +349,7 @@ def run_batch(config: BatchConfig) -> BatchResult:
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="wp-audit-batch")
     ap.add_argument("--queue", required=True, type=Path)
+    ap.add_argument("--verbose", action="store_true", help="Enable DEBUG logging to stderr.")
     ap.add_argument("--out-dir", required=True, type=Path)
     ap.add_argument("--wpharness-home", type=Path, default=None)
     ap.add_argument("--cache-dir", type=Path, default=Path(".wp-audit-cache"))
@@ -367,6 +369,8 @@ def main(argv: list[str] | None = None) -> int:
         help="Run the optional static PHP AST worker for each plugin; incomplete coverage is reported.",
     )
     args = ap.parse_args(argv)
+    if args.verbose:
+        logging.basicConfig(level=logging.DEBUG, format="%%(asctime)s %%(levelname)s %%(name)s %%(message)s", stream=sys.stderr)
     result = run_batch(
         BatchConfig(
             out_dir=args.out_dir,

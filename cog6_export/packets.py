@@ -1,4 +1,4 @@
-"""Coordinated-disclosure packet builders (Wordfence & Patchstack).
+﻿"""Coordinated-disclosure packet builders (Wordfence & Patchstack).
 
 Form fields follow the scope doc
 (``work/scope-wordfence-patchstack-2026-12-19.md``) exactly:
@@ -66,28 +66,36 @@ OWASP_2021_CLASSES = (
 )
 
 OWASP_2021_MAP: dict[str, str] = {
-    "CWE-862": "A01:2021 - Broken Access Control",
-    "CWE-863": "A01:2021 - Broken Access Control",
-    "CWE-352": "A01:2021 - Broken Access Control",
-    "CWE-284": "A01:2021 - Broken Access Control",
-    "CWE-639": "A01:2021 - Broken Access Control",
-    "CWE-327": "A02:2021 - Cryptographic Failures",
-    "CWE-330": "A02:2021 - Cryptographic Failures",
-    "CWE-798": "A02:2021 - Cryptographic Failures",
     "CWE-89": "A03:2021 - Injection",
     "CWE-79": "A03:2021 - Injection",
-    "CWE-78": "A03:2021 - Injection",
-    "CWE-94": "A03:2021 - Injection",
-    "CWE-799": "A04:2021 - Insecure Design",
-    "CWE-16": "A05:2021 - Security Misconfiguration",
-    "CWE-200": "A05:2021 - Security Misconfiguration",
-    "CWE-1104": "A06:2021 - Vulnerable and Outdated Components",
+    "CWE-862": "A01:2021 - Broken Access Control",
     "CWE-287": "A07:2021 - Identification and Authentication Failures",
-    "CWE-384": "A07:2021 - Identification and Authentication Failures",
-    "CWE-502": "A08:2021 - Software and Data Integrity Failures",
+    "CWE-352": "A01:2021 - Broken Access Control",
     "CWE-434": "A08:2021 - Software and Data Integrity Failures",
-    "CWE-778": "A09:2021 - Security Logging and Monitoring Failures",
+    "CWE-20": "A04:2021 - Insecure Design",
+    "CWE-306": "A07:2021 - Identification and Authentication Failures",
+    "CWE-22": "A01:2021 - Broken Access Control",
+    "CWE-94": "A03:2021 - Injection",
+    "CWE-78": "A03:2021 - Injection",
+    "CWE-73": "A01:2021 - Broken Access Control",
+    "CWE-611": "A05:2021 - Security Misconfiguration",
+    "CWE-400": "A04:2021 - Insecure Design",
+    "CWE-502": "A08:2021 - Software and Data Integrity Failures",
     "CWE-918": "A10:2021 - Server-Side Request Forgery (SSRF)",
+    "CWE-601": "A01:2021 - Broken Access Control",
+    "CWE-338": "A02:2021 - Cryptographic Failures",
+    "CWE-621": "A07:2021 - Identification and Authentication Failures",
+    "CWE-1236": "A03:2021 - Injection",
+    "CWE-93": "A03:2021 - Injection",
+    "CWE-532": "A09:2021 - Security Logging and Monitoring Failures",
+    "CWE-327": "A02:2021 - Cryptographic Failures",
+    "CWE-798": "A07:2021 - Identification and Authentication Failures",
+    "CWE-778": "A09:2021 - Security Logging and Monitoring Failures",
+    "CWE-98": "A03:2021 - Injection",
+    "CWE-362": "A04:2021 - Insecure Design",
+    "CWE-200": "A01:2021 - Broken Access Control",
+    "CWE-522": "A07:2021 - Identification and Authentication Failures",
+    "CWE-732": "A01:2021 - Broken Access Control",
 }
 
 PATCHSTACK_EVIDENCE_CHECKLIST: tuple[str, ...] = (
@@ -133,7 +141,7 @@ def map_owasp_2021(cwe: str, fallback_sink: str = "") -> str:
         return "A08:2021 - Software and Data Integrity Failures"
     if "log" in sink:
         return "A09:2021 - Security Logging and Monitoring Failures"
-    return "A01:2021 - Broken Access Control"
+    return "unmapped"
 
 
 def auth_level_label(auth_context: str) -> str:
@@ -399,7 +407,7 @@ class PatchstackPacketBuilder:
             f"{finding.reachability_rationale}".strip()
         )
         repro_text = how_to_reproduce if how_to_reproduce is not None else (
-            "[HUMAN-VERIFIED LOCAL LAB PLACEHOLDER — complete PoC goes in this textarea; "
+            "[HUMAN-VERIFIED LOCAL LAB PLACEHOLDER â€” complete PoC goes in this textarea; "
             "attachments alone are not accepted]\n"
             f"1. Install {finding.display_name} version {finding.version} in an isolated local lab.\n"
             f"2. Configure the component referencing {finding.file_path}:{finding.line_start}-{finding.line_end} "
@@ -502,3 +510,4 @@ class PatchstackPacketBuilder:
         json_path.write_text(json.dumps(packet, indent=2) + "\n", encoding="utf-8")
         md_path.write_text(self.render_markdown(packet), encoding="utf-8")
         return json_path, md_path
+
