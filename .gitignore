@@ -19,3 +19,6 @@ scan-50k*.jsonl
 # IDE
 .idea/
 .vscode/
+
+# Local virtualenvs
+.venv/
