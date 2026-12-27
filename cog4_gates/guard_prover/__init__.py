@@ -126,30 +126,82 @@ def _function_bounds(lines: list[str], sink_line: int) -> tuple[int, int] | None
 
 def _blocks(lines: list[str]) -> list[dict[str, Any]]:
     blocks: list[dict[str, Any]] = []
-    for idx, line in enumerate(lines, start=1):
-        match = _IF_RE.match(line)
-        if not match:
+    if_start_re = re.compile(r"^\s*(?:else\s*)?if\s*\(")
+    for idx0, line in enumerate(lines):
+        if not if_start_re.match(line):
             continue
-        condition = match.group(1).strip()
-        open_pos = line.find("{")
-        close_pos = line.rfind("}")
-        if close_pos > open_pos >= 0:
-            # Single-line braced if block.
-            end_line = idx
-            body = line[open_pos + 1 : close_pos]
-        else:
-            depth = 0
-            end_line = idx
-            for pos in range(idx - 1, len(lines)):
-                current = lines[pos]
-                depth += current.count("{") - current.count("}")
-                end_line = pos + 1
-                if depth <= 0:
-                    break
-            body = "\n".join(lines[idx:end_line])
+        open_paren = line.find("(")
+        if open_paren < 0:
+            continue
+        depth = 0
+        quote = ""
+        escape = False
+        cond_chars: list[str] = []
+        brace_line_idx = None
+        brace_pos = None
+        condition_end_idx = idx0
+        for li in range(idx0, len(lines)):
+            seg = lines[li]
+            j = open_paren if li == idx0 else 0
+            while j < len(seg):
+                ch = seg[j]
+                if quote:
+                    if escape:
+                        escape = False
+                    elif ch == "\\":
+                        escape = True
+                    elif ch == quote:
+                        quote = ""
+                    cond_chars.append(ch)
+                elif ch in "'\"":
+                    quote = ch
+                    cond_chars.append(ch)
+                elif ch == "(":
+                    depth += 1
+                    if depth > 1:
+                        cond_chars.append(ch)
+                elif ch == ")":
+                    depth -= 1
+                    if depth == 0:
+                        condition_end_idx = li
+                        rest = seg[j + 1:]
+                        if "{" in rest:
+                            brace_line_idx = li
+                            brace_pos = j + 1 + rest.index("{")
+                        else:
+                            for k in range(li + 1, min(len(lines), li + 3)):
+                                if "{" in lines[k]:
+                                    brace_line_idx = k
+                                    brace_pos = lines[k].index("{")
+                                    break
+                                if lines[k].strip():
+                                    break
+                        break
+                    else:
+                        cond_chars.append(ch)
+                else:
+                    if depth >= 1:
+                        cond_chars.append(ch)
+                j += 1
+            if depth == 0:
+                break
+        if brace_line_idx is None:
+            continue
+        condition = " ".join("".join(cond_chars).split())
+        start_line = idx0 + 1
+        depth = 0
+        end_line = idx0 + 1
+        for pos in range(brace_line_idx, len(lines)):
+            current = lines[pos]
+            depth += current.count("{") - current.count("}")
+            end_line = pos + 1
+            if depth <= 0:
+                break
+        body = "\n".join(lines[idx0:end_line])
         blocks.append(
             {
-                "start_line": idx,
+                "start_line": start_line,
+                "condition_end_line": condition_end_idx + 1,
                 "end_line": end_line,
                 "condition": condition,
                 "terminating": bool(_TERMINATOR_RE.search(body)),
@@ -174,7 +226,9 @@ def _find_guards(lines: list[str], blocks: list[dict[str, Any]], sink_line: int)
         else:
             continue
         expr = line.strip()
-        is_branch = bool(re.match(r"^\s*(?:else\s*)?if\s*\(", line))
+        is_branch = bool(re.match(r"^\s*(?:else\s*)?if\s*\(", line)) or any(
+            block["start_line"] <= lineno <= block.get("condition_end_line", block["start_line"]) for block in blocks
+        )
         guards.append(
             {
                 "line": lineno,
@@ -201,7 +255,7 @@ def _is_dead_branch(guard_line: int, blocks: list[dict[str, Any]]) -> bool:
 
 def _guard_scope_block(guard_line: int, blocks: list[dict[str, Any]]) -> dict[str, Any] | None:
     for block in blocks:
-        if block["start_line"] == guard_line:
+        if block["start_line"] <= guard_line <= block.get("condition_end_line", block["start_line"]):
             return block
     return None
 

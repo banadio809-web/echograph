@@ -143,3 +143,23 @@ def test_guard_in_unrelated_earlier_function_does_not_dominate() -> None:
     )
     proof = _prove(source, 6)
     assert proof["verdict"] == "no_dominating_guard"
+
+
+def test_multiline_compound_condition_dominates_sink_inside_branch() -> None:
+    source = "\n".join(
+        [
+            "<?php",
+            "function handler() {",
+            "  if (",
+            "    current_user_can('manage_options') &&",
+            "    isset($_POST['x']) &&",
+            "    wp_verify_nonce($_POST['n'], 'action')",
+            "  ) {",
+            "    update_option('x', $_POST['x']);",
+            "  }",
+            "}",
+        ]
+    )
+    proof = _prove(source, 8)
+    assert proof["verdict"] == "dominating_guard"
+    assert proof["decision"] == "kill"
