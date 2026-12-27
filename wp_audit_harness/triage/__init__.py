@@ -146,6 +146,33 @@ def _guard_verdict(source: str | None, sink_line: int, candidate_id: str, file_p
     }
 
 
+
+
+def _sink_validity_flags(source: str | None, sink_line: int, sink_expr: str, code_slice: str) -> list[str]:
+    text = source or code_slice or ""
+    line_text = ""
+    if source and 1 <= sink_line <= len(source.splitlines()):
+        line_text = source.splitlines()[sink_line - 1]
+    combined = (sink_expr + " " + line_text).strip()
+    lowered = combined.lower()
+    flags: list[str] = []
+    if re.search(r"php://(?:input|output|stdin|stdout)", lowered):
+        flags.append("php_stream_pseudo_file")
+    if "$_FILES" in combined and "tmp_name" in lowered and re.search(
+        r"(?:file_get_contents|readfile|unlink|wp_delete_file)\s*\(", combined
+    ):
+        flags.append("upload_tmp_file")
+    if re.search(r"wp_handle_upload\s*\(", combined):
+        flags.append("wp_handle_upload")
+    m = re.search(r"update(?:_site)?_option", combined)
+    if m:
+        rest = combined[m.end():].lstrip()
+        if rest.startswith("("):
+            arg = rest[1:].lstrip()
+            if arg.startswith("'") or arg.startswith('"'):
+                flags.append("option_key_literal")
+    return flags
+
 def build_slice(
     candidate: dict[str, Any],
     *,
@@ -172,6 +199,7 @@ def build_slice(
             "exact": False, "snippet": code_slice[:500],
         }
     sink_line = int(attribution["line"] or reported_line or 0)
+    validity_flags = _sink_validity_flags(source, sink_line, sink_expr, code_slice)
 
     actor_raw = candidate.get("actor") or candidate.get("auth_context")
     actor = str(actor_raw).strip() if actor_raw else "unknown"
@@ -221,6 +249,8 @@ def build_slice(
             "snippet": attribution["snippet"],
             "expression": sink_expr,
             "class": candidate.get("vulnerability_type") or candidate.get("cwe_candidate") or candidate.get("cwe") or "unknown",
+            "validity_flags": validity_flags,
+            "triage_priority": "low" if validity_flags else "normal",
         },
         "payout_estimate": payout,
         "duplicate_evidence": dedupe,

@@ -557,8 +557,16 @@ def run_cog4_pipeline(
                 f"UPDATE candidate_paths SET status = 'OPEN' WHERE canonical_file IN ({placeholders})",
                 tuple(sorted(changed_files)),
             )
+        seen_discovered: set[tuple[object, ...]] = set()
         for cand in discovered:
             candidate_path = canonicalize_path(cand.canonical_file)
+            dedupe_key = (
+                candidate_path, int(cand.line), str(cand.class_id),
+                " ".join(str(cand.snippet or "").split()),
+            )
+            if dedupe_key in seen_discovered:
+                continue
+            seen_discovered.add(dedupe_key)
             _upsert_candidate(
                 conn,
                 cand,

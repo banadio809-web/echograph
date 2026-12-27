@@ -18,6 +18,10 @@ VENDOR_DIRS: frozenset[str] = frozenset(
         "lib-vendor",
         "third-party",
         "third_party",
+        "ac_vendor",
+        "ac-vendor",
+        "redux-core",
+        "redux_core",
     }
 )
 
