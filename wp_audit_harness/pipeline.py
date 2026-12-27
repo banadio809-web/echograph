@@ -928,6 +928,8 @@ def _run_pipeline(config: PipelineConfig, storage: StorageContext) -> PipelineSu
     summary.run_id = run_state.run_id
     summary.run_manifest_path = str(run_state.manifest_path)
     summary.artifacts["run_manifest"] = str(run_state.manifest_path)
+    from cog1_intake.sieve import feature_enabled as _sieve_feature_enabled
+
     run_state.manifest["execution"].update(
         triage_mode=config.triage_mode,
         run_psalm=config.run_psalm,
@@ -935,6 +937,7 @@ def _run_pipeline(config: PipelineConfig, storage: StorageContext) -> PipelineSu
         run_phpstan=config.run_phpstan,
         run_php_worker=config.run_php_worker,
         opengrep_full_sweep=config.opengrep_full_sweep,
+        zip_stream_sieve_ast_cache=_sieve_feature_enabled(),
     )
     root = _repo_root()
     stub_contract = json.loads(
@@ -1022,6 +1025,28 @@ def _run_pipeline(config: PipelineConfig, storage: StorageContext) -> PipelineSu
     summary.counts["vendor_hashes"] = len(manifest.get("vendor_hashes", []))
     summary.artifacts["workspace_manifest"] = str(intake_result.manifest_path)
 
+    # Optional Plan 02 zip-stream sieve (feature-flagged). It streams the ZIP
+    # without extraction and records a read-only decision summary for review.
+    if _sieve_feature_enabled():
+        if config.plugin_zip is not None:
+            from cog1_intake.sieve import sieve_plugin_zip
+
+            sieve_result, _sieve_occurrences = sieve_plugin_zip(config.plugin_zip)
+            sieve_path = out_dir / "cog1" / "sieve_result.json"
+            _write_json(sieve_path, sieve_result)
+            summary.artifacts["sieve_result"] = str(sieve_path)
+            summary.counts["sieve_decision"] = sieve_result["decision"]
+            summary.counts["sieve_php_files"] = sieve_result["php_files"]
+            summary.counts["sieve_entrypoint_hits"] = len(sieve_result["entrypoint_hits"])
+            summary.counts["sieve_sink_hits"] = len(sieve_result["sink_hits"])
+            summary.counts["sieve_guard_hits"] = len(sieve_result["guard_hits"])
+            summary.stages["cog1"]["sieve"] = {
+                "decision": sieve_result["decision"],
+                "decision_reason": sieve_result["decision_reason"],
+                "receipt": sieve_result["receipt"],
+            }
+        else:
+            summary.counts["sieve_decision"] = "skipped_no_zip"
     if config.skip_if_seen:
         from .registry import RegistryStore
 

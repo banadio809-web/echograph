@@ -156,3 +156,53 @@ def test_feature_flag_defaults_off(monkeypatch: pytest.MonkeyPatch) -> None:
     assert feature_enabled() is False
     monkeypatch.setenv(FLAG_ENV, "1")
     assert feature_enabled() is True
+
+
+def test_pipeline_records_flag_gated_sieve_summary(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import json
+
+    from wp_audit_harness.pipeline import PipelineConfig, run_pipeline
+
+    plugin_zip = _make_zip(
+        tmp_path / "flagtest.1.0.0.zip",
+        {
+            "flagtest/main.php": (
+                "<?php\n"
+                "/*\nPlugin Name: Flag Test\nVersion: 1.0.0\n*/\n"
+                "add_action('wp_ajax_nopriv_flagtest', 'flagtest_h');\n"
+                "function flagtest_h() { update_option('x', $_POST['v']); }\n"
+            )
+        },
+    )
+    monkeypatch.setenv(FLAG_ENV, "1")
+    summary = run_pipeline(
+        PipelineConfig(
+            out_dir=tmp_path / "out-on",
+            plugin_zip=plugin_zip,
+            slug="flagtest",
+            offline=True,
+            stop_after="cog1",
+            wpharness_home=tmp_path / "home-on",
+        )
+    )
+    sieve_path = summary.artifacts.get("sieve_result")
+    assert sieve_path and Path(sieve_path).is_file()
+    sieve = json.loads(Path(sieve_path).read_text(encoding="utf-8"))
+    assert sieve["decision"] == "deep_scan"
+    assert summary.counts["sieve_decision"] == "deep_scan"
+    manifest = json.loads(Path(summary.run_manifest_path).read_text(encoding="utf-8"))
+    assert manifest["execution"]["zip_stream_sieve_ast_cache"] is True
+
+    monkeypatch.delenv(FLAG_ENV, raising=False)
+    summary_off = run_pipeline(
+        PipelineConfig(
+            out_dir=tmp_path / "out-off",
+            plugin_zip=plugin_zip,
+            slug="flagtest",
+            offline=True,
+            stop_after="cog1",
+            wpharness_home=tmp_path / "home-off",
+        )
+    )
+    assert "sieve_result" not in summary_off.artifacts
+    assert "sieve_decision" not in summary_off.counts
