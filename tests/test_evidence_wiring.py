@@ -152,3 +152,35 @@ def test_wire_optional_evidence_credits_caller_guard_via_summaries(tmp_path: Pat
     assert proofs[0]["verdict"] == "dominating_guard"
     assert proofs[0].get("caller_guard_proof") is True
     assert any(g.get("via_caller") == "handler" for g in proofs[0]["dominating_guards"])
+
+
+def test_actor_inference_follows_helper_callers_through_summaries(tmp_path: Path, monkeypatch) -> None:
+    _clear_flags(monkeypatch)
+    monkeypatch.setenv("WP_AUDIT_ACTOR_LATTICE_REGISTRATION_SOLVER", "1")
+    monkeypatch.setenv("WP_AUDIT_HOOK_MEDIATED_SUMMARIES", "1")
+    monkeypatch.setenv("WP_AUDIT_ACTIVE_LEARNING_TRIAGE_SLICE", "1")
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    (workspace / "main.php").write_text(
+        "<?php\n"
+        "add_action('wp_ajax_nopriv_x', 'entry_handler');\n"
+        "function entry_handler() { helper_run(); }\n"
+        "function helper_run() { update_option('k', $_POST['v']); }\n",
+        encoding="utf-8",
+    )
+    out_dir = tmp_path / "out"
+    (out_dir / "cog6").mkdir(parents=True)
+    survivor = {
+        "candidate_id": "cand-helper-actor",
+        "file_path": "main.php",
+        "line_start": 4,
+        "sink_type": "update_option('k', $_POST['v']);",
+        "vulnerability_type": "arbitrary_options_update",
+        "auth_context": "unknown",
+    }
+    (out_dir / "cog6" / "survivors.jsonl").write_text(json.dumps(survivor) + "\n", encoding="utf-8")
+    summary = SimpleNamespace(artifacts={}, counts={}, plugin_slug="helper-actor")
+    wire_optional_evidence(out_dir=out_dir, workspace=workspace, summary=summary)
+    slice_record = json.loads(Path(summary.artifacts["triage_slices"]).read_text().splitlines()[0])
+    assert slice_record["actor"] == "anonymous"
+    assert slice_record["entrypoint_evidence"]["resolution_path"][0] == "entry_handler"

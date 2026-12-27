@@ -41,46 +41,113 @@ def _enclosing_function_name(source: str, sink_line: int) -> str | None:
     return result
 
 
+def _actor_matches_for_name(actor_records: list[dict[str, Any]], name: str) -> list[dict[str, Any]]:
+    matches = []
+    for record in actor_records:
+        cb = record.get("callback_ref") or {}
+        callback = str(record.get("callback") or "")
+        if (
+            cb.get("function") == name
+            or cb.get("method") == name
+            or callback == name
+            or callback.endswith("::" + name)
+        ):
+            matches.append(record)
+    return matches
+
+
 def _infer_actor_for_candidate(
     actor_records: list[dict[str, Any]] | None,
     *,
     source: str | None,
     sink_line: int,
     candidate: dict[str, Any],
+    summaries: list[dict[str, Any]] | None = None,
+    call_edges: list[dict[str, Any]] | None = None,
+    file_path: str = "",
 ) -> tuple[str, dict[str, Any] | None]:
     if not actor_records or source is None:
         return "unknown", None
+    from cog3_graph.actor_lattice import ACTOR_ORDER
+
     func_name = _enclosing_function_name(source, sink_line)
     if not func_name:
         return "unknown", None
-    from cog3_graph.actor_lattice import ACTOR_ORDER
 
-    matches = []
-    for record in actor_records:
-        cb = record.get("callback_ref") or {}
-        if cb.get("function") == func_name or cb.get("method") == func_name or record.get("callback") == func_name:
-            matches.append(record)
-    known = [m for m in matches if m.get("min_actor") in ACTOR_ORDER]
+    def evidence_for(matches: list[dict[str, Any]], function: str, path: list[str] | None = None) -> dict[str, Any]:
+        return {
+            "status": "resolved",
+            "function": function,
+            "resolution_path": path or [function],
+            "entrypoints": [
+                {
+                    "entrypoint_id": m.get("entrypoint_id"),
+                    "kind": m.get("kind"),
+                    "hook_name": m.get("hook_name"),
+                    "min_actor": m.get("min_actor"),
+                    "actor_proof": m.get("actor_proof"),
+                }
+                for m in matches
+            ],
+        }
+
+    direct_matches = _actor_matches_for_name(actor_records, func_name)
+    known = [m for m in direct_matches if m.get("min_actor") in ACTOR_ORDER]
+    if known:
+        best = min(known, key=lambda m: ACTOR_ORDER[m["min_actor"]])
+        return str(best["min_actor"]), evidence_for(direct_matches, func_name)
+
+    if not summaries or not call_edges:
+        return "unknown", None
+
+    sink_summary = next(
+        (
+            s for s in summaries
+            if s.get("file") == file_path
+            and int(s.get("start_line", 0)) <= sink_line <= int(s.get("end_line", 0))
+        ),
+        None,
+    )
+    if sink_summary is None:
+        sink_summary = next((s for s in summaries if s.get("name") == func_name), None)
+    if sink_summary is None:
+        return "unknown", None
+
+    by_id = {s.get("function_id"): s for s in summaries}
+    reverse: dict[str, list[str]] = {}
+    for edge in call_edges or []:
+        if edge.get("resolved") and edge.get("callee") in by_id and edge.get("caller") in by_id:
+            reverse.setdefault(str(edge["callee"]), []).append(str(edge["caller"]))
+
+    queue: list[tuple[str, list[str]]] = [(str(sink_summary["function_id"]), [func_name])]
+    visited: set[str] = set()
+    matched_records: list[dict[str, Any]] = []
+    matched_paths: list[list[str]] = []
+    while queue:
+        current_id, path = queue.pop(0)
+        if current_id in visited or len(path) > 6:
+            continue
+        visited.add(current_id)
+        summary = by_id.get(current_id)
+        if summary is None:
+            continue
+        name = str(summary.get("name") or "")
+        matches = _actor_matches_for_name(actor_records, name)
+        if matches:
+            matched_records.extend(matches)
+            matched_paths.append(path)
+        for caller_id in reverse.get(current_id, []):
+            caller = by_id.get(caller_id)
+            caller_name = str(caller.get("name")) if caller else "?"
+            queue.append((caller_id, [caller_name] + path))
+
+    known = [m for m in matched_records if m.get("min_actor") in ACTOR_ORDER]
     if not known:
         return "unknown", None
     best = min(known, key=lambda m: ACTOR_ORDER[m["min_actor"]])
-    evidence = {
-        "status": "resolved",
-        "function": func_name,
-        "entrypoints": [
-            {
-                "entrypoint_id": m.get("entrypoint_id"),
-                "kind": m.get("kind"),
-                "hook_name": m.get("hook_name"),
-                "min_actor": m.get("min_actor"),
-                "actor_proof": m.get("actor_proof"),
-            }
-            for m in matches
-        ],
-    }
+    evidence = evidence_for(matched_records, func_name, matched_paths[0] if matched_paths else None)
+    evidence["resolution_paths"] = matched_paths
     return str(best["min_actor"]), evidence
-
-
 
 
 def _summary_for_sink(summaries, file_path: str, sink_line: int):
@@ -291,7 +358,8 @@ def wire_optional_evidence(
             enriched = dict(candidate)
             if enriched.get("auth_context") in {None, "", "unknown"} and actor_records:
                 actor, entrypoint_evidence = _infer_actor_for_candidate(
-                    actor_records, source=source, sink_line=sink_line, candidate=candidate
+                    actor_records, source=source, sink_line=sink_line, candidate=candidate,
+                    summaries=summaries, call_edges=call_edges, file_path=file_path,
                 )
                 if actor != "unknown":
                     enriched["actor"] = actor

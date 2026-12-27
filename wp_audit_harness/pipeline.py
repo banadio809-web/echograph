@@ -770,6 +770,8 @@ def _record_stage_spans(
 
 
 def _pipeline_config_hash(config: PipelineConfig) -> str:
+    import os
+
     excluded = {
         "out_dir", "plugin_zip", "plugin_dir", "registry_url", "skip_if_seen",
         "skip_parked", "run_id", "wpharness_home", "triage_adapter",
@@ -785,6 +787,35 @@ def _pipeline_config_hash(config: PipelineConfig) -> str:
     adapter = config.triage_adapter
     if adapter is not None:
         config_values["triage_adapter_type"] = f"{type(adapter).__module__}.{type(adapter).__qualname__}"
+    config_values["feature_flags"] = {
+        key: os.environ.get(key, "").strip().lower() in {"1", "true", "yes", "on"}
+        for key in (
+            "WP_AUDIT_ZIP_STREAM_SIEVE_AST_CACHE",
+            "WP_AUDIT_ACTOR_LATTICE_REGISTRATION_SOLVER",
+            "WP_AUDIT_GUARD_DOMINANCE_PROVER",
+            "WP_AUDIT_ACTIVE_LEARNING_TRIAGE_SLICE",
+            "WP_AUDIT_HOOK_MEDIATED_SUMMARIES",
+        )
+    }
+    root = _repo_root()
+    code_files = (
+        "wp_audit_harness/pipeline.py",
+        "wp_audit_harness/evidence_wiring.py",
+        "cog3_graph/db.py",
+        "cog3_graph/indexer.py",
+        "cog3_graph/cpg_analyzer.py",
+        "cog4_gates/pipeline.py",
+        "cog4_gates/gates.py",
+        "cog4_gates/engines/builtin_scanner.py",
+        "cog4_gates/engines/cpg_scanner.py",
+        "cog5_agent/loop.py",
+        "cog5_agent/llm.py",
+        "cog6_export/__main__.py",
+    )
+    config_values["_code_fingerprints"] = {
+        rel: (hash_path(root / rel)[0] if (root / rel).exists() else "")
+        for rel in code_files
+    }
     encoded = json.dumps(config_values, sort_keys=True, separators=(",", ":"), default=str)
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
