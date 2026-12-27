@@ -102,6 +102,28 @@ def _enforces_guard(condition: str, *, polarity: str) -> str | None:
     return None
 
 
+
+
+def _function_bounds(lines: list[str], sink_line: int) -> tuple[int, int] | None:
+    """Return (start_line, end_line) of the function containing sink_line."""
+    active: list[tuple[int, int, str]] = []
+    depth = 0
+    for idx, line in enumerate(lines, start=1):
+        start_depth = depth
+        if re.search(r"(?:^|[^A-Za-z0-9_])function\s+[A-Za-z_]\w*\s*\(", line):
+            active.append((start_depth, idx, line.strip()))
+        depth += line.count("{") - line.count("}")
+        while active and depth <= active[-1][0]:
+            start_d, start_line, _ = active.pop()
+            if start_line <= sink_line <= idx:
+                return start_line, idx
+        if any(start_line <= sink_line for start_line, _, _ in active):
+            continue
+    if active:
+        start_d, start_line, _ = active[-1]
+        return start_line, len(lines)
+    return None
+
 def _blocks(lines: list[str]) -> list[dict[str, Any]]:
     blocks: list[dict[str, Any]] = []
     for idx, line in enumerate(lines, start=1):
@@ -230,8 +252,15 @@ def prove_guard_dominance(
     source_file: str = "",
 ) -> dict[str, Any]:
     lines = source.splitlines()
-    blocks = _blocks(lines)
-    guards = _find_guards(lines, blocks, sink_line)
+    bounds = _function_bounds(lines, sink_line)
+    all_blocks = _blocks(lines)
+    if bounds is not None:
+        start, end = bounds
+        blocks = [b for b in all_blocks if start <= b["start_line"] and b["end_line"] <= end]
+    else:
+        blocks = all_blocks
+    guards = [g for g in _find_guards(lines, blocks, sink_line)
+              if bounds is None or bounds[0] <= g["line"] <= bounds[1]]
     dominating: list[dict[str, Any]] = []
     ineffective: list[dict[str, Any]] = []
     for guard in guards:

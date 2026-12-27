@@ -127,3 +127,19 @@ def test_feature_flag_defaults_off(monkeypatch) -> None:
     assert feature_enabled() is False
     monkeypatch.setenv(FLAG_ENV, "1")
     assert feature_enabled() is True
+
+
+def test_guard_in_unrelated_earlier_function_does_not_dominate() -> None:
+    source = "\n".join(
+        [
+            "<?php",
+            "function other() {",
+            "  if (!current_user_can('manage_options')) { return; }",
+            "}",
+            "function real_handler() {",
+            "  update_option('x', $_POST['v']);",
+            "}",
+        ]
+    )
+    proof = _prove(source, 6)
+    assert proof["verdict"] == "no_dominating_guard"

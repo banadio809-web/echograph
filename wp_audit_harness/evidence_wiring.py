@@ -21,6 +21,65 @@ def _write_jsonl(path: Path, records: list[dict[str, Any]]) -> None:
             handle.write(json.dumps(record, sort_keys=True) + "\n")
 
 
+
+
+def _enclosing_function_name(source: str, sink_line: int) -> str | None:
+    active: list[tuple[int, str]] = []
+    depth = 0
+    result = None
+    for idx, line in enumerate(source.splitlines(), start=1):
+        start_depth = depth
+        m = __import__("re").search(r"(?:^|[^A-Za-z0-9_])function\s+([A-Za-z_]\w*)\s*\(", line)
+        if m:
+            active.append((start_depth, m.group(1)))
+        depth += line.count("{") - line.count("}")
+        if idx == sink_line and active:
+            result = active[-1][1]
+        while active and depth <= active[-1][0]:
+            active.pop()
+    return result
+
+
+def _infer_actor_for_candidate(
+    actor_records: list[dict[str, Any]] | None,
+    *,
+    source: str | None,
+    sink_line: int,
+    candidate: dict[str, Any],
+) -> tuple[str, dict[str, Any] | None]:
+    if not actor_records or source is None:
+        return "unknown", None
+    func_name = _enclosing_function_name(source, sink_line)
+    if not func_name:
+        return "unknown", None
+    from cog3_graph.actor_lattice import ACTOR_ORDER
+
+    matches = []
+    for record in actor_records:
+        cb = record.get("callback_ref") or {}
+        if cb.get("function") == func_name or cb.get("method") == func_name or record.get("callback") == func_name:
+            matches.append(record)
+    known = [m for m in matches if m.get("min_actor") in ACTOR_ORDER]
+    if not known:
+        return "unknown", None
+    best = min(known, key=lambda m: ACTOR_ORDER[m["min_actor"]])
+    evidence = {
+        "status": "resolved",
+        "function": func_name,
+        "entrypoints": [
+            {
+                "entrypoint_id": m.get("entrypoint_id"),
+                "kind": m.get("kind"),
+                "hook_name": m.get("hook_name"),
+                "min_actor": m.get("min_actor"),
+                "actor_proof": m.get("actor_proof"),
+            }
+            for m in matches
+        ],
+    }
+    return str(best["min_actor"]), evidence
+
+
 def _survivor_source(out_dir: Path) -> tuple[Path | None, list[dict[str, Any]]]:
     candidates = [
         out_dir / "cog6" / "survivors.jsonl",
@@ -70,10 +129,11 @@ def wire_optional_evidence(
     from cog4_gates.guard_prover import feature_enabled as guard_enabled, prove_guard_dominance
     from wp_audit_harness.triage import build_slice, feature_enabled as triage_enabled
 
+    actor_records = None
     if actor_enabled() and workspace is not None and workspace.is_dir():
-        records, stats = analyze_plugin(workspace, slug=getattr(summary, "plugin_slug", None))
+        actor_records, stats = analyze_plugin(workspace, slug=getattr(summary, "plugin_slug", None))
         actor_path = out_dir / "cog3" / "actor_lattice.jsonl"
-        _write_jsonl(actor_path, records)
+        _write_jsonl(actor_path, actor_records)
         summary.artifacts["actor_lattice"] = str(actor_path)
         summary.counts["actor_lattice_entries"] = int(stats.get("entrypoints", 0))
         summary.counts["actor_lattice_unknown_actor"] = int(stats.get("unknown_actor", 0))
@@ -129,7 +189,17 @@ def wire_optional_evidence(
         unknown_actor = 0
         for candidate in candidates:
             source, file_path = _read_source(workspace, candidate)
-            slice_record = build_slice(candidate, source=source, source_file=file_path)
+            sink_line = int(candidate.get("line_start") or candidate.get("line") or 0)
+            enriched = dict(candidate)
+            if enriched.get("auth_context") in {None, "", "unknown"} and actor_records:
+                actor, entrypoint_evidence = _infer_actor_for_candidate(
+                    actor_records, source=source, sink_line=sink_line, candidate=candidate
+                )
+                if actor != "unknown":
+                    enriched["actor"] = actor
+                    if entrypoint_evidence:
+                        enriched["entrypoint_evidence"] = entrypoint_evidence
+            slice_record = build_slice(enriched, source=source, source_file=file_path)
             if slice_record.get("actor") == "unknown":
                 unknown_actor += 1
             slices.append(slice_record)

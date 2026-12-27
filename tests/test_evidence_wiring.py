@@ -68,7 +68,9 @@ def test_wire_optional_evidence_builds_actor_guard_and_triage_artifacts(tmp_path
     assert summary.counts["guard_proof_dominating"] == 1
     assert Path(summary.artifacts["triage_slices"]).is_file()
     assert summary.counts["triage_slices"] == 1
-    assert summary.counts["triage_unknown_actor"] == 1
+    assert summary.counts["triage_unknown_actor"] == 0
+    slice_record = json.loads(Path(summary.artifacts["triage_slices"]).read_text().splitlines()[0])
+    assert slice_record["actor"] == "anonymous"
 
 
 def test_pipeline_records_flags_and_actor_lattice(tmp_path: Path, monkeypatch) -> None:
