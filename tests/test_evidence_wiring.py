@@ -205,3 +205,21 @@ def test_wire_optional_evidence_builds_nonce_graph(tmp_path: Path, monkeypatch) 
     assert summary.counts["nonce_verifies"] == 1
     assert summary.counts["nonce_pairs"] == 1
     assert summary.counts["nonce_exposed_pairs"] == 1
+
+
+def test_wire_optional_evidence_builds_mass_assignment_report(tmp_path: Path, monkeypatch) -> None:
+    _clear_flags(monkeypatch)
+    monkeypatch.setenv("WP_AUDIT_MASS_ASSIGNMENT_KEY_CONTROL", "1")
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    (workspace / "main.php").write_text(
+        "<?php\nforeacH = 0;\n", encoding="utf-8"
+    )
+    (workspace / "main.php").write_text(
+        "<?php\nwp_update_user($_POST);\n", encoding="utf-8"
+    )
+    summary = SimpleNamespace(artifacts={}, counts={}, plugin_slug="mass-fixture")
+    wire_optional_evidence(out_dir=tmp_path / "out", workspace=workspace, summary=summary)
+    assert Path(summary.artifacts["mass_assignment"]).is_file()
+    assert summary.counts["mass_assignment_candidates"] == 1
+    assert summary.counts["mass_assignment_dangerous_keys"] == 1

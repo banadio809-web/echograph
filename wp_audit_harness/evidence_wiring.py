@@ -263,6 +263,7 @@ def wire_optional_evidence(
     from cog3_graph.summaries import analyze_workspace, feature_enabled as summaries_enabled
     from cog4_gates.guard_prover import feature_enabled as guard_enabled, prove_guard_dominance
     from cog4_gates.nonce_exposure import analyze_workspace as analyze_nonce_graph, feature_enabled as nonce_enabled
+    from cog4_gates.mass_assignment import analyze_workspace as analyze_mass_assignment, feature_enabled as mass_enabled
     from wp_audit_harness.triage import build_slice, feature_enabled as triage_enabled
 
     actor_records = None
@@ -288,6 +289,18 @@ def wire_optional_evidence(
             summary.counts["function_summaries"] = len(summaries)
             summary.counts["hook_edges"] = len(hook_edges)
             summary.counts["call_edges"] = len(call_edges)
+
+    if mass_enabled() and workspace is not None and workspace.is_dir():
+        mass_records = analyze_mass_assignment(workspace)
+        mass_path = out_dir / "cog4" / "mass_assignment.jsonl"
+        _write_jsonl(mass_path, mass_records)
+        summary.artifacts["mass_assignment"] = str(mass_path)
+        candidates = [r for r in mass_records if r.get("record_type") == "mass_assignment_candidate"]
+        summary.counts["mass_assignment_candidates"] = len(candidates)
+        summary.counts["mass_assignment_kills"] = sum(1 for r in candidates if r.get("verdict") == "kill")
+        summary.counts["mass_assignment_dangerous_keys"] = sum(
+            1 for r in candidates if r.get("dangerous_keys_reachable")
+        )
 
     if nonce_enabled() and workspace is not None and workspace.is_dir():
         nonce_records = analyze_nonce_graph(workspace)
