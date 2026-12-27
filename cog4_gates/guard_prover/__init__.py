@@ -109,15 +109,22 @@ def _blocks(lines: list[str]) -> list[dict[str, Any]]:
         if not match:
             continue
         condition = match.group(1).strip()
-        depth = 0
-        end_line = idx
-        for pos in range(idx - 1, len(lines)):
-            current = lines[pos]
-            depth += current.count("{") - current.count("}")
-            end_line = pos + 1
-            if depth <= 0:
-                break
-        body = "\n".join(lines[idx:end_line])
+        open_pos = line.find("{")
+        close_pos = line.rfind("}")
+        if close_pos > open_pos >= 0:
+            # Single-line braced if block.
+            end_line = idx
+            body = line[open_pos + 1 : close_pos]
+        else:
+            depth = 0
+            end_line = idx
+            for pos in range(idx - 1, len(lines)):
+                current = lines[pos]
+                depth += current.count("{") - current.count("}")
+                end_line = pos + 1
+                if depth <= 0:
+                    break
+            body = "\n".join(lines[idx:end_line])
         blocks.append(
             {
                 "start_line": idx,

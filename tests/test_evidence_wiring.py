@@ -1,0 +1,100 @@
+"""Tests for feature-flag wiring of Wave 1 evidence modules."""
+
+from __future__ import annotations
+
+import json
+import zipfile
+from pathlib import Path
+from types import SimpleNamespace
+
+from wp_audit_harness.evidence_wiring import wire_optional_evidence
+
+
+def _clear_flags(monkeypatch) -> None:
+    for env in (
+        "WP_AUDIT_ACTOR_LATTICE_REGISTRATION_SOLVER",
+        "WP_AUDIT_GUARD_DOMINANCE_PROVER",
+        "WP_AUDIT_ACTIVE_LEARNING_TRIAGE_SLICE",
+    ):
+        monkeypatch.delenv(env, raising=False)
+
+
+def test_wire_optional_evidence_off_does_nothing(tmp_path: Path, monkeypatch) -> None:
+    _clear_flags(monkeypatch)
+    summary = SimpleNamespace(artifacts={}, counts={}, plugin_slug="demo")
+    wire_optional_evidence(out_dir=tmp_path / "out", workspace=tmp_path, summary=summary)
+    assert summary.artifacts == {}
+    assert summary.counts == {}
+
+
+def test_wire_optional_evidence_builds_actor_guard_and_triage_artifacts(tmp_path: Path, monkeypatch) -> None:
+    _clear_flags(monkeypatch)
+    monkeypatch.setenv("WP_AUDIT_ACTOR_LATTICE_REGISTRATION_SOLVER", "1")
+    monkeypatch.setenv("WP_AUDIT_GUARD_DOMINANCE_PROVER", "1")
+    monkeypatch.setenv("WP_AUDIT_ACTIVE_LEARNING_TRIAGE_SLICE", "1")
+
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    (workspace / "main.php").write_text(
+        "<?php\n"
+        "/*\nPlugin Name: Wire Fixture\n*/\n"
+        "add_action('wp_ajax_nopriv_wire', 'wire_handler');\n"
+        "function wire_handler() {\n"
+        "  if (!current_user_can('manage_options')) { return; }\n"
+        "  update_option('wire_key', $_POST['value']);\n"
+        "}\n",
+        encoding="utf-8",
+    )
+    out_dir = tmp_path / "out"
+    (out_dir / "cog6").mkdir(parents=True)
+    survivor = {
+        "candidate_id": "cand-wire-1",
+        "file_path": "main.php",
+        "line_start": 8,
+        "sink_type": "update_option('wire_key', $_POST['value']);",
+        "vulnerability_type": "arbitrary_options_update",
+        "auth_context": "unknown",
+    }
+    (out_dir / "cog6" / "survivors.jsonl").write_text(json.dumps(survivor) + "\n", encoding="utf-8")
+
+    summary = SimpleNamespace(artifacts={}, counts={}, plugin_slug="wire-fixture")
+    wire_optional_evidence(out_dir=out_dir, workspace=workspace, summary=summary)
+
+    assert Path(summary.artifacts["actor_lattice"]).is_file()
+    assert summary.counts["actor_lattice_entries"] >= 1
+    assert Path(summary.artifacts["guard_proofs"]).is_file()
+    proofs = [json.loads(line) for line in Path(summary.artifacts["guard_proofs"]).read_text().splitlines() if line.strip()]
+    assert proofs[0]["verdict"] == "dominating_guard"
+    assert summary.counts["guard_proof_dominating"] == 1
+    assert Path(summary.artifacts["triage_slices"]).is_file()
+    assert summary.counts["triage_slices"] == 1
+    assert summary.counts["triage_unknown_actor"] == 1
+
+
+def test_pipeline_records_flags_and_actor_lattice(tmp_path: Path, monkeypatch) -> None:
+    from wp_audit_harness.pipeline import PipelineConfig, run_pipeline
+
+    _clear_flags(monkeypatch)
+    monkeypatch.setenv("WP_AUDIT_ACTOR_LATTICE_REGISTRATION_SOLVER", "1")
+    plugin_zip = tmp_path / "wired.1.0.0.zip"
+    with zipfile.ZipFile(plugin_zip, "w") as archive:
+        archive.writestr(
+            "wired/main.php",
+            "<?php\n/*\nPlugin Name: Wired\nVersion: 1.0.0\n*/\n"
+            "add_action('wp_ajax_wired', 'wired_h');\n",
+        )
+    summary = run_pipeline(
+        PipelineConfig(
+            out_dir=tmp_path / "out",
+            plugin_zip=plugin_zip,
+            slug="wired",
+            offline=True,
+            stop_after="cog1",
+            wpharness_home=tmp_path / "home",
+        )
+    )
+    assert summary.counts.get("actor_lattice_entries") == 1
+    manifest = json.loads(Path(summary.run_manifest_path).read_text(encoding="utf-8"))
+    assert manifest["execution"]["actor_lattice_registration_solver"] is True
+    assert manifest["execution"]["guard_dominance_prover"] is False
+    assert manifest["execution"]["active_learning_triage_slice"] is False

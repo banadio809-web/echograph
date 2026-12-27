@@ -929,6 +929,9 @@ def _run_pipeline(config: PipelineConfig, storage: StorageContext) -> PipelineSu
     summary.run_manifest_path = str(run_state.manifest_path)
     summary.artifacts["run_manifest"] = str(run_state.manifest_path)
     from cog1_intake.sieve import feature_enabled as _sieve_feature_enabled
+    from cog3_graph.actor_lattice import feature_enabled as _actor_feature_enabled
+    from cog4_gates.guard_prover import feature_enabled as _guard_feature_enabled
+    from .triage import feature_enabled as _triage_feature_enabled
 
     run_state.manifest["execution"].update(
         triage_mode=config.triage_mode,
@@ -938,6 +941,9 @@ def _run_pipeline(config: PipelineConfig, storage: StorageContext) -> PipelineSu
         run_php_worker=config.run_php_worker,
         opengrep_full_sweep=config.opengrep_full_sweep,
         zip_stream_sieve_ast_cache=_sieve_feature_enabled(),
+        actor_lattice_registration_solver=_actor_feature_enabled(),
+        guard_dominance_prover=_guard_feature_enabled(),
+        active_learning_triage_slice=_triage_feature_enabled(),
     )
     root = _repo_root()
     stub_contract = json.loads(
@@ -1047,6 +1053,14 @@ def _run_pipeline(config: PipelineConfig, storage: StorageContext) -> PipelineSu
             }
         else:
             summary.counts["sieve_decision"] = "skipped_no_zip"
+
+    from .evidence_wiring import wire_optional_evidence
+
+    wire_optional_evidence(
+        out_dir=out_dir,
+        workspace=intake_result.workspace_path,
+        summary=summary,
+    )
     if config.skip_if_seen:
         from .registry import RegistryStore
 
@@ -1648,6 +1662,11 @@ def _run_pipeline(config: PipelineConfig, storage: StorageContext) -> PipelineSu
     )
 
     if not _should_run("cog6", config.stop_after):
+        wire_optional_evidence(
+            out_dir=out_dir,
+            workspace=intake_result.workspace_path,
+            summary=summary,
+        )
         _finalize_summary(summary, out_dir)
         return summary
 
@@ -1746,6 +1765,11 @@ def _run_pipeline(config: PipelineConfig, storage: StorageContext) -> PipelineSu
         ),
     )
 
+    wire_optional_evidence(
+        out_dir=out_dir,
+        workspace=intake_result.workspace_path,
+        summary=summary,
+    )
     _finalize_summary(summary, out_dir)
     return summary
 

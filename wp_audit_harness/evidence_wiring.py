@@ -1,0 +1,140 @@
+"""Optional evidence wiring for Wave 1 feature flags.
+
+Runs actor-lattice extraction, guard-dominance proofs, and active-learning
+triage slices at the end of a pipeline run when their flags are enabled. All
+outputs are read-only summaries/artifacts; feature flags off preserves prior
+behaviour.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from pathlib import Path
+from typing import Any
+
+
+def _write_jsonl(path: Path, records: list[dict[str, Any]]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", encoding="utf-8") as handle:
+        for record in records:
+            handle.write(json.dumps(record, sort_keys=True) + "\n")
+
+
+def _survivor_source(out_dir: Path) -> tuple[Path | None, list[dict[str, Any]]]:
+    candidates = [
+        out_dir / "cog6" / "survivors.jsonl",
+        out_dir / "cog5" / "survivors_raw.jsonl",
+    ]
+    for path in candidates:
+        if not path.is_file():
+            continue
+        records: list[dict[str, Any]] = []
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if not line.strip():
+                continue
+            try:
+                item = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(item, dict):
+                records.append(item)
+        return path, records
+    return None, []
+
+
+def _read_source(workspace: Path | None, candidate: dict[str, Any]) -> tuple[str | None, str]:
+    file_path = str(
+        candidate.get("file_path") or candidate.get("file")
+        or candidate.get("canonical_file") or ""
+    )
+    if workspace is None or not file_path:
+        return None, file_path
+    path = workspace / file_path
+    if not path.is_file():
+        return None, file_path
+    try:
+        return path.read_text(encoding="utf-8", errors="ignore"), file_path
+    except OSError:
+        return None, file_path
+
+
+def wire_optional_evidence(
+    *,
+    out_dir: Path,
+    workspace: Path | None,
+    summary: Any,
+) -> None:
+    """Run enabled Wave 1 evidence modules and attach artifacts/counts."""
+    from cog3_graph.actor_lattice import analyze_plugin, feature_enabled as actor_enabled
+    from cog4_gates.guard_prover import feature_enabled as guard_enabled, prove_guard_dominance
+    from wp_audit_harness.triage import build_slice, feature_enabled as triage_enabled
+
+    if actor_enabled() and workspace is not None and workspace.is_dir():
+        records, stats = analyze_plugin(workspace, slug=getattr(summary, "plugin_slug", None))
+        actor_path = out_dir / "cog3" / "actor_lattice.jsonl"
+        _write_jsonl(actor_path, records)
+        summary.artifacts["actor_lattice"] = str(actor_path)
+        summary.counts["actor_lattice_entries"] = int(stats.get("entrypoints", 0))
+        summary.counts["actor_lattice_unknown_actor"] = int(stats.get("unknown_actor", 0))
+
+    candidate_path, candidates = _survivor_source(out_dir)
+
+    if guard_enabled() and candidate_path is not None:
+        proofs: list[dict[str, Any]] = []
+        counts = {"dominating": 0, "no_dominating": 0, "unknown": 0}
+        for candidate in candidates:
+            cid = str(
+                candidate.get("candidate_id") or candidate.get("finding_id")
+                or candidate.get("id") or "candidate"
+            )
+            source, file_path = _read_source(workspace, candidate)
+            sink_line = int(candidate.get("line_start") or candidate.get("line") or 0)
+            if source is None or sink_line <= 0:
+                record = {
+                    "schema_version": "1.0.0",
+                    "candidate_id": cid,
+                    "source_file": file_path,
+                    "sink_line": sink_line,
+                    "verdict": "unknown",
+                    "decision": "keep",
+                    "unknown_reason": "source_unavailable" if source is None else "sink_line_unavailable",
+                    "dominating_guards": [],
+                    "ineffective_guards": [],
+                    "counterexample_path": [],
+                    "closure_complete": False,
+                }
+                record["receipt"] = hashlib.sha256(
+                    json.dumps(record, sort_keys=True, separators=(",", ":")).encode("utf-8")
+                ).hexdigest()
+                counts["unknown"] += 1
+            else:
+                record = prove_guard_dominance(
+                    source, candidate_id=cid, sink_line=sink_line, source_file=file_path
+                )
+                if record["verdict"] == "dominating_guard":
+                    counts["dominating"] += 1
+                else:
+                    counts["no_dominating"] += 1
+            proofs.append(record)
+        proof_path = out_dir / "cog5" / "guard_proofs.jsonl"
+        _write_jsonl(proof_path, proofs)
+        summary.artifacts["guard_proofs"] = str(proof_path)
+        summary.counts["guard_proof_dominating"] = counts["dominating"]
+        summary.counts["guard_proof_no_dominating"] = counts["no_dominating"]
+        summary.counts["guard_proof_unknown"] = counts["unknown"]
+
+    if triage_enabled() and candidate_path is not None:
+        slices: list[dict[str, Any]] = []
+        unknown_actor = 0
+        for candidate in candidates:
+            source, file_path = _read_source(workspace, candidate)
+            slice_record = build_slice(candidate, source=source, source_file=file_path)
+            if slice_record.get("actor") == "unknown":
+                unknown_actor += 1
+            slices.append(slice_record)
+        slice_path = out_dir / "cog6" / "triage_slices.jsonl"
+        _write_jsonl(slice_path, slices)
+        summary.artifacts["triage_slices"] = str(slice_path)
+        summary.counts["triage_slices"] = len(slices)
+        summary.counts["triage_unknown_actor"] = unknown_actor
