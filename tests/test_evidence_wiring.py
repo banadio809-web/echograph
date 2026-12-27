@@ -100,3 +100,18 @@ def test_pipeline_records_flags_and_actor_lattice(tmp_path: Path, monkeypatch) -
     assert manifest["execution"]["actor_lattice_registration_solver"] is True
     assert manifest["execution"]["guard_dominance_prover"] is False
     assert manifest["execution"]["active_learning_triage_slice"] is False
+
+
+def test_wire_optional_evidence_builds_function_summaries(tmp_path: Path, monkeypatch) -> None:
+    _clear_flags(monkeypatch)
+    monkeypatch.setenv("WP_AUDIT_HOOK_MEDIATED_SUMMARIES", "1")
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    (workspace / "main.php").write_text(
+        "<?php\nfunction save() { update_option('k', $_POST['v']); }\n", encoding="utf-8"
+    )
+    summary = SimpleNamespace(artifacts={}, counts={}, plugin_slug="summary-fixture")
+    wire_optional_evidence(out_dir=tmp_path / "out", workspace=workspace, summary=summary)
+    assert Path(summary.artifacts["function_summaries"]).is_file()
+    assert summary.counts["function_summaries"] == 1
+    assert summary.counts["hook_edges"] == 0

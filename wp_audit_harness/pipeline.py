@@ -938,6 +938,7 @@ def _run_pipeline(config: PipelineConfig, storage: StorageContext) -> PipelineSu
     summary.artifacts["run_manifest"] = str(run_state.manifest_path)
     from cog1_intake.sieve import feature_enabled as _sieve_feature_enabled
     from cog3_graph.actor_lattice import feature_enabled as _actor_feature_enabled
+    from cog3_graph.summaries import feature_enabled as _summaries_feature_enabled
     from cog4_gates.guard_prover import feature_enabled as _guard_feature_enabled
     from .triage import feature_enabled as _triage_feature_enabled
 
@@ -952,6 +953,7 @@ def _run_pipeline(config: PipelineConfig, storage: StorageContext) -> PipelineSu
         actor_lattice_registration_solver=_actor_feature_enabled(),
         guard_dominance_prover=_guard_feature_enabled(),
         active_learning_triage_slice=_triage_feature_enabled(),
+        hook_mediated_summaries=_summaries_feature_enabled(),
     )
     root = _repo_root()
     stub_contract = json.loads(

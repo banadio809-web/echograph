@@ -126,6 +126,7 @@ def wire_optional_evidence(
 ) -> None:
     """Run enabled Wave 1 evidence modules and attach artifacts/counts."""
     from cog3_graph.actor_lattice import analyze_plugin, feature_enabled as actor_enabled
+    from cog3_graph.summaries import analyze_workspace, feature_enabled as summaries_enabled
     from cog4_gates.guard_prover import feature_enabled as guard_enabled, prove_guard_dominance
     from wp_audit_harness.triage import build_slice, feature_enabled as triage_enabled
 
@@ -137,6 +138,17 @@ def wire_optional_evidence(
         summary.artifacts["actor_lattice"] = str(actor_path)
         summary.counts["actor_lattice_entries"] = int(stats.get("entrypoints", 0))
         summary.counts["actor_lattice_unknown_actor"] = int(stats.get("unknown_actor", 0))
+
+    if summaries_enabled() and workspace is not None and workspace.is_dir():
+        summaries, hook_edges, call_edges = analyze_workspace(workspace)
+        summary_path = out_dir / "cog3" / "function_summaries.jsonl"
+        _write_jsonl(summary_path, summaries)
+        _write_jsonl(out_dir / "cog3" / "hook_edges.jsonl", hook_edges)
+        _write_jsonl(out_dir / "cog3" / "call_edges.jsonl", call_edges)
+        summary.artifacts["function_summaries"] = str(summary_path)
+        summary.counts["function_summaries"] = len(summaries)
+        summary.counts["hook_edges"] = len(hook_edges)
+        summary.counts["call_edges"] = len(call_edges)
 
     candidate_path, candidates = _survivor_source(out_dir)
 
