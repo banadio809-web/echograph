@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -80,6 +81,72 @@ def _infer_actor_for_candidate(
     return str(best["min_actor"]), evidence
 
 
+
+
+def _summary_for_sink(summaries, file_path: str, sink_line: int):
+    for summary in summaries or []:
+        if summary.get("file") == file_path and int(summary.get("start_line", 0)) <= sink_line <= int(summary.get("end_line", 0)):
+            return summary
+    return None
+
+
+def _caller_guards_for_sink(
+    workspace: Path | None,
+    summaries: list[dict[str, Any]],
+    hook_edges: list[dict[str, Any]],
+    call_edges: list[dict[str, Any]],
+    sink_summary: dict[str, Any] | None,
+    candidate_id: str,
+) -> list[dict[str, Any]] | None:
+    if workspace is None or sink_summary is None:
+        return None
+    name = str(sink_summary.get("name") or "")
+    for edge in hook_edges:
+        cb = edge.get("callback")
+        if cb and (cb == name or str(cb).endswith("::" + name)):
+            # Hook callbacks have framework-controlled call sites; do not credit
+            # a direct-call guard from another location.
+            return None
+    callers = [
+        ce for ce in call_edges
+        if ce.get("resolved") and ce.get("callee") == sink_summary.get("function_id")
+        and ce.get("caller") != sink_summary.get("function_id")
+    ]
+    if not callers:
+        return None
+    from cog4_gates.guard_prover import prove_guard_dominance
+
+    guards: list[dict[str, Any]] = []
+    for ce in callers:
+        caller = next((s for s in summaries if s.get("function_id") == ce.get("caller")), None)
+        if caller is None:
+            return None
+        try:
+            caller_source = (workspace / caller["file"]).read_text(encoding="utf-8", errors="ignore")
+        except OSError:
+            return None
+        lines = caller_source.splitlines()
+        call_line = None
+        pattern = re.compile(r"(?:^|[^A-Za-z0-9_])" + re.escape(name) + r"\s*\(")
+        for ln in range(int(caller["start_line"]), min(len(lines), int(caller["end_line"])) + 1):
+            if pattern.search(lines[ln - 1]):
+                call_line = ln
+                break
+        if call_line is None:
+            return None
+        proof = prove_guard_dominance(
+            caller_source, candidate_id=candidate_id, sink_line=call_line, source_file=caller["file"]
+        )
+        if proof.get("verdict") != "dominating_guard":
+            return None
+        for guard in proof.get("dominating_guards", []):
+            item = dict(guard)
+            item["via_caller"] = caller.get("name")
+            item["caller_file"] = caller.get("file")
+            guards.append(item)
+    return guards or None
+
+
 def _survivor_source(out_dir: Path) -> tuple[Path | None, list[dict[str, Any]]]:
     candidates = [
         out_dir / "cog6" / "survivors.jsonl",
@@ -139,19 +206,24 @@ def wire_optional_evidence(
         summary.counts["actor_lattice_entries"] = int(stats.get("entrypoints", 0))
         summary.counts["actor_lattice_unknown_actor"] = int(stats.get("unknown_actor", 0))
 
-    if summaries_enabled() and workspace is not None and workspace.is_dir():
+    summaries: list[dict[str, Any]] = []
+    hook_edges: list[dict[str, Any]] = []
+    call_edges: list[dict[str, Any]] = []
+    if (summaries_enabled() or guard_enabled()) and workspace is not None and workspace.is_dir():
         summaries, hook_edges, call_edges = analyze_workspace(workspace)
-        summary_path = out_dir / "cog3" / "function_summaries.jsonl"
-        _write_jsonl(summary_path, summaries)
-        _write_jsonl(out_dir / "cog3" / "hook_edges.jsonl", hook_edges)
-        _write_jsonl(out_dir / "cog3" / "call_edges.jsonl", call_edges)
-        summary.artifacts["function_summaries"] = str(summary_path)
-        summary.counts["function_summaries"] = len(summaries)
-        summary.counts["hook_edges"] = len(hook_edges)
-        summary.counts["call_edges"] = len(call_edges)
+        if summaries_enabled():
+            summary_path = out_dir / "cog3" / "function_summaries.jsonl"
+            _write_jsonl(summary_path, summaries)
+            _write_jsonl(out_dir / "cog3" / "hook_edges.jsonl", hook_edges)
+            _write_jsonl(out_dir / "cog3" / "call_edges.jsonl", call_edges)
+            summary.artifacts["function_summaries"] = str(summary_path)
+            summary.counts["function_summaries"] = len(summaries)
+            summary.counts["hook_edges"] = len(hook_edges)
+            summary.counts["call_edges"] = len(call_edges)
 
     candidate_path, candidates = _survivor_source(out_dir)
 
+    proofs_by_id: dict[str, dict[str, Any]] = {}
     if guard_enabled() and candidate_path is not None:
         proofs: list[dict[str, Any]] = []
         counts = {"dominating": 0, "no_dominating": 0, "unknown": 0}
@@ -184,11 +256,25 @@ def wire_optional_evidence(
                 record = prove_guard_dominance(
                     source, candidate_id=cid, sink_line=sink_line, source_file=file_path
                 )
+                if record["verdict"] != "dominating_guard" and summaries:
+                    sink_summary = _summary_for_sink(summaries, file_path, sink_line)
+                    caller_guards = _caller_guards_for_sink(
+                        workspace, summaries, hook_edges, call_edges, sink_summary, cid
+                    )
+                    if caller_guards:
+                        record["verdict"] = "dominating_guard"
+                        record["decision"] = "kill"
+                        record["dominating_guards"] = list(record.get("dominating_guards", [])) + caller_guards
+                        record["caller_guard_proof"] = True
+                        record["receipt"] = hashlib.sha256(
+                            json.dumps({k: v for k, v in record.items() if k != "receipt"}, sort_keys=True, separators=(",", ":")).encode("utf-8")
+                        ).hexdigest()
                 if record["verdict"] == "dominating_guard":
                     counts["dominating"] += 1
                 else:
                     counts["no_dominating"] += 1
             proofs.append(record)
+            proofs_by_id[cid] = record
         proof_path = out_dir / "cog5" / "guard_proofs.jsonl"
         _write_jsonl(proof_path, proofs)
         summary.artifacts["guard_proofs"] = str(proof_path)
@@ -212,6 +298,18 @@ def wire_optional_evidence(
                     if entrypoint_evidence:
                         enriched["entrypoint_evidence"] = entrypoint_evidence
             slice_record = build_slice(enriched, source=source, source_file=file_path)
+            cid = str(enriched.get("candidate_id") or enriched.get("finding_id") or enriched.get("id") or "candidate")
+            proof = proofs_by_id.get(cid)
+            if proof and proof.get("caller_guard_proof") and proof.get("verdict") == "dominating_guard":
+                nonce_evidence = (slice_record.get("guard_verdict") or {}).get("nonce", {"mints": [], "verifies": []})
+                slice_record["guard_verdict"] = {
+                    "verdict": "dominating_guard",
+                    "decision": "kill",
+                    "dominating_guards": proof.get("dominating_guards", []),
+                    "ineffective_guards": proof.get("ineffective_guards", []),
+                    "nonce": nonce_evidence,
+                    "caller_guard_proof": True,
+                }
             if slice_record.get("actor") == "unknown":
                 unknown_actor += 1
             slices.append(slice_record)

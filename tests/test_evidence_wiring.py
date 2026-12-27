@@ -115,3 +115,40 @@ def test_wire_optional_evidence_builds_function_summaries(tmp_path: Path, monkey
     assert Path(summary.artifacts["function_summaries"]).is_file()
     assert summary.counts["function_summaries"] == 1
     assert summary.counts["hook_edges"] == 0
+
+
+def test_wire_optional_evidence_credits_caller_guard_via_summaries(tmp_path: Path, monkeypatch) -> None:
+    _clear_flags(monkeypatch)
+    monkeypatch.setenv("WP_AUDIT_GUARD_DOMINANCE_PROVER", "1")
+    monkeypatch.setenv("WP_AUDIT_HOOK_MEDIATED_SUMMARIES", "1")
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    (workspace / "main.php").write_text(
+        "<?php\n"
+        "add_action('wp_ajax_nopriv_x', 'handler');\n"
+        "function handler() {\n"
+        "  if (!current_user_can('manage_options')) { return; }\n"
+        "  save_option();\n"
+        "}\n"
+        "function save_option() {\n"
+        "  update_option('k', $_POST['v']);\n"
+        "}\n",
+        encoding="utf-8",
+    )
+    out_dir = tmp_path / "out"
+    (out_dir / "cog6").mkdir(parents=True)
+    survivor = {
+        "candidate_id": "cand-caller-guard",
+        "file_path": "main.php",
+        "line_start": 8,
+        "sink_type": "update_option('k', $_POST['v']);",
+        "vulnerability_type": "arbitrary_options_update",
+        "auth_context": "unknown",
+    }
+    (out_dir / "cog6" / "survivors.jsonl").write_text(json.dumps(survivor) + "\n", encoding="utf-8")
+    summary = SimpleNamespace(artifacts={}, counts={}, plugin_slug="caller-guard")
+    wire_optional_evidence(out_dir=out_dir, workspace=workspace, summary=summary)
+    proofs = [json.loads(line) for line in Path(summary.artifacts["guard_proofs"]).read_text().splitlines() if line.strip()]
+    assert proofs[0]["verdict"] == "dominating_guard"
+    assert proofs[0].get("caller_guard_proof") is True
+    assert any(g.get("via_caller") == "handler" for g in proofs[0]["dominating_guards"])
