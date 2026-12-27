@@ -616,6 +616,7 @@ def adapt_survivors_for_cog6(
     """Adapt Cog 5 survivor records to Cog 6 SurvivorFinding JSONL format."""
     software_name = str(manifest.get("plugin_name") or manifest.get("slug") or "")
     adapted_list: list[dict[str, Any]] = []
+    seen_sink_keys: set[tuple[Any, ...]] = set()
 
     for rec in survivor_records:
         citations = rec.get("verified_citations") or []
@@ -637,6 +638,11 @@ def adapt_survivors_for_cog6(
         )
         path_id = str(rec.get("path_id") or rec.get("finding_id") or "finding-unknown")
         rationale = str(rec.get("reachability_rationale") or rec.get("rationale") or "")
+        sink_type = str(rec.get("sink_type") or rec.get("sink_symbol") or "unknown")
+        dedupe_key = (file_path, line_start, sink_type, vuln_class)
+        if dedupe_key in seen_sink_keys:
+            continue
+        seen_sink_keys.add(dedupe_key)
 
         adapted_list.append(
             {
@@ -647,7 +653,7 @@ def adapt_survivors_for_cog6(
                 "file_path": file_path,
                 "line_start": line_start,
                 "line_end": line_end,
-                "sink_type": str(rec.get("sink_type") or rec.get("sink_symbol") or "unknown"),
+                "sink_type": sink_type,
                 "missing_control": missing_control,
                 "auth_context": str(rec.get("auth_context") or "Unauthenticated"),
                 "cwe_candidate": cwe,

@@ -400,7 +400,7 @@ def run_cog4_pipeline(
         cache_invalidated = previous_fingerprint != fingerprint
         effective_rel_files = None if cache_invalidated else rel_files
         warnings: list[str] = []
-        if cache_invalidated:
+        if cache_invalidated and previous_fingerprint is not None:
             warnings.append(
                 "Cog 4 analysis fingerprint changed; cached candidate decisions were reopened and a full scan was forced."
             )
@@ -543,7 +543,7 @@ def run_cog4_pipeline(
                         engine_statuses[engine] = "completed"
                     engines_run.append(engine)
                 except Exception as exc:
-                    warnings.append(f"Engine {engine} failed: {exc}")
+                    warnings.append(f"Engine {engine} failed: {type(exc).__name__}: {exc}")
                     engine_statuses[engine] = "failed"
 
         changed_files = {

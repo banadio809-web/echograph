@@ -53,6 +53,40 @@ CAP_ACTORS = {
     "administrator": ADMINISTRATOR,
 }
 
+
+_HOOK_ACTORS: dict[str, tuple[str, str]] = {
+    "init": (ANONYMOUS, "init runs on every WordPress request, including anonymous"),
+    "plugins_loaded": (ANONYMOUS, "plugins_loaded runs on every WordPress request"),
+    "wp_loaded": (ANONYMOUS, "wp_loaded runs on every WordPress request"),
+    "template_redirect": (ANONYMOUS, "template_redirect runs for public front-end requests"),
+    "wp_enqueue_scripts": (ANONYMOUS, "wp_enqueue_scripts runs on public front-end requests"),
+    "wp_head": (ANONYMOUS, "wp_head runs on public front-end requests"),
+    "wp_footer": (ANONYMOUS, "wp_footer runs on public front-end requests"),
+    "wp": (ANONYMOUS, "wp action runs for public requests after query resolution"),
+    "wp_body_open": (ANONYMOUS, "wp_body_open runs on public front-end requests"),
+    "rest_api_init": (ANONYMOUS, "rest_api_init runs for public REST requests; route permission is separate"),
+    "widgets_init": (ANONYMOUS, "widgets_init runs on every request"),
+    "after_setup_theme": (ANONYMOUS, "after_setup_theme runs during bootstrap for every request"),
+    "shutdown": (ANONYMOUS, "shutdown runs at the end of every request"),
+    "the_content": (ANONYMOUS, "the_content filter runs when public content is rendered"),
+    "pre_get_posts": (ANONYMOUS, "pre_get_posts runs on public and admin queries"),
+    "wp_login": (ANONYMOUS, "wp_login fires on login attempts before authentication"),
+    "user_register": (ANONYMOUS, "user_register fires during public registration"),
+    "admin_init": (SUBSCRIBER, "admin_init requires an authenticated wp-admin session"),
+    "admin_menu": (SUBSCRIBER, "admin_menu requires an authenticated wp-admin session"),
+    "admin_enqueue_scripts": (SUBSCRIBER, "admin_enqueue_scripts runs in wp-admin for authenticated users"),
+    "admin_notices": (SUBSCRIBER, "admin_notices runs in wp-admin for authenticated users"),
+    "admin_footer": (SUBSCRIBER, "admin_footer runs in wp-admin for authenticated users"),
+    "admin_head": (SUBSCRIBER, "admin_head runs in wp-admin for authenticated users"),
+    "admin_bar_menu": (SUBSCRIBER, "admin_bar_menu runs for authenticated admin-bar users"),
+    "admin_print_scripts": (SUBSCRIBER, "admin_print_scripts runs in wp-admin for authenticated users"),
+    "admin_body_class": (SUBSCRIBER, "admin_body_class runs in wp-admin for authenticated users"),
+    "plugin_row_meta": (SUBSCRIBER, "plugin_row_meta runs on the authenticated plugins screen"),
+    "add_meta_boxes": (CONTRIBUTOR, "add_meta_boxes requires post-editing access"),
+    "save_post": (CONTRIBUTOR, "save_post runs for users allowed to save posts"),
+    "enqueue_block_editor_assets": (CONTRIBUTOR, "block editor assets require post-editing access"),
+}
+
 _REGISTRATION_NAMES = ("add_action", "add_filter", "add_shortcode", "register_rest_route", "add_menu_page", "add_submenu_page")
 _LITERAL_RE = re.compile(r"^['\"](.*)['\"]$")
 
@@ -314,6 +348,10 @@ def _assign_hook_actor(hook: str, callback: str, callback_ref: dict[str, Any]) -
         return "admin_post_nopriv", ANONYMOUS, "admin_post_nopriv hook is reachable anonymously", None
     if hook.startswith("admin_post_"):
         return "admin_post", SUBSCRIBER, "admin_post hook requires an authenticated user", None
+    if hook in _HOOK_ACTORS:
+        actor, proof = _HOOK_ACTORS[hook]
+        kind = "filter" if hook == "the_content" else "action"
+        return kind, actor, proof, None
     kind = "filter" if hook == "the_content" else "action"
     return kind, UNKNOWN, "hook registration context unresolved", "hook_actor_unresolved"
 

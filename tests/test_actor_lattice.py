@@ -164,3 +164,23 @@ def test_actor_lattice_is_deterministic_and_validation_rejects_malformed(tmp_pat
         assert "missing fields" in str(exc)
     else:
         raise AssertionError("malformed record was accepted")
+
+
+def test_core_wordpress_hooks_get_default_actor_proofs(tmp_path: Path) -> None:
+    plugin = _write_plugin(
+        tmp_path,
+        {
+            "main.php": (
+                "<?php\n/*\nPlugin Name: Core Hooks\n*/\n"
+                "add_action('init', 'init_cb');\n"
+                "add_action('admin_init', 'admin_init_cb');\n"
+                "add_action('save_post', 'save_post_cb');\n"
+            )
+        },
+    )
+    records, _ = analyze_plugin(plugin, slug="core-hooks")
+    by_hook = {r["hook_name"]: r for r in records}
+    assert by_hook["init"]["min_actor"] == ANONYMOUS
+    assert by_hook["admin_init"]["min_actor"] == SUBSCRIBER
+    assert by_hook["save_post"]["min_actor"] == "contributor"
+    assert all(r["unknown_reason"] is None for r in records)
