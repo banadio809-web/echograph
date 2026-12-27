@@ -262,6 +262,7 @@ def wire_optional_evidence(
     from cog3_graph.actor_lattice import analyze_plugin, feature_enabled as actor_enabled
     from cog3_graph.summaries import analyze_workspace, feature_enabled as summaries_enabled
     from cog4_gates.guard_prover import feature_enabled as guard_enabled, prove_guard_dominance
+    from cog4_gates.nonce_exposure import analyze_workspace as analyze_nonce_graph, feature_enabled as nonce_enabled
     from wp_audit_harness.triage import build_slice, feature_enabled as triage_enabled
 
     actor_records = None
@@ -287,6 +288,17 @@ def wire_optional_evidence(
             summary.counts["function_summaries"] = len(summaries)
             summary.counts["hook_edges"] = len(hook_edges)
             summary.counts["call_edges"] = len(call_edges)
+
+    if nonce_enabled() and workspace is not None and workspace.is_dir():
+        nonce_records = analyze_nonce_graph(workspace)
+        nonce_path = out_dir / "cog4" / "nonce_graph.jsonl"
+        _write_jsonl(nonce_path, nonce_records)
+        summary.artifacts["nonce_graph"] = str(nonce_path)
+        summary.counts["nonce_mints"] = sum(1 for r in nonce_records if r.get("record_type") == "nonce_mint")
+        summary.counts["nonce_verifies"] = sum(1 for r in nonce_records if r.get("record_type") == "nonce_verify")
+        pairs = [r for r in nonce_records if r.get("record_type") == "nonce_pair"]
+        summary.counts["nonce_pairs"] = len(pairs)
+        summary.counts["nonce_exposed_pairs"] = sum(1 for p in pairs if p.get("verdict") == "exposed")
 
     candidate_path, candidates = _survivor_source(out_dir)
 

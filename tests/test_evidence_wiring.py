@@ -184,3 +184,24 @@ def test_actor_inference_follows_helper_callers_through_summaries(tmp_path: Path
     slice_record = json.loads(Path(summary.artifacts["triage_slices"]).read_text().splitlines()[0])
     assert slice_record["actor"] == "anonymous"
     assert slice_record["entrypoint_evidence"]["resolution_path"][0] == "entry_handler"
+
+
+def test_wire_optional_evidence_builds_nonce_graph(tmp_path: Path, monkeypatch) -> None:
+    _clear_flags(monkeypatch)
+    monkeypatch.setenv("WP_AUDIT_NONCE_EXPOSURE_GRAPH", "1")
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    (workspace / "main.php").write_text(
+        "<?php\n"
+        "add_shortcode('eg', 'eg_cb');\n"
+        "function eg_cb() { echo wp_create_nonce('eg_act'); }\n"
+        "function eg_check() { wp_verify_nonce($_POST['n'], 'eg_act'); }\n",
+        encoding="utf-8",
+    )
+    summary = SimpleNamespace(artifacts={}, counts={}, plugin_slug="nonce-fixture")
+    wire_optional_evidence(out_dir=tmp_path / "out", workspace=workspace, summary=summary)
+    assert Path(summary.artifacts["nonce_graph"]).is_file()
+    assert summary.counts["nonce_mints"] == 1
+    assert summary.counts["nonce_verifies"] == 1
+    assert summary.counts["nonce_pairs"] == 1
+    assert summary.counts["nonce_exposed_pairs"] == 1

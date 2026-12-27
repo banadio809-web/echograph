@@ -795,6 +795,7 @@ def _pipeline_config_hash(config: PipelineConfig) -> str:
             "WP_AUDIT_GUARD_DOMINANCE_PROVER",
             "WP_AUDIT_ACTIVE_LEARNING_TRIAGE_SLICE",
             "WP_AUDIT_HOOK_MEDIATED_SUMMARIES",
+            "WP_AUDIT_NONCE_EXPOSURE_GRAPH",
         )
     }
     root = _repo_root()
@@ -971,6 +972,7 @@ def _run_pipeline(config: PipelineConfig, storage: StorageContext) -> PipelineSu
     from cog3_graph.actor_lattice import feature_enabled as _actor_feature_enabled
     from cog3_graph.summaries import feature_enabled as _summaries_feature_enabled
     from cog4_gates.guard_prover import feature_enabled as _guard_feature_enabled
+    from cog4_gates.nonce_exposure import feature_enabled as _nonce_feature_enabled
     from .triage import feature_enabled as _triage_feature_enabled
 
     run_state.manifest["execution"].update(
@@ -985,6 +987,7 @@ def _run_pipeline(config: PipelineConfig, storage: StorageContext) -> PipelineSu
         guard_dominance_prover=_guard_feature_enabled(),
         active_learning_triage_slice=_triage_feature_enabled(),
         hook_mediated_summaries=_summaries_feature_enabled(),
+        nonce_exposure_graph=_nonce_feature_enabled(),
     )
     root = _repo_root()
     stub_contract = json.loads(
