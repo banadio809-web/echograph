@@ -229,7 +229,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         summary = run_pipeline(config)
     except Exception as exc:
-        err = {"status": "error", "message": str(exc)}
+        err = {"status": "error", "error_type": type(exc).__name__, "message": str(exc)}
         print(json.dumps(err, indent=2), file=sys.stderr)
         return 1
 

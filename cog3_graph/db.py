@@ -174,6 +174,7 @@ class CodeGraphDB:
             "e.source_hash, s.stable_id AS callback_stable_id FROM entry_points e "
             "LEFT JOIN symbols s ON s.id = e.callback_symbol_id ORDER BY e.hook_type, e.hook_name, e.id"
         ).fetchall()
+        seen_entry_ids: set[bytes] = set()
         for row in entries:
             if row["callback_stable_id"] is not None:
                 stable_id = derive_entrypoint_id(
@@ -186,6 +187,13 @@ class CodeGraphDB:
                 stable_id = domain_hash(
                     "entrypoint_id", artifact_id, str(row["hook_type"]), str(row["hook_name"]), str(row["source_hash"])
                 )
+            if stable_id in seen_entry_ids:
+                stable_id = domain_hash(
+                    "entrypoint_id", stable_id, str(row["source_hash"]), str(row["id"])
+                )
+                while stable_id in seen_entry_ids:
+                    stable_id = domain_hash("entrypoint_id", stable_id)
+            seen_entry_ids.add(stable_id)
             self.conn.execute(
                 "UPDATE entry_points SET stable_id = ?, artifact_id = ? WHERE id = ?",
                 (stable_id, artifact_id, int(row["id"])),

@@ -492,7 +492,6 @@ def bridge_cog4_open_paths_to_cog5_db(
                                s.start_line, s.end_line, s.confidence
                         FROM symbols s
                         LEFT JOIN files f ON f.id = s.file_id
-                        LIMIT 2000
                         """
                     ).fetchall()
                     
@@ -529,7 +528,10 @@ def bridge_cog4_open_paths_to_cog5_db(
                         ),
                     )
                 
+                seeded_symbol_ids = {str(sym[0]) for sym in sym_rows}
                 for df in df_rows:
+                    if str(df[0]) not in seeded_symbol_ids:
+                        continue
                     cog5_conn.execute(
                         """
                         INSERT OR IGNORE INTO data_flow_edges (
