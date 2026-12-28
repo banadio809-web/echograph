@@ -266,6 +266,7 @@ def wire_optional_evidence(
     from cog4_gates.mass_assignment import analyze_workspace as analyze_mass_assignment, feature_enabled as mass_enabled
     from wp_audit_harness.triage import attribute_sink_line, build_slice, feature_enabled as triage_enabled
     from wp_audit_harness.evidence_merge import merge_slices_with_artifacts, summarize_evidence, write_evidence_bundle
+    from wp_audit_harness.detector_runtime import extract_candidate_evidence
 
     actor_records = None
     if actor_enabled() and workspace is not None and workspace.is_dir():
@@ -386,6 +387,9 @@ def wire_optional_evidence(
     if triage_enabled() and candidate_path is not None:
         slices: list[dict[str, Any]] = []
         unknown_actor = 0
+        detector_records: dict[str, list[dict[str, Any]]] = {
+            "value_domain": [], "file_model": [], "sql_context": [], "state_flow": [],
+        }
         for candidate in candidates:
             source, file_path = _read_source(workspace, candidate)
             sink_line = int(candidate.get("line_start") or candidate.get("line") or 0)
@@ -407,6 +411,23 @@ def wire_optional_evidence(
                         enriched["entrypoint_evidence"] = entrypoint_evidence
             slice_record = build_slice(enriched, source=source, source_file=file_path)
             cid = str(enriched.get("candidate_id") or enriched.get("finding_id") or enriched.get("id") or "candidate")
+            line_text = ""
+            if source and 1 <= sink_line <= len(source.splitlines()):
+                line_text = source.splitlines()[sink_line - 1]
+            observed_sanitizers = [
+                str(item.get("sanitizer")) for item in (slice_record.get("sanitizer_verdict") or {}).get("observed", [])
+                if item.get("sanitizer")
+            ]
+            extracted = extract_candidate_evidence(
+                cid,
+                vuln_type=str(enriched.get("vulnerability_type") or enriched.get("cwe_candidate") or ""),
+                source=source,
+                sink_line=sink_line,
+                line_text=line_text or sink_expr,
+                sanitizers=observed_sanitizers,
+            )
+            for family, records in extracted.items():
+                detector_records[family].extend(records)
             proof = proofs_by_id.get(cid)
             if proof and proof.get("caller_guard_proof") and proof.get("verdict") == "dominating_guard":
                 nonce_evidence = (slice_record.get("guard_verdict") or {}).get("nonce", {"mints": [], "verifies": []})
@@ -421,6 +442,13 @@ def wire_optional_evidence(
             if slice_record.get("actor") == "unknown":
                 unknown_actor += 1
             slices.append(slice_record)
+        for family, records in detector_records.items():
+            if not records:
+                continue
+            artifact_path = out_dir / "cog4" / f"{family}.jsonl"
+            _write_jsonl(artifact_path, records)
+            summary.artifacts[family] = str(artifact_path)
+            summary.counts[f"{family}_records"] = len(records)
         slices = merge_slices_with_artifacts(out_dir, slices)
         slice_path = out_dir / "cog6" / "triage_slices.jsonl"
         _write_jsonl(slice_path, slices)

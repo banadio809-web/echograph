@@ -100,3 +100,46 @@ def test_wiring_attaches_guard_evidence_bundle(tmp_path: Path, monkeypatch) -> N
     slice_record = json.loads(Path(summary.artifacts["triage_slices"]).read_text().splitlines()[0])
     assert slice_record["evidence"]["summary"]["kill"] == 1
     assert any(e["module"] == "cog5/guard_proofs" for e in slice_record["evidence"]["entries"])
+
+
+def test_wiring_writes_candidate_detector_artifacts_and_merges_them(tmp_path: Path, monkeypatch) -> None:
+    for env in (
+        "WP_AUDIT_ACTOR_LATTICE_REGISTRATION_SOLVER",
+        "WP_AUDIT_GUARD_DOMINANCE_PROVER",
+        "WP_AUDIT_ACTIVE_LEARNING_TRIAGE_SLICE",
+        "WP_AUDIT_HOOK_MEDIATED_SUMMARIES",
+    ):
+        monkeypatch.delenv(env, raising=False)
+    monkeypatch.setenv("WP_AUDIT_ACTIVE_LEARNING_TRIAGE_SLICE", "1")
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    (workspace / "main.php").write_text(
+        "<?php\n"
+        "function run_sql() {\n"
+        "  global $wpdb;\n"
+        "  $wpdb->query(\"SELECT * FROM wp_posts WHERE ID = \" . $_GET['id']);\n"
+        "  update_option('feature_flag', $_POST['v']);\n"
+        "}\n",
+        encoding="utf-8",
+    )
+    out_dir = tmp_path / "out"
+    (out_dir / "cog6").mkdir(parents=True)
+    (out_dir / "cog6" / "survivors.jsonl").write_text(
+        json.dumps({
+            "candidate_id": "cand-sql-1",
+            "file_path": "main.php",
+            "line_start": 4,
+            "sink_type": "$wpdb->query(\"SELECT * FROM wp_posts WHERE ID = \" . $_GET['id']);",
+            "vulnerability_type": "sql_injection",
+            "auth_context": "unknown",
+        }) + "\n",
+        encoding="utf-8",
+    )
+    summary = SimpleNamespace(artifacts={}, counts={}, plugin_slug="sql-fixture")
+    wire_optional_evidence(out_dir=out_dir, workspace=workspace, summary=summary)
+    assert summary.counts["sql_context_records"] >= 1
+    assert summary.counts["value_domain_records"] >= 1
+    slice_record = json.loads(Path(summary.artifacts["triage_slices"]).read_text().splitlines()[0])
+    modules = {entry["module"] for entry in slice_record["evidence"]["entries"]}
+    assert "cog4/sql_context" in modules
+    assert "cog4/value_domain" in modules
