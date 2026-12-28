@@ -134,3 +134,27 @@ def test_feature_flag_defaults_off(monkeypatch) -> None:
     assert feature_enabled() is False
     monkeypatch.setenv(FLAG_ENV, "1")
     assert feature_enabled() is True
+
+
+def test_internal_constant_paths_and_plugin_option_expressions_are_low_priority() -> None:
+    source = (
+        "<?php\n"
+        "function f() {\n"
+        "  $x = file_get_contents( ABSPATH . 'wp-config.php' );\n"
+        "  update_option( $this->plugin_name . '_cache', 1 );\n"
+        "}\n"
+    )
+    path_slice = build_slice(
+        {"candidate_id": "c-path", "file_path": "x.php", "line_start": 3,
+         "sink_type": "file_get_contents( ABSPATH . 'wp-config.php' )", "vulnerability_type": "FILE_READ"},
+        source=source, source_file="x.php",
+    )
+    option_slice = build_slice(
+        {"candidate_id": "c-opt", "file_path": "x.php", "line_start": 4,
+         "sink_type": "update_option( $this->plugin_name . '_cache', 1 )", "vulnerability_type": "OPTIONS_UPDATE"},
+        source=source, source_file="x.php",
+    )
+    assert "internal_constant_file_path" in path_slice["sink_evidence"]["validity_flags"]
+    assert path_slice["sink_evidence"]["triage_priority"] == "low"
+    assert "option_key_internal_expression" in option_slice["sink_evidence"]["validity_flags"]
+    assert option_slice["sink_evidence"]["triage_priority"] == "low"

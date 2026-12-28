@@ -159,19 +159,23 @@ def _sink_validity_flags(source: str | None, sink_line: int, sink_expr: str, cod
     if re.search(r"php://(?:input|output|stdin|stdout)", lowered):
         flags.append("php_stream_pseudo_file")
     if "$_FILES" in combined and "tmp_name" in lowered and re.search(
-        r"(?:file_get_contents|readfile|unlink|wp_delete_file)\s*\(", combined
+        r"\b(?:file_get_contents|readfile|unlink|wp_delete_file)\s*\(", combined
     ):
         flags.append("upload_tmp_file")
-    if re.search(r"wp_handle_upload\s*\(", combined):
+    if re.search(r"\bwp_handle_upload\s*\(", combined):
         flags.append("wp_handle_upload")
-    m = re.search(r"update(?:_site)?_option", combined)
-    if m:
-        rest = combined[m.end():].lstrip()
-        if rest.startswith("("):
-            arg = rest[1:].lstrip()
-            if arg.startswith("'") or arg.startswith('"'):
-                flags.append("option_key_literal")
+    if re.search(r"\bupdate(?:_site)?_option\s*\(\s*['\"]", combined):
+        flags.append("option_key_literal")
+    # Internal paths and framework-owned option keys are common false positives.
+    if re.search(r"\b(?:file_get_contents|readfile|fopen|file_put_contents|fwrite|unlink|wp_delete_file)\s*\(", combined):
+        if any(const in combined for const in ("ABSPATH", "WP_CONTENT_DIR", "WP_PLUGIN_DIR", "__DIR__", "dirname(__FILE__)", "A2OPT_DIR")):
+            flags.append("internal_constant_file_path")
+        elif not re.search(r"\$_(?:GET|POST|REQUEST|FILES|COOKIE|SERVER)\b", combined) and "$" in combined and not re.search(r"\$_(?:GET|POST|REQUEST|FILES|COOKIE|SERVER)\b", text[-4000:]):
+            flags.append("no_request_file_source")
+    if re.search(r"\bupdate(?:_site)?_option\s*\(\s*\$this->", combined):
+        flags.append("option_key_internal_expression")
     return flags
+
 
 def build_slice(
     candidate: dict[str, Any],
