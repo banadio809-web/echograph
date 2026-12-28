@@ -133,6 +133,76 @@ def _state_flow(candidate_id: str, line_text: str, sink_line: int) -> list[dict[
     return [write]
 
 
+def _type_juggling(candidate_id: str, line_text: str) -> list[dict[str, Any]]:
+    from cog4_gates.type_juggling import analyze_comparison
+
+    records: list[dict[str, Any]] = []
+    helper = None
+    if re.search(r"hash_equals\s*\(", line_text):
+        helper = "hash_equals"
+    elif re.search(r"strcmp\s*\(", line_text):
+        helper = "strcmp"
+    elif re.search(r"in_array\s*\(", line_text):
+        helper = "in_array"
+    loose = re.search(r"(==|!=)(?!=)", line_text)
+    if helper is None and not loose:
+        return []
+    operator = loose.group(1) if loose else "=="
+    strict = None
+    if helper == "in_array":
+        strict = bool(re.search(r"in_array\s*\([^)]*,\s*true\s*\)", line_text))
+    records.append(
+        analyze_comparison(
+            candidate_id,
+            operator=operator,
+            helper=helper,
+            strict=strict,
+            input_type="array" if "$_REQUEST" in line_text or "$_POST" in line_text else "string",
+        )
+    )
+    return records
+
+
+def _closure(candidate_id: str, source: str, line_text: str) -> list[dict[str, Any]]:
+    from cog5_agent.closure import evaluate_closure
+
+    unresolved = sorted(set(re.findall(r"\$[A-Za-z_]\w*\s*\(", line_text)))
+    guard_evidence = bool(re.search(r"current_user_can|check_ajax_referer|wp_verify_nonce|check_admin_referer", source))
+    record = evaluate_closure(
+        candidate_id,
+        unresolved_calls=unresolved,
+        guard_evidence=guard_evidence,
+    )
+    record["verdict"] = "unknown" if record.get("unknown_reasons") else "candidate"
+    return [record]
+
+
+def _chain_synth(candidate_id: str, source: str, line_text: str) -> list[dict[str, Any]]:
+    from cog5_agent.chain_synth import synthesize_chains
+
+    primitives: list[str] = []
+    if "users_can_register" in line_text:
+        primitives.append("option_write:users_can_register")
+    if "default_role" in line_text:
+        primitives.append("option_write:default_role")
+    if re.search(r"(move_uploaded_file|wp_handle_upload|media_handle_upload)\s*\(", line_text):
+        primitives.append("php_upload")
+    if re.search(r"(unlink|wp_delete_file)\s*\(", line_text) and ("wp-config" in source or "critical" in line_text.lower()):
+        primitives.append("file_delete:critical_config")
+    if re.search(r"unserialize\s*\(", line_text):
+        primitives.append("unserialize")
+    if not primitives:
+        return []
+    records = synthesize_chains(sorted(set(primitives)))
+    for record in records:
+        record["candidate_id"] = candidate_id
+        if record.get("verdict") == "chain":
+            record["verdict"] = "candidate"
+        else:
+            record["verdict"] = "unknown"
+    return records
+
+
 def extract_candidate_evidence(
     candidate_id: str,
     *,
@@ -149,6 +219,9 @@ def extract_candidate_evidence(
         "file_model": [],
         "sql_context": [],
         "state_flow": [],
+        "type_juggling": [],
+        "closure": [],
+        "chain_synth": [],
     }
     if source is None and not line_text:
         return out
@@ -157,4 +230,7 @@ def extract_candidate_evidence(
     out["file_model"] = _file_model(candidate_id, source_text, line_text)
     out["sql_context"] = _sql_context(candidate_id, source_text, line_text, san)
     out["state_flow"] = _state_flow(candidate_id, line_text, sink_line)
+    out["type_juggling"] = _type_juggling(candidate_id, line_text)
+    out["closure"] = _closure(candidate_id, source_text, line_text)
+    out["chain_synth"] = _chain_synth(candidate_id, source_text, line_text)
     return out

@@ -22,6 +22,9 @@ ARTIFACT_GLOBS = (
     "cog4/state_flow.jsonl",
     "cog3/type_juggling.jsonl",
     "cog4/nonce_graph.jsonl",
+    "cog4/type_juggling.jsonl",
+    "cog5/closure.jsonl",
+    "cog5/chain_synth.jsonl",
 )
 
 
