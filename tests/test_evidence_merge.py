@@ -185,3 +185,47 @@ def test_wiring_emits_type_juggling_and_closure_artifacts(tmp_path: Path, monkey
     modules = {entry["module"] for entry in slice_record["evidence"]["entries"]}
     assert "cog4/type_juggling" in modules
     assert "cog5/closure" in modules
+
+
+def test_wiring_emits_sibling_and_variant_artifacts(tmp_path: Path, monkeypatch) -> None:
+    for env in (
+        "WP_AUDIT_ACTOR_LATTICE_REGISTRATION_SOLVER",
+        "WP_AUDIT_GUARD_DOMINANCE_PROVER",
+        "WP_AUDIT_ACTIVE_LEARNING_TRIAGE_SLICE",
+        "WP_AUDIT_HOOK_MEDIATED_SUMMARIES",
+    ):
+        monkeypatch.delenv(env, raising=False)
+    monkeypatch.setenv("WP_AUDIT_ACTIVE_LEARNING_TRIAGE_SLICE", "1")
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    (workspace / "handlers.php").write_text(
+        "<?php\n"
+        "function ajax_update_post() {\n"
+        "  if (!current_user_can('edit_posts')) { return; }\n"
+        "  update_option('x', $_POST['x']);\n"
+        "}\n"
+        "function rest_update_post() {\n"
+        "  update_option('x', $_POST['x']);\n"
+        "}\n",
+        encoding="utf-8",
+    )
+    out_dir = tmp_path / "out"
+    (out_dir / "cog6").mkdir(parents=True)
+    (out_dir / "cog6" / "survivors.jsonl").write_text(
+        json.dumps({
+            "candidate_id": "cand-rest-1",
+            "file_path": "handlers.php",
+            "line_start": 7,
+            "sink_type": "update_option('x', $_POST['x']);",
+            "vulnerability_type": "arbitrary_options_update",
+            "auth_context": "unknown",
+        }) + "\n",
+        encoding="utf-8",
+    )
+    summary = SimpleNamespace(artifacts={}, counts={}, plugin_slug="sibling-fixture")
+    wire_optional_evidence(out_dir=out_dir, workspace=workspace, summary=summary)
+    assert summary.counts["sibling_diff_records"] >= 1
+    assert summary.counts["variant_miner_records"] >= 1
+    slice_record = json.loads(Path(summary.artifacts["triage_slices"]).read_text().splitlines()[0])
+    modules = {entry["module"] for entry in slice_record["evidence"]["entries"]}
+    assert "cog5/sibling_diff" in modules

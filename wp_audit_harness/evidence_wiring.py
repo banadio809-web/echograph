@@ -390,6 +390,7 @@ def wire_optional_evidence(
         detector_records: dict[str, list[dict[str, Any]]] = {
             "value_domain": [], "file_model": [], "sql_context": [], "state_flow": [],
             "type_juggling": [], "closure": [], "chain_synth": [],
+            "sibling_diff": [], "variant_miner": [],
         }
         for candidate in candidates:
             source, file_path = _read_source(workspace, candidate)
@@ -446,7 +447,7 @@ def wire_optional_evidence(
         for family, records in detector_records.items():
             if not records:
                 continue
-            subdir = "cog5" if family in {"closure", "chain_synth"} else "cog4"
+            subdir = "cog5" if family in {"closure", "chain_synth", "sibling_diff", "variant_miner"} else "cog4"
             artifact_path = out_dir / subdir / f"{family}.jsonl"
             _write_jsonl(artifact_path, records)
             summary.artifacts[family] = str(artifact_path)

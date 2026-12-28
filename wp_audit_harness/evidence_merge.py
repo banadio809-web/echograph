@@ -25,6 +25,8 @@ ARTIFACT_GLOBS = (
     "cog4/type_juggling.jsonl",
     "cog5/closure.jsonl",
     "cog5/chain_synth.jsonl",
+    "cog5/sibling_diff.jsonl",
+    "cog5/variant_miner.jsonl",
 )
 
 

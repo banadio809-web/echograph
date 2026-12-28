@@ -138,11 +138,11 @@ def _type_juggling(candidate_id: str, line_text: str) -> list[dict[str, Any]]:
 
     records: list[dict[str, Any]] = []
     helper = None
-    if re.search(r"hash_equals\s*\(", line_text):
+    if re.search(r"\bhash_equals\s*\(", line_text):
         helper = "hash_equals"
-    elif re.search(r"strcmp\s*\(", line_text):
+    elif re.search(r"\bstrcmp\s*\(", line_text):
         helper = "strcmp"
-    elif re.search(r"in_array\s*\(", line_text):
+    elif re.search(r"\bin_array\s*\(", line_text):
         helper = "in_array"
     loose = re.search(r"(==|!=)(?!=)", line_text)
     if helper is None and not loose:
@@ -185,11 +185,11 @@ def _chain_synth(candidate_id: str, source: str, line_text: str) -> list[dict[st
         primitives.append("option_write:users_can_register")
     if "default_role" in line_text:
         primitives.append("option_write:default_role")
-    if re.search(r"(move_uploaded_file|wp_handle_upload|media_handle_upload)\s*\(", line_text):
+    if re.search(r"\b(move_uploaded_file|wp_handle_upload|media_handle_upload)\s*\(", line_text):
         primitives.append("php_upload")
-    if re.search(r"(unlink|wp_delete_file)\s*\(", line_text) and ("wp-config" in source or "critical" in line_text.lower()):
+    if re.search(r"\b(unlink|wp_delete_file)\s*\(", line_text) and ("wp-config" in source or "critical" in line_text.lower()):
         primitives.append("file_delete:critical_config")
-    if re.search(r"unserialize\s*\(", line_text):
+    if re.search(r"\bunserialize\s*\(", line_text):
         primitives.append("unserialize")
     if not primitives:
         return []
@@ -201,6 +201,84 @@ def _chain_synth(candidate_id: str, source: str, line_text: str) -> list[dict[st
         else:
             record["verdict"] = "unknown"
     return records
+
+
+def _scan_handlers(source: str) -> list[dict[str, Any]]:
+    lines = source.splitlines()
+    handlers: list[dict[str, Any]] = []
+    idx = 0
+    while idx < len(lines):
+        match = re.search(r"\bfunction\s+([A-Za-z_]\w*)\s*\(", lines[idx])
+        if not match:
+            idx += 1
+            continue
+        name = match.group(1)
+        start_line = idx + 1
+        depth = 0
+        body_lines: list[str] = []
+        seen_open = False
+        while idx < len(lines):
+            line = lines[idx]
+            body_lines.append(line)
+            depth += line.count("{") - line.count("}")
+            if "{" in line:
+                seen_open = True
+            idx += 1
+            if seen_open and depth <= 0:
+                break
+        body = "\n".join(body_lines)
+        guards: list[str] = []
+        if "current_user_can" in body:
+            guards.append("capability")
+        if re.search(r"wp_verify_nonce|check_ajax_referer|check_admin_referer", body):
+            guards.append("nonce")
+        if re.search(r"get_current_user_id|post_author|get_post_field", body):
+            guards.append("ownership")
+        lowered = name.lower()
+        if any(token in lowered for token in ("create", "update", "delete", "save")):
+            operation = "crud"
+        else:
+            tokens = [t for t in re.split(r"_+", lowered) if t not in {"wp", "ajax", "nopriv", "rest", "handler", "callback"}]
+            operation = tokens[-1] if tokens else lowered
+        handlers.append({
+            "name": name,
+            "operation": operation,
+            "guards": guards,
+            "start_line": start_line,
+            "end_line": start_line + len(body_lines) - 1,
+        })
+    return handlers
+
+
+def _enclosing_handler(handlers: list[dict[str, Any]], sink_line: int) -> dict[str, Any] | None:
+    for handler in handlers:
+        if int(handler["start_line"]) <= sink_line <= int(handler["end_line"]):
+            return handler
+    return None
+
+
+def _sibling_variant_evidence(candidate_id: str, source: str, sink_line: int) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    from cog5_agent.sibling_diff import compare_siblings
+    from wp_audit_harness.variant_miner import mine_patch_variants
+
+    handlers = _scan_handlers(source)
+    current = _enclosing_handler(handlers, sink_line)
+    if current is None:
+        return [], []
+    siblings = [
+        r for r in compare_siblings(handlers)
+        if r.get("handler") == current.get("name")
+    ]
+    for record in siblings:
+        record["candidate_id"] = candidate_id
+    variants = [
+        r for r in mine_patch_variants(handlers)
+        if r.get("function") == current.get("name")
+    ]
+    for record in variants:
+        record["candidate_id"] = candidate_id
+        record["verdict"] = "candidate" if record.get("status") == "candidate" else "unknown"
+    return siblings, variants
 
 
 def extract_candidate_evidence(
@@ -222,6 +300,8 @@ def extract_candidate_evidence(
         "type_juggling": [],
         "closure": [],
         "chain_synth": [],
+        "sibling_diff": [],
+        "variant_miner": [],
     }
     if source is None and not line_text:
         return out
@@ -233,4 +313,7 @@ def extract_candidate_evidence(
     out["type_juggling"] = _type_juggling(candidate_id, line_text)
     out["closure"] = _closure(candidate_id, source_text, line_text)
     out["chain_synth"] = _chain_synth(candidate_id, source_text, line_text)
+    siblings, variants = _sibling_variant_evidence(candidate_id, source_text, sink_line)
+    out["sibling_diff"] = siblings
+    out["variant_miner"] = variants
     return out
