@@ -800,6 +800,7 @@ def _pipeline_config_hash(config: PipelineConfig) -> str:
             "WP_AUDIT_SANITIZER_CONTEXT_VALUE_DOMAIN",
             "WP_AUDIT_UPLOAD_EXECUTABILITY_PATH_MODEL",
             "WP_AUDIT_SQL_QUERY_CONTEXT_SOLVER",
+            "WP_AUDIT_SECOND_ORDER_STATE_FLOW",
         )
     }
     root = _repo_root()
@@ -981,6 +982,7 @@ def _run_pipeline(config: PipelineConfig, storage: StorageContext) -> PipelineSu
     from cog4_gates.value_domain import feature_enabled as _value_domain_feature_enabled
     from cog4_gates.file_model import feature_enabled as _file_model_feature_enabled
     from cog4_gates.sql_context import feature_enabled as _sql_context_feature_enabled
+    from cog3_graph.state_flow import feature_enabled as _state_flow_feature_enabled
     from .triage import feature_enabled as _triage_feature_enabled
 
     run_state.manifest["execution"].update(
@@ -1000,6 +1002,7 @@ def _run_pipeline(config: PipelineConfig, storage: StorageContext) -> PipelineSu
         sanitizer_context_value_domain=_value_domain_feature_enabled(),
         upload_executability_path_model=_file_model_feature_enabled(),
         sql_query_context_solver=_sql_context_feature_enabled(),
+        second_order_state_flow=_state_flow_feature_enabled(),
     )
     root = _repo_root()
     stub_contract = json.loads(
