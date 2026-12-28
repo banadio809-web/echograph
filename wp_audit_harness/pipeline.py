@@ -798,6 +798,7 @@ def _pipeline_config_hash(config: PipelineConfig) -> str:
             "WP_AUDIT_NONCE_EXPOSURE_GRAPH",
             "WP_AUDIT_MASS_ASSIGNMENT_KEY_CONTROL",
             "WP_AUDIT_SANITIZER_CONTEXT_VALUE_DOMAIN",
+            "WP_AUDIT_UPLOAD_EXECUTABILITY_PATH_MODEL",
         )
     }
     root = _repo_root()
@@ -977,6 +978,7 @@ def _run_pipeline(config: PipelineConfig, storage: StorageContext) -> PipelineSu
     from cog4_gates.nonce_exposure import feature_enabled as _nonce_feature_enabled
     from cog4_gates.mass_assignment import feature_enabled as _mass_feature_enabled
     from cog4_gates.value_domain import feature_enabled as _value_domain_feature_enabled
+    from cog4_gates.file_model import feature_enabled as _file_model_feature_enabled
     from .triage import feature_enabled as _triage_feature_enabled
 
     run_state.manifest["execution"].update(
@@ -994,6 +996,7 @@ def _run_pipeline(config: PipelineConfig, storage: StorageContext) -> PipelineSu
         nonce_exposure_graph=_nonce_feature_enabled(),
         mass_assignment_key_control=_mass_feature_enabled(),
         sanitizer_context_value_domain=_value_domain_feature_enabled(),
+        upload_executability_path_model=_file_model_feature_enabled(),
     )
     root = _repo_root()
     stub_contract = json.loads(
