@@ -265,6 +265,7 @@ def wire_optional_evidence(
     from cog4_gates.nonce_exposure import analyze_workspace as analyze_nonce_graph, feature_enabled as nonce_enabled
     from cog4_gates.mass_assignment import analyze_workspace as analyze_mass_assignment, feature_enabled as mass_enabled
     from wp_audit_harness.triage import attribute_sink_line, build_slice, feature_enabled as triage_enabled
+    from wp_audit_harness.evidence_merge import merge_slices_with_artifacts, summarize_evidence, write_evidence_bundle
 
     actor_records = None
     if actor_enabled() and workspace is not None and workspace.is_dir():
@@ -388,6 +389,12 @@ def wire_optional_evidence(
         for candidate in candidates:
             source, file_path = _read_source(workspace, candidate)
             sink_line = int(candidate.get("line_start") or candidate.get("line") or 0)
+            sink_expr = str(candidate.get("sink_type") or candidate.get("sink_symbol") or "")
+            if source is not None and sink_line > 0:
+                sink_line = int(attribute_sink_line(
+                    source, sink_line, sink_expr=sink_expr,
+                    code_slice=str(candidate.get("code_slice") or candidate.get("snippet") or ""),
+                ).get("line") or sink_line)
             enriched = dict(candidate)
             if enriched.get("auth_context") in {None, "", "unknown"} and actor_records:
                 actor, entrypoint_evidence = _infer_actor_for_candidate(
@@ -414,8 +421,17 @@ def wire_optional_evidence(
             if slice_record.get("actor") == "unknown":
                 unknown_actor += 1
             slices.append(slice_record)
+        slices = merge_slices_with_artifacts(out_dir, slices)
         slice_path = out_dir / "cog6" / "triage_slices.jsonl"
         _write_jsonl(slice_path, slices)
         summary.artifacts["triage_slices"] = str(slice_path)
         summary.counts["triage_slices"] = len(slices)
         summary.counts["triage_unknown_actor"] = unknown_actor
+        evidence_counts = summarize_evidence(slices)
+        if evidence_counts["candidates"]:
+            bundle_path = write_evidence_bundle(out_dir, slices)
+            summary.artifacts["evidence_bundle"] = str(bundle_path)
+            summary.counts["evidence_merge_candidates"] = evidence_counts["candidates"]
+            summary.counts["evidence_merge_entries"] = evidence_counts["entries"]
+            summary.counts["evidence_merge_kills"] = evidence_counts["kills"]
+            summary.counts["evidence_merge_unknowns"] = evidence_counts["unknowns"]
