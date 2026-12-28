@@ -168,7 +168,7 @@ def _sink_validity_flags(source: str | None, sink_line: int, sink_expr: str, cod
         flags.append("option_key_literal")
     # Internal paths and framework-owned option keys are common false positives.
     if re.search(r"\b(?:file_get_contents|readfile|fopen|file_put_contents|fwrite|unlink|wp_delete_file)\s*\(", combined):
-        if any(const in combined for const in ("ABSPATH", "WP_CONTENT_DIR", "WP_PLUGIN_DIR", "__DIR__", "dirname(__FILE__)", "A2OPT_DIR")):
+        if any(const in combined for const in ("ABSPATH", "WP_CONTENT_DIR", "WP_PLUGIN_DIR", "__DIR__", "__FILE__", "dirname(__FILE__)", "plugin_dir_path", "plugin_dir_url", "A2OPT_DIR")):
             flags.append("internal_constant_file_path")
         elif not re.search(r"\$_(?:GET|POST|REQUEST|FILES|COOKIE|SERVER)\b", combined) and "$" in combined and not re.search(r"\$_(?:GET|POST|REQUEST|FILES|COOKIE|SERVER)\b", text[-4000:]):
             flags.append("no_request_file_source")
