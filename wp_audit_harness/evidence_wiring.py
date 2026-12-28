@@ -264,7 +264,7 @@ def wire_optional_evidence(
     from cog4_gates.guard_prover import feature_enabled as guard_enabled, prove_guard_dominance
     from cog4_gates.nonce_exposure import analyze_workspace as analyze_nonce_graph, feature_enabled as nonce_enabled
     from cog4_gates.mass_assignment import analyze_workspace as analyze_mass_assignment, feature_enabled as mass_enabled
-    from wp_audit_harness.triage import build_slice, feature_enabled as triage_enabled
+    from wp_audit_harness.triage import attribute_sink_line, build_slice, feature_enabled as triage_enabled
 
     actor_records = None
     if actor_enabled() and workspace is not None and workspace.is_dir():
@@ -326,6 +326,14 @@ def wire_optional_evidence(
             )
             source, file_path = _read_source(workspace, candidate)
             sink_line = int(candidate.get("line_start") or candidate.get("line") or 0)
+            if source is not None and sink_line > 0:
+                attribution = attribute_sink_line(
+                    source,
+                    sink_line,
+                    sink_expr=str(candidate.get("sink_type") or candidate.get("sink_symbol") or ""),
+                    code_slice=str(candidate.get("code_slice") or candidate.get("snippet") or ""),
+                )
+                sink_line = int(attribution.get("line") or sink_line)
             if source is None or sink_line <= 0:
                 record = {
                     "schema_version": "1.0.0",
