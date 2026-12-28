@@ -801,6 +801,11 @@ def _pipeline_config_hash(config: PipelineConfig) -> str:
             "WP_AUDIT_UPLOAD_EXECUTABILITY_PATH_MODEL",
             "WP_AUDIT_SQL_QUERY_CONTEXT_SOLVER",
             "WP_AUDIT_SECOND_ORDER_STATE_FLOW",
+            "WP_AUDIT_TYPE_JUGGLING_ORACLE",
+            "WP_AUDIT_CLOSURE_COMPLETENESS_SOLVER",
+            "WP_AUDIT_CHAIN_SYNTHESIZER",
+            "WP_AUDIT_SIBLING_ASYMMETRY",
+            "WP_AUDIT_PATCH_VARIANT_MINER",
         )
     }
     root = _repo_root()
@@ -983,6 +988,11 @@ def _run_pipeline(config: PipelineConfig, storage: StorageContext) -> PipelineSu
     from cog4_gates.file_model import feature_enabled as _file_model_feature_enabled
     from cog4_gates.sql_context import feature_enabled as _sql_context_feature_enabled
     from cog3_graph.state_flow import feature_enabled as _state_flow_feature_enabled
+    from cog4_gates.type_juggling import feature_enabled as _type_juggling_feature_enabled
+    from cog5_agent.closure import feature_enabled as _closure_feature_enabled
+    from cog5_agent.chain_synth import feature_enabled as _chain_feature_enabled
+    from cog5_agent.sibling_diff import feature_enabled as _sibling_feature_enabled
+    from .variant_miner import feature_enabled as _variant_feature_enabled
     from .triage import feature_enabled as _triage_feature_enabled
 
     run_state.manifest["execution"].update(
@@ -1003,6 +1013,11 @@ def _run_pipeline(config: PipelineConfig, storage: StorageContext) -> PipelineSu
         upload_executability_path_model=_file_model_feature_enabled(),
         sql_query_context_solver=_sql_context_feature_enabled(),
         second_order_state_flow=_state_flow_feature_enabled(),
+        type_juggling_oracle=_type_juggling_feature_enabled(),
+        closure_completeness_solver=_closure_feature_enabled(),
+        chain_to_compromise_synthesizer=_chain_feature_enabled(),
+        sibling_handler_asymmetry=_sibling_feature_enabled(),
+        patch_variant_miner=_variant_feature_enabled(),
     )
     root = _repo_root()
     stub_contract = json.loads(
