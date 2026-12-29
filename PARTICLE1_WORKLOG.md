@@ -68,6 +68,34 @@ Artifacts:
    obligation + score.
 4. Closure/proof binding and EV ranking on joined signals.
 5. Expand read-side IDOR / business-logic / diff / clone layers.
+6. Implement Plan 05 TaintMap trie, Plan 08 escaping state, Plan 09 mixed-context
+   template engine (DONE: items 1-4).
+7. Integrate new gates into pipeline via feature flags.
+8. Measure EchoGraph against L01-L20 frontier sample for precision/recall.
+
+### [2026-12-29] P0 Gap Implementations (items 1-4)
+- `cog4_gates/artifact_ledger.py`: content-addressed SQLite/DuckDB ledger with
+  plugin version history, file-level fingerprints, library dedup index (shared
+  vendored libs), bulk shared-file detection across zips. CLI for add/history.
+- `cog4_gates/escaping_state.py`: per-variable escape state machine (WP_SLASHED,
+  RAW_BODY, ESC_SQL_ESCAPED, UNSLASHED, etc.) seeded from superglobals, transitions
+  on wp_unslash/stripslashes/esc_sql, wp_unslash preservation detection for SQL
+  sinks, REST body provenance (RAW_BODY vs WP_SLASHED seeding).
+- `cog4_gates/taint_map.py`: per-leaf taint-map trie with PHP key normalization
+  ("1"=="01", empty->wildcard), wildcard children, depth-8 cap, 256-node budget
+  collapse to summary, key_injection detection for update_option sinks.
+- `cog4_gates/template_engine.py`: mixed-context concat builder, double-escape
+  detection (redundant vs cross-context misuse), esc_sql tracker matrix.
+- `tests/test_template_engine.py`: 39 passing tests covering all 4 modules.
+- Full suite: 988 passed, 3 skipped, 69 subtests.
+
+### [2026-12-29] Merge + push
+- Verified repo sync (git pull, commit 2063956, push). Working tree clean.
+- Committed 161 files (cog2/cog3/cog4/cog7 work, wp-audit-utility PHP engine,
+  echospider daemon/workers, tests).
+- Added node_modules/vendor to .gitignore (commit 829cbfe, pushed).
+- Implemented items 1-4 with 39 new tests (commit faf8abc, pushed).
+- Repo now at commit faf8abc, fully synced with origin/main.
 
 ## Coordination note
 Junie maintains `JUNIE_WORKLOG.md`; this file records Particle-1 handoffs.
