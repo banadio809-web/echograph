@@ -25,3 +25,7 @@ scan-50k*.jsonl
 # Package managers (generated)
 node_modules/
 vendor/
+
+# DuckDB binary database (rebuild with tools/migrate_sqlite_to_duckdb.py)
+duckdb/*.duckdb
+duckdb/*.duckdb.wal
