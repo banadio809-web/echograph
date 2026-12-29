@@ -83,8 +83,10 @@ def test_rest_return_true_anonymous_and_missing_callback_flagged_distinctly(tmp_
     assert open_rec["permission_callback"] == "__return_true"
     assert open_rec["unknown_reason"] is None
 
+    # WP_REST_Server::dispatch only enforces permission_callback when it is
+    # non-empty, so a route registered without one is public (not UNKNOWN).
     missing_rec = by_route["demo/v1::/missing"]
-    assert missing_rec["min_actor"] == UNKNOWN
+    assert missing_rec["min_actor"] == ANONYMOUS
     assert missing_rec["unknown_reason"] == "rest_permission_callback_missing"
 
     admin_rec = by_route["demo/v1::/admin"]

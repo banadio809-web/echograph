@@ -359,13 +359,21 @@ def _assign_hook_actor(hook: str, callback: str, callback_ref: dict[str, Any]) -
 def _assign_rest_actor(options_expr: str) -> tuple[str, str | None, str, str | None]:
     m = re.search(r"['\"]permission_callback['\"]\s*=>\s*(.*)", options_expr, re.S)
     if not m:
-        return "", None, UNKNOWN, "rest_permission_callback_missing"
+        # WP_REST_Server::dispatch only runs the permission check when
+        # permission_callback is non-empty: `! empty( $handler['permission_callback'] )`.
+        # A route registered without one is therefore PUBLIC (WP 5.5+ also emits a
+        # _doing_it_wrong notice, but access is still allowed).
+        return "", None, ANONYMOUS, "rest_permission_callback_missing"
     expr = m.group(1).split(",", 1)[0].strip().rstrip("])} \n\t")
     literal = _strip_quotes(expr)
     if literal == "__return_true":
         return expr, literal, ANONYMOUS, None
     if literal == "__return_false":
         return expr, literal, UNKNOWN, "rest_permission_callback_denied"
+    if literal in ("", "null", "NULL"):
+        # Empty permission_callback is skipped by the dispatch `! empty()` check
+        # -> the route is public.
+        return expr, literal, ANONYMOUS, "rest_permission_callback_empty"
     cap_match = re.search(r"current_user_can\s*\(\s*['\"]([^'\"]+)['\"]", expr)
     if cap_match and cap_match.group(1) in CAP_ACTORS:
         actor = CAP_ACTORS[cap_match.group(1)]
