@@ -25,6 +25,7 @@ cog4-gates = "cog4_gates.cli:main"
 cog5-agent = "cog5_agent.cli:main"
 cog6-export = "cog6_export.__main__:main"
 npm-leg = "npm_leg.__main__:main"
+echospider-pipeline = "cog7_seven.echospider_pipeline:main"
 
 [tool.setuptools]
 include-package-data = false
@@ -39,6 +40,7 @@ include = [
     "cog4_gates*",
     "cog5_agent*",
     "cog6_export*",
+    "cog7_seven*",
     "npm_leg*",
     "scope*",
     "php_worker",

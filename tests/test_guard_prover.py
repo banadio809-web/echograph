@@ -50,6 +50,35 @@ def test_ignored_nonce_verify_does_not_kill_but_check_admin_referer_terminates()
     assert proof_terminating["verdict"] == "dominating_guard"
 
 
+def test_conditional_nonce_call_does_not_dominate_sink() -> None:
+    source = "\n".join([
+        "<?php",
+        "function handler() {",
+        "  if ( isset($_POST['nonce']) ) {",
+        "    check_ajax_referer('save', 'nonce');",
+        "  }",
+        "  update_option('x', $_POST['value']);",
+        "}",
+    ])
+    proof = _prove(source, 6)
+    assert proof["verdict"] == "no_dominating_guard"
+    assert proof["ineffective_guards"][0]["reason"] == "conditional_nonce_check"
+
+
+def test_conditional_nonce_call_dominates_sink_in_same_branch() -> None:
+    source = "\n".join([
+        "<?php",
+        "function handler() {",
+        "  if ( isset($_POST['nonce']) ) {",
+        "    check_ajax_referer('save', 'nonce');",
+        "    update_option('x', $_POST['value']);",
+        "  }",
+        "}",
+    ])
+    proof = _prove(source, 5)
+    assert proof["verdict"] == "dominating_guard"
+
+
 def test_guard_after_sink_and_dead_branch_do_not_kill() -> None:
     after = "<?php\nupdate_option('x', $_POST['v']);\nif (!current_user_can('manage_options')) { return; }"
     proof_after = _prove(after, 2)

@@ -65,12 +65,15 @@ def test_wire_optional_evidence_builds_actor_guard_and_triage_artifacts(tmp_path
     assert Path(summary.artifacts["guard_proofs"]).is_file()
     proofs = [json.loads(line) for line in Path(summary.artifacts["guard_proofs"]).read_text().splitlines() if line.strip()]
     assert proofs[0]["verdict"] == "dominating_guard"
+    assert proofs[0]["sink_line"] == 8
     assert summary.counts["guard_proof_dominating"] == 1
     assert Path(summary.artifacts["triage_slices"]).is_file()
     assert summary.counts["triage_slices"] == 1
     assert summary.counts["triage_unknown_actor"] == 0
     slice_record = json.loads(Path(summary.artifacts["triage_slices"]).read_text().splitlines()[0])
     assert slice_record["actor"] == "anonymous"
+    assert slice_record["sink_evidence"]["line"] == 8
+    assert "update_option" in slice_record["sink_evidence"]["snippet"]
 
 
 def test_pipeline_records_flags_and_actor_lattice(tmp_path: Path, monkeypatch) -> None:
@@ -165,7 +168,8 @@ def test_actor_inference_follows_helper_callers_through_summaries(tmp_path: Path
         "<?php\n"
         "add_action('wp_ajax_nopriv_x', 'entry_handler');\n"
         "function entry_handler() { helper_run(); }\n"
-        "function helper_run() { update_option('k', $_POST['v']); }\n",
+        "function helper_run() { update_option('k', $_POST['v']); }\n"
+        "\n",
         encoding="utf-8",
     )
     out_dir = tmp_path / "out"
@@ -184,6 +188,8 @@ def test_actor_inference_follows_helper_callers_through_summaries(tmp_path: Path
     slice_record = json.loads(Path(summary.artifacts["triage_slices"]).read_text().splitlines()[0])
     assert slice_record["actor"] == "anonymous"
     assert slice_record["entrypoint_evidence"]["resolution_path"][0] == "entry_handler"
+    assert slice_record["sink_evidence"]["line"] == 4
+    assert "update_option" in slice_record["sink_evidence"]["snippet"]
 
 
 def test_wire_optional_evidence_builds_nonce_graph(tmp_path: Path, monkeypatch) -> None:

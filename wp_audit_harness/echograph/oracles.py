@@ -7,6 +7,7 @@ compares variants before any verdict.
 """
 from __future__ import annotations
 
+import json
 import re
 from typing import Any
 
@@ -90,7 +91,19 @@ def html_oracle(html: str, token: str) -> dict[str, Any]:
 
 
 def state_oracle(before: dict[str, Any], after: dict[str, Any],
-                 key: str) -> dict[str, Any]:
-    return {"oracle": "state", "key": key,
-            "changed": before.get(key) != after.get(key),
-            "before": before.get(key), "after": after.get(key)}
+                 key: str, expected_token: str | None = None
+                 ) -> dict[str, Any]:
+    before_value = before.get(key)
+    after_value = after.get(key)
+    changed = before_value != after_value
+    serialized_after = json.dumps(
+        after_value, sort_keys=True, ensure_ascii=False, default=str)
+    token_present = bool(
+        expected_token and expected_token in serialized_after)
+    effect_supported = bool(changed and token_present)
+    status = ("supported" if effect_supported else
+              "unchanged" if not changed else "changed_without_expected_token")
+    return {"oracle": "state", "key": key, "status": status,
+            "changed": changed, "token_present": token_present,
+            "effect_supported": effect_supported,
+            "before": before_value, "after": after_value}

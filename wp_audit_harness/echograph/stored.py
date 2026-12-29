@@ -18,6 +18,7 @@ storage_write with the token. Reach plus control plus chain.
 from __future__ import annotations
 
 import hashlib
+import html
 import http.cookiejar
 import json
 import re
@@ -26,29 +27,44 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 from typing import Any
+from urllib.request import HTTPRedirectHandler
 
 from .provenance import ProvenanceLedger
 from .runner import _events_since, derive_template, token_entries
-from .safety import SafetyGovernor
+from .safety import ResourceCaps, SafetyError, SafetyGovernor
 
 BREAKOUT = {"tag_breakout", "script_context"}
 CONTAINED = {"text_node", "escaped", "attribute_context"}
 
 
+class _NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, new_url):
+        return None
+
+
 class WpSession:
     """Minimal cookie session for the local sandbox only."""
 
-    def __init__(self, base_url: str, timeout: float = 15.0):
+    def __init__(self, base_url: str, timeout: float = 15.0,
+                 max_response_bytes: int = 1024 * 1024):
         SafetyGovernor().check_target(base_url)
+        parsed = urllib.parse.urlsplit(base_url)
+        if (parsed.username or parsed.password or parsed.query
+                or parsed.fragment or timeout <= 0 or timeout > 60
+                or max_response_bytes <= 0):
+            raise SafetyError("unsafe sandbox URL or request timeout")
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
+        self.max_response_bytes = max_response_bytes
         self.jar = http.cookiejar.CookieJar()
         self.opener = urllib.request.build_opener(
-            urllib.request.HTTPCookieProcessor(self.jar))
+            urllib.request.HTTPCookieProcessor(self.jar), _NoRedirect())
 
     def _request(self, method: str, path: str,
                  params: dict[str, str] | None = None):
+        path = SafetyGovernor().check_local_path(path)
         url = self.base_url + path
+        SafetyGovernor().check_target(url)
         data = None
         headers = {"User-Agent": "EchoGraph/0.6"}
         if method == "POST":
@@ -60,10 +76,15 @@ class WpSession:
         try:
             with self.opener.open(request,
                                   timeout=self.timeout) as resp:
-                return resp.status, resp.read().decode(
-                    "utf-8", "replace")
+                body = resp.read(self.max_response_bytes + 1)
+                if len(body) > self.max_response_bytes:
+                    raise SafetyError("sandbox response byte cap exceeded")
+                return resp.status, body.decode("utf-8", "replace")
         except urllib.error.HTTPError as exc:
-            return exc.code, exc.read().decode("utf-8", "replace")
+            body = exc.read(self.max_response_bytes + 1)
+            if len(body) > self.max_response_bytes:
+                raise SafetyError("sandbox error response byte cap exceeded")
+            return exc.code, body.decode("utf-8", "replace")
 
     def get(self, path: str):
         return self._request("GET", path)
@@ -81,14 +102,32 @@ class WpSession:
                    for c in self.jar)
 
 
-def harvest_nonce(html: str) -> str | None:
-    match = re.search(
-        r'name="_wpnonce"[^>]*value="([^"]+)"', html)
-    if match:
-        return match.group(1)
-    match = re.search(
-        r'value="([^"]+)"[^>]*name="_wpnonce"', html)
-    return match.group(1) if match else None
+def harvest_nonce(document: str,
+                  field_name: str = "_wpnonce") -> str | None:
+    if not re.fullmatch(r"[A-Za-z0-9_.\[\]-]{1,128}", field_name):
+        return None
+    for tag in re.findall(r"<input\b[^>]*>", document, flags=re.IGNORECASE):
+        attributes = {}
+        for match in re.finditer(
+                r"([A-Za-z_:][-A-Za-z0-9_:.]*)\s*=\s*"
+                r"(['\"])(.*?)\2", tag, flags=re.IGNORECASE):
+            attributes[match.group(1).lower()] = html.unescape(match.group(3))
+        if attributes.get("name") == field_name and attributes.get("value"):
+            return attributes["value"]
+    return None
+
+
+def recipe_nonce_parameter(hypothesis: dict[str, Any]) -> str:
+    recipe = (hypothesis.get("request_recipe")
+              or (hypothesis.get("genome_constraints") or {}).get(
+                  "request_recipe")
+              or (hypothesis.get("manifest") or {}).get("request_recipe")
+              or {})
+    authentication = recipe.get("authentication") or {}
+    nonce = authentication.get("nonce") or {}
+    parameter = str(nonce.get("parameter") or "_wpnonce")
+    return (parameter if re.fullmatch(
+        r"[A-Za-z0-9_.\[\]-]{1,128}", parameter) else "_wpnonce")
 
 
 def _storage_events(events, kind, chain):
@@ -111,7 +150,9 @@ def _token_in_events(events, token):
 
 
 def _write_read(hypothesis, session, template, parameter, chain,
-                ledger, path, offset, reader_path, entry, value):
+                ledger, path, offset, reader_path, entry, value,
+                max_event_bytes=8 * 1024 * 1024,
+                max_response_bytes=1024 * 1024):
     """One writer request plus one reader request.
 
     Harvests a fresh form nonce from the reader page before
@@ -119,18 +160,25 @@ def _write_read(hypothesis, session, template, parameter, chain,
     run record plus the new events offset.
     """
     started = time.time()
+    nonce_parameter = recipe_nonce_parameter(hypothesis)
     status, page = session.get(reader_path)
-    _, offset = _events_since(path, offset)
-    nonce = harvest_nonce(page)
+    if max(len(page.encode("utf-8")), 0) > max_response_bytes:
+        raise SafetyError("sandbox response byte cap exceeded")
+    _, offset = _events_since(path, offset, max_event_bytes)
+    nonce = harvest_nonce(page, nonce_parameter)
     params = dict(template["params"])
     params[parameter] = value
     if nonce:
-        params["_wpnonce"] = nonce
+        params[nonce_parameter] = nonce
     writer_status, writer_body = session.post(
         template["path"], params)
-    writer_events, offset = _events_since(path, offset)
+    if max(len(writer_body.encode("utf-8")), 0) > max_response_bytes:
+        raise SafetyError("sandbox response byte cap exceeded")
+    writer_events, offset = _events_since(path, offset, max_event_bytes)
     reader_status, reader_body = session.get(reader_path)
-    reader_events, offset = _events_since(path, offset)
+    if max(len(reader_body.encode("utf-8")), 0) > max_response_bytes:
+        raise SafetyError("sandbox response byte cap exceeded")
+    reader_events, offset = _events_since(path, offset, max_event_bytes)
     observations = ledger.observe_events(
         reader_events,
         plugin_slug=str(hypothesis.get("plugin_slug")))
@@ -173,8 +221,16 @@ def run_stored_differential(
         username: str = "eg_subscriber",
         password: str = "eg-sandbox-only",
         session: Any = None,
-        ledger_path: str | Path | None = None) -> dict[str, Any]:
-    SafetyGovernor().check_target(base_url)
+        ledger_path: str | Path | None = None,
+        caps: ResourceCaps | None = None,
+        timeout: float = 15.0) -> dict[str, Any]:
+    governor = SafetyGovernor()
+    governor.check_target(base_url)
+    reader_path = governor.check_local_path(reader_path)
+    caps = caps or ResourceCaps()
+    if timeout <= 0 or timeout > 60:
+        raise SafetyError("request timeout must be between 0 and 60 seconds")
+    governor.check_budget(8, 0, 0, caps)
     template = derive_template(hypothesis)
     parameter = str(hypothesis.get("source_path") or "value")
     chain = list(hypothesis.get("storage_chain") or
@@ -186,18 +242,25 @@ def run_stored_differential(
     for entry in entries.values():
         ledger.issue(str(hypothesis.get("hypothesis_id")), entry)
     if session is None:
-        session = WpSession(base_url)
+        session = WpSession(
+            base_url, timeout=timeout,
+            max_response_bytes=caps.max_response_bytes)
     logged_in = session.login(username, password)
     path = Path(events_path)
-    _, offset = _events_since(path, 0)
+    _, offset = _events_since(path, 0, caps.max_event_bytes)
     runs = []
+    started = time.monotonic()
     for variant in ("benign", "html"):
+        governor.check_budget(2 + 3 * (len(runs) + 1),
+                              time.monotonic() - started, 0, caps)
         run, offset = _write_read(
             hypothesis, session, template, parameter, chain,
             ledger, path, offset, reader_path, entries[variant],
-            str(entries[variant]["value"]))
+            str(entries[variant]["value"]), caps.max_event_bytes,
+            caps.max_response_bytes)
         run["variant"] = variant
         runs.append(run)
+    governor.check_budget(8, time.monotonic() - started, 0, caps)
     obligations = _obligations(hypothesis, runs, logged_in)
     verdict = _verdict(obligations)
     return {
@@ -210,7 +273,13 @@ def run_stored_differential(
         "reader_path": reader_path,
         "storage_chain": chain,
         "template": template,
+        "evidence_boundary": "allowlisted_local_sandbox",
         "runs": runs,
+        "resource_usage": {"executions": 8,
+                           "wall_seconds": round(
+                               time.monotonic() - started, 3),
+                           "max_event_bytes": caps.max_event_bytes,
+                           "max_response_bytes": caps.max_response_bytes},
         "obligations": obligations,
         "verdict": verdict,
     }
@@ -280,7 +349,8 @@ def _verdict(obligations):
 
 
 def _stored_curl_sequence(base_url, template, parameter, value,
-                          reader_path, username):
+                          reader_path, username,
+                          nonce_parameter="_wpnonce"):
     """Human replay sequence. Stored proof needs a logged-in
     session and a harvested nonce, so this is a sequence with a
     cookie jar, not one curl. Sandbox only."""
@@ -288,7 +358,7 @@ def _stored_curl_sequence(base_url, template, parameter, value,
     base = base_url.rstrip("/")
     writer_params = dict(template.get("params") or {})
     writer_params[parameter] = value
-    writer_params["_wpnonce"] = "<harvested-from-reader-page>"
+    writer_params[nonce_parameter] = "<harvested-from-reader-page>"
     parts = ["curl.exe -s -c eg-cookies.txt -b eg-cookies.txt",
              "-X POST", _ps_quote(base + str(template["path"]))]
     for key in sorted(writer_params):
@@ -323,7 +393,9 @@ def replay_stored_minimized(
         password: str = "eg-sandbox-only",
         session: Any = None,
         ledger_path: str | Path | None = None,
-        max_trim_attempts: int = 24) -> dict[str, Any]:
+        max_trim_attempts: int = 24,
+        caps: ResourceCaps | None = None,
+        timeout: float = 15.0) -> dict[str, Any]:
     """O6 for stored hypotheses.
 
     Fresh login, benign control write/read, probe write/read,
@@ -331,7 +403,15 @@ def replay_stored_minimized(
     while the reader echo observation stays in a breakout
     state. The token itself is never trimmed.
     """
-    SafetyGovernor().check_target(base_url)
+    governor = SafetyGovernor()
+    governor.check_target(base_url)
+    reader_path = governor.check_local_path(reader_path)
+    caps = caps or ResourceCaps()
+    if max_trim_attempts < 0 or timeout <= 0 or timeout > 60:
+        raise SafetyError("invalid replay trim or timeout budget")
+    governor.check_budget(8, 0, 0, caps)
+    trim_limit = min(max_trim_attempts,
+                     max(0, (caps.max_executions - 8) // 3))
     if run_result.get("verdict") != "confirmed_candidate":
         raise ValueError(
             "stored replay needs a confirmed_candidate run; got "
@@ -354,38 +434,45 @@ def replay_stored_minimized(
     for entry in entries.values():
         ledger.issue(str(hypothesis.get("hypothesis_id")), entry)
     if session is None:
-        session = WpSession(base_url)
+        session = WpSession(
+            base_url, timeout=timeout,
+            max_response_bytes=caps.max_response_bytes)
     logged_in = session.login(username, password)
     path = Path(events_path)
-    _, offset = _events_since(path, 0)
+    _, offset = _events_since(path, 0, caps.max_event_bytes)
+    started = time.monotonic()
 
     benign_entry = entries["benign"]
     benign, offset = _write_read(
         hypothesis, session, template, parameter, chain, ledger,
         path, offset, reader_path, benign_entry,
-        str(benign_entry["value"]))
+        str(benign_entry["value"]), caps.max_event_bytes,
+        caps.max_response_bytes)
 
     probe_entry = entries["html"]
     token = str(probe_entry["token"])
     value = str(probe_entry["value"])
     probe, offset = _write_read(
         hypothesis, session, template, parameter, chain, ledger,
-        path, offset, reader_path, probe_entry, value)
+        path, offset, reader_path, probe_entry, value,
+        caps.max_event_bytes, caps.max_response_bytes)
     reproduced = bool(set(probe["oracle_states"]) & BREAKOUT)
 
     trim_attempts = []
     chunk = 8
     while (reproduced and chunk >= 1
-           and len(trim_attempts) < max_trim_attempts):
+           and len(trim_attempts) < trim_limit):
         if not value.startswith(token) \
                 or len(value) - chunk <= len(token):
             chunk //= 2
             continue
         candidate = value[:-chunk]
+        governor.check_budget(8 + 3 * (len(trim_attempts) + 1),
+                              time.monotonic() - started, 0, caps)
         attempt, offset = _write_read(
             hypothesis, session, template, parameter, chain,
             ledger, path, offset, reader_path, probe_entry,
-            candidate)
+            candidate, caps.max_event_bytes, caps.max_response_bytes)
         accepted = bool(set(attempt["oracle_states"]) & BREAKOUT)
         trim_attempts.append({
             "value": candidate,
@@ -397,6 +484,9 @@ def replay_stored_minimized(
             probe = attempt
         else:
             chunk //= 2
+
+    governor.check_budget(8 + 3 * len(trim_attempts),
+                          time.monotonic() - started, 0, caps)
 
     benign_contained = bool(
         set(benign["oracle_states"]) & CONTAINED)
@@ -413,6 +503,7 @@ def replay_stored_minimized(
         "mode": "stored_cross_request",
         "reader_path": reader_path,
         "template": template,
+        "evidence_boundary": "allowlisted_local_sandbox",
         "logged_in": logged_in,
         "benign": {
             "parameter": parameter,
@@ -420,7 +511,8 @@ def replay_stored_minimized(
             "oracle_states": benign["oracle_states"],
             "curl_sequence": _stored_curl_sequence(
                 base_url, template, parameter,
-                str(benign_entry["value"]), reader_path, username),
+                str(benign_entry["value"]), reader_path, username,
+                recipe_nonce_parameter(hypothesis)),
         },
         "minimized_probe": {
             "variant": "html",
@@ -431,7 +523,7 @@ def replay_stored_minimized(
             "trim_attempts": trim_attempts,
             "curl_sequence": _stored_curl_sequence(
                 base_url, template, parameter, value,
-                reader_path, username),
+                reader_path, username, recipe_nonce_parameter(hypothesis)),
         },
         "O6": {
             "status": "supported" if o6_supported
@@ -444,6 +536,14 @@ def replay_stored_minimized(
                 if o6_supported else
                 "stored replay did not reproduce contained "
                 "benign plus breakout probe"),
+        },
+        "resource_usage": {
+            "executions": 8 + 3 * len(trim_attempts),
+            "trim_limit": trim_limit,
+            "requested_trim_attempts": max_trim_attempts,
+            "wall_seconds": round(time.monotonic() - started, 3),
+            "max_event_bytes": caps.max_event_bytes,
+            "max_response_bytes": caps.max_response_bytes,
         },
         "verdict": ("confirmed" if o6_supported
                     and prior_supported

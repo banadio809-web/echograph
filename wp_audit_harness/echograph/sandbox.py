@@ -179,6 +179,55 @@ class SnapshotManager:
         return canonical_state_hash(self.restore(snapshot_id))
 
 
+class StateSnapshotAdapter:
+    """Bind snapshots to a local state provider and verify restore by readback.
+
+    The provider is responsible for restricting reads/writes to an allowlisted
+    disposable lab. A callback receipt alone is not trusted as proof of restore.
+    """
+
+    def __init__(self, root: str | Path,
+                 read_state: Callable[[], dict[str, Any]],
+                 write_state: Callable[[dict[str, Any]], Any],
+                 sandbox_url: str,
+                 caps: ResourceCaps | None = None):
+        SafetyGovernor().check_target(sandbox_url)
+        self.snapshots = SnapshotManager(root)
+        self.read_state = read_state
+        self.write_state = write_state
+        self.sandbox_url = sandbox_url
+        self.caps = caps or ResourceCaps()
+
+    def snapshot_state(self) -> dict[str, str]:
+        state = self.read_state()
+        if not isinstance(state, dict):
+            raise ValueError("snapshot provider must return an object")
+        payload = json.dumps(state, sort_keys=True, separators=(",", ":"),
+                             ensure_ascii=False).encode("utf-8")
+        if len(payload) > self.caps.max_event_bytes:
+            raise ValueError("sandbox snapshot exceeds configured byte cap")
+        snapshot_id = self.snapshots.create(copy.deepcopy(state))
+        return {"snapshot_id": snapshot_id,
+                "state_hash": canonical_state_hash(state)}
+
+    def restore_state(self, snapshot: dict[str, Any]) -> dict[str, Any]:
+        snapshot_id = str(snapshot.get("snapshot_id") or "")
+        expected_hash = str(snapshot.get("state_hash") or "")
+        if not snapshot_id or not expected_hash:
+            raise ValueError("restore requires a bound snapshot id and hash")
+        state = self.snapshots.restore(snapshot_id)
+        if canonical_state_hash(state) != expected_hash:
+            raise ValueError("snapshot does not match the bound state hash")
+        self.write_state(copy.deepcopy(state))
+        observed = self.read_state()
+        if not isinstance(observed, dict):
+            raise ValueError("restore readback must return an object")
+        observed_hash = canonical_state_hash(observed)
+        return {"restored": observed_hash == expected_hash,
+                "snapshot_id": snapshot_id,
+                "state_hash": observed_hash}
+
+
 class ExecutionRunner:
     """Crash and timeout isolation (EG-209).
 

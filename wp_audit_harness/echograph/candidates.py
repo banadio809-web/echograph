@@ -22,6 +22,9 @@ import zipfile
 from pathlib import Path
 from typing import Any
 
+from .events import StageTimer
+from .models import normalize_plugin_slug
+
 OPTION_SINKS = ("update_option", "add_option",
                 "update_site_option", "add_site_option",
                 "update_network_option", "add_network_option")
@@ -548,13 +551,20 @@ def _array_keys_of(expr: str) -> list[str]:
 
 
 def _method_return_strings(name: str, functions: dict | None,
-                           depth: int = 0) -> list[str]:
+                           depth: int = 0,
+                           class_hint: str | None = None) -> list[str]:
     """Quoted strings a helper returns, following one level
     of array_keys(self::defaults()) style delegation."""
     if not functions or depth > 2:
         return []
     out: list[str] = []
-    for fn in (functions.get(name) or [])[:2]:
+    candidates = functions.get(name) or []
+    if class_hint:
+        same_class = [fn for fn in candidates
+                      if fn.get("class") == class_hint]
+        if same_class:
+            candidates = same_class
+    for fn in candidates[:2]:
         for match in re.finditer(r"return\s+(.+?);",
                                  fn["body"], re.S):
             expr = match.group(1)
@@ -562,8 +572,13 @@ def _method_return_strings(name: str, functions: dict | None,
                 r"array_keys\s*\(\s*(?:[A-Za-z_\\]+::|"
                 r"\$this->|self::)?([A-Za-z_]\w*)\s*\(", expr)
             if keys_call:
-                for sub in (functions.get(keys_call.group(1))
-                            or [])[:2]:
+                subs = functions.get(keys_call.group(1)) or []
+                if class_hint:
+                    matched = [sub for sub in subs
+                               if sub.get("class") == class_hint]
+                    if matched:
+                        subs = matched
+                for sub in subs[:2]:
                     out.extend(_array_keys_of(sub["body"]))
                 continue
             if "=>" in expr:
@@ -575,7 +590,8 @@ def _method_return_strings(name: str, functions: dict | None,
 
 def _resolve_allowlist_expr(expr: str, body: str, offset: int,
                             functions: dict | None,
-                            depth: int = 0) -> list[str]:
+                            depth: int = 0,
+                            class_hint: str | None = None) -> list[str]:
     """Literal keys of an allowlist expression: inline array,
     variable assigned an array or a helper call, direct
     helper call. [] when the set is real but unknown."""
@@ -591,7 +607,7 @@ def _resolve_allowlist_expr(expr: str, body: str, offset: int,
             if inner:
                 return _resolve_allowlist_expr(
                     inner[0], body, offset, functions,
-                    depth + 1)
+                    depth + 1, class_hint)
     if expr.startswith(("array", "[")):
         keys = _array_keys_of(expr)
         return keys if keys else _quoted_strings(expr)
@@ -603,13 +619,14 @@ def _resolve_allowlist_expr(expr: str, body: str, offset: int,
         if prior:
             return _resolve_allowlist_expr(
                 prior[-1]["expr"], body, prior[-1]["offset"],
-                functions, depth + 1)
+                functions, depth + 1, class_hint)
         return []
     call = re.search(r"(?:[A-Za-z_\\]+::|\$this->|self::|"
                      r"static::)?([A-Za-z_]\w*)\s*\(", expr)
     if call and ("::" in expr or "->" in expr
                  or expr.startswith(call.group(1))):
-        return _method_return_strings(call.group(1), functions)
+        return _method_return_strings(call.group(1), functions,
+                                      class_hint=class_hint)
     return []
 
 
@@ -619,7 +636,8 @@ def _check_dominates(body: str, offset: int,
 
 
 def _allowlist_for(var: str, body: str, sink_offset: int,
-                   functions: dict | None = None):
+                   functions: dict | None = None,
+                   class_hint: str | None = None):
     """(allowlist, source_expr) if a dominating allowlist
     check constrains $var before the sink, else None.
     A check whose result does not control the sink (no
@@ -662,7 +680,8 @@ def _allowlist_for(var: str, body: str, sink_offset: int,
             needles.append("$" + assign.group(1))
         if _check_dominates(body, sink_offset, needles):
             allowed = _resolve_allowlist_expr(
-                source, body, pos, functions)
+                source, body, pos, functions,
+                class_hint=class_hint)
             return allowed, source.strip()[:80]
     if re.search(r"switch\s*\(\s*\$%s\s*\)"
                  % re.escape(var), head):
@@ -729,7 +748,8 @@ def classify_name_control(expr: str, body: str,
                           functions: dict | None = None,
                           filter_registry: list | None = None,
                           file: str | None = None,
-                          hierarchy: dict | None = None) -> dict:
+                          hierarchy: dict | None = None,
+                          class_hint: str | None = None) -> dict:
     """How much of the option name does the attacker control?
 
     full: the whole name. prefixed/suffixed/embedded: fixed
@@ -746,7 +766,7 @@ def classify_name_control(expr: str, body: str,
     for var in re.findall(r"\$([A-Za-z_][A-Za-z0-9_]*)", expr):
         if var in tainted:
             found = _allowlist_for(var, body, sink_offset,
-                                   functions)
+                                   functions, class_hint)
             if found is not None:
                 allowed, source = found
                 return {"kind": "allowlisted",
@@ -771,7 +791,7 @@ def classify_name_control(expr: str, body: str,
             result = classify_name_control(
                 value_expr, body, tainted, sink_offset, depth + 1,
                 seen, functions, filter_registry, file,
-                hierarchy)
+                hierarchy, class_hint)
             result = dict(result)
             result["detail"] = "unregistered apply_filters " \
                 "default: " + result.get("detail", "")
@@ -809,7 +829,8 @@ def classify_name_control(expr: str, body: str,
             branch = yes if _source_of(yes, tainted) else no
             return classify_name_control(
                 branch, body, tainted, sink_offset,
-                depth + 1, seen, functions, filter_registry, file, hierarchy)
+                depth + 1, seen, functions, filter_registry, file,
+                hierarchy, class_hint)
     # Single variable: follow its last assignment before sink.
     var_match = re.fullmatch(r"\$([A-Za-z_][A-Za-z0-9_]*)", expr)
     if var_match:
@@ -847,7 +868,7 @@ def classify_name_control(expr: str, body: str,
         return classify_name_control(
             last["expr"], body, tainted, last["offset"],
             depth + 1, seen | {var}, functions,
-            filter_registry, file, hierarchy)
+            filter_registry, file, hierarchy, class_hint)
     # Direct source.
     if SOURCE_RE.fullmatch(expr) or \
             re.fullmatch(r"\$_[A-Z]+(\[[^\]]*\])+", expr) or \
@@ -905,7 +926,8 @@ def classify_name_control(expr: str, body: str,
         if tainted_idx:
             return classify_name_control(
                 parts[tainted_idx[0]], body, tainted,
-                sink_offset, depth + 1, seen, functions, filter_registry, file, hierarchy)
+                sink_offset, depth + 1, seen, functions,
+                filter_registry, file, hierarchy, class_hint)
     # sprintf with a format string.
     sprintf = re.match(r"sprintf\s*\(", expr)
     if sprintf:
@@ -947,7 +969,8 @@ def classify_name_control(expr: str, body: str,
     if cast:
         return classify_name_control(
             cast.group(1), body, tainted, sink_offset,
-            depth + 1, seen, functions, filter_registry, file, hierarchy)
+            depth + 1, seen, functions, filter_registry, file,
+            hierarchy, class_hint)
     # Function calls.
     call = re.match(
         r"([A-Za-z_][A-Za-z0-9_]*)\s*\(", expr)
@@ -962,7 +985,8 @@ def classify_name_control(expr: str, body: str,
         if fn in WRAPPER_FNS and args:
             return classify_name_control(
                 args[0], body, tainted, sink_offset,
-                depth + 1, seen, functions, filter_registry, file, hierarchy)
+                depth + 1, seen, functions, filter_registry, file,
+                hierarchy, class_hint)
         return {"kind": "unknown", "detail": fn + "()"}
     if "->" in expr or "::" in expr:
         return {"kind": "unknown", "detail": expr[:60]}
@@ -1147,6 +1171,23 @@ def _condition_negated(cond: str, needle: str) -> bool:
     return _implies_false(cond, atom)
 
 
+def _inside_loop(body: str, offset: int) -> bool:
+    """Whether offset is lexically inside a foreach/for/while loop."""
+    for match in re.finditer(r"\b(foreach|for|while)\s*\(", body[:offset]):
+        paren = body.find("(", match.start())
+        close = match_delim(body, paren, "(", ")")
+        if close == -1:
+            continue
+        idx = close
+        while idx < len(body) and body[idx] in " \t\r\n":
+            idx += 1
+        if idx < len(body) and body[idx] == "{":
+            end = match_delim(body, idx, "{", "}")
+            if end != -1 and idx < offset < end:
+                return True
+    return False
+
+
 def _else_block(body: str, block_end: int):
     idx = block_end
     while idx < len(body) and body[idx] in " \t\r\n":
@@ -1197,10 +1238,18 @@ def _guard_dominates(body: str, offset: int,
                     else_span[1] and \
                     _implies_false(cond, atom):
                 return True
+            loop_exit = re.search(r"\b(continue|break)\b", block)
+            ordinary_exit = bool(
+                TERMINATOR_RE.search(block) and
+                not loop_exit)
+            guarded_loop_exit = bool(
+                loop_exit and _inside_loop(body, start) and
+                _inside_loop(body, offset))
             if offset >= stop and \
-                    _reg_depth(body, start) == 0 and \
+                    (_reg_depth(body, start) == 0 or
+                     guarded_loop_exit) and \
                     _implies_false(cond, atom) and \
-                    _reg_block_terminates(block):
+                    (ordinary_exit or guarded_loop_exit):
                 return True
     return False
 
@@ -1758,6 +1807,8 @@ def guards_before(body: str, offset: int,
                 class_hint)
             guards.append({
                 "kind": "nonce", "detail": detail,
+                "dynamic_action": string_literal(
+                    _strip_casts(span[1][0])) is None,
                 "dominates": _unconditional_before(
                     body, match.start(), offset)})
     for match in re.finditer(r"wp_verify_nonce\s*\(", head):
@@ -1773,6 +1824,8 @@ def guards_before(body: str, offset: int,
         variants = _atom_variants(body, atom, upto=offset)
         guards.append({
             "kind": "nonce", "detail": detail,
+            "dynamic_action": string_literal(
+                _strip_casts(span[1][1])) is None,
             "dominates": _die_short_circuit(
                 body, match.start(), end) or any(
                     _guard_dominates(body, offset, [variant])
@@ -2341,7 +2394,7 @@ def analyze_body(body: str, file: str, text: str,
                 name_expr, body, tainted, match.start(),
                 functions=functions,
                 filter_registry=filter_registry, file=file,
-                hierarchy=hierarchy)
+                hierarchy=hierarchy, class_hint=class_hint)
             confidence = {"full": 0.85, "unknown": 0.6,
                           "prefixed": 0.55, "suffixed": 0.55,
                           "embedded": 0.55,
@@ -2355,7 +2408,7 @@ def analyze_body(body: str, file: str, text: str,
                 name_expr, body, tainted, match.start(),
                 functions=functions,
                 filter_registry=filter_registry, file=file,
-                hierarchy=hierarchy)
+                hierarchy=hierarchy, class_hint=class_hint)
             if probe["kind"] == "allowlisted":
                 name_control = probe
         else:
@@ -2366,7 +2419,7 @@ def analyze_body(body: str, file: str, text: str,
                 name_expr, body, tainted, match.start(),
                 functions=functions,
                 filter_registry=filter_registry, file=file,
-                hierarchy=hierarchy)
+                hierarchy=hierarchy, class_hint=class_hint)
             if probe["kind"] == "allowlisted":
                 name_control = probe
         sanitizers = [fn for fn in SANITIZERS
@@ -2404,18 +2457,23 @@ def slug_version_from_filename(filename: str,
     stem = Path(filename).name
     if stem.endswith(".zip"):
         stem = stem[:-4]
-    for slug in sorted(installs, key=len, reverse=True):
-        if stem == slug:
+    normalized = {}
+    for raw_slug, value in installs.items():
+        try:
+            slug = normalize_plugin_slug(raw_slug)
+        except ValueError:
+            continue
+        normalized[slug] = value
+    stem_lower = stem.lower()
+    for slug in sorted(normalized, key=len, reverse=True):
+        if stem_lower == slug:
             return slug, "unknown"
-        if stem.startswith(slug + "."):
+        if stem_lower.startswith(slug + "."):
             return slug, stem[len(slug) + 1:]
-        if stem.startswith(slug + "-"):
+        if stem_lower.startswith(slug + "-"):
             tail = stem[len(slug) + 1:]
             if re.match(r"^\d", tail):
                 return slug, tail
-    match = re.match(r"^(.+?)[.-](\d[\w.]*)$", stem)
-    if match:
-        return match.group(1), match.group(2)
     return stem, "unknown"
 
 
@@ -2660,6 +2718,8 @@ def _nonce_action_detail(expr, body, offset, symbols=None,
                          class_hint=None):
     expr = _strip_casts(expr or "")
     literal = string_literal(expr)
+    if literal == "-1":
+        return "-1"
     if literal is not None:
         return literal
     parts = _split_top(expr, ".")
@@ -2671,6 +2731,9 @@ def _nonce_action_detail(expr, body, offset, symbols=None,
                 return "".join(string_literal(part)
                                for part in parts)
             return first + "*"
+        # A runtime-derived action is not a proof that the nonce
+        # action is never minted elsewhere in the plugin.
+        return "dynamic:" + expr[:60]
     prop = re.fullmatch(r"\$this->([A-Za-z_]\w*)", expr)
     if prop and symbols:
         value = symbols["properties"].get(prop.group(1))
@@ -4333,6 +4396,9 @@ def _nonce_exposure(action, texts, functions, symbols,
         # unminted.
         return {"exposure": "unknown", "mint_caps": [],
                 "mint_sites": []}
+    if action == "-1":
+        return {"exposure": "unknown", "mint_caps": [],
+                "mint_sites": []}
     sites = []
     mint_patterns = [
         (r"\bwp_create_nonce\s*\(", 0, ""),
@@ -4384,6 +4450,14 @@ def _nonce_exposure(action, texts, functions, symbols,
                         action, args[arg_index], enclosing,
                         texts, functions):
                     continue
+                if action.endswith("*") and \
+                        minted.get("prefix", "").startswith(
+                            action[:-1]) and not _patterns_can_match(
+                                {"literal": None,
+                                 "prefix": action[:-1],
+                                 "suffix": "", "dynamic": True},
+                                minted):
+                    continue
                 classification, caps = "unknown", []
                 direct_caps = _site_above_low_caps(
                     path, match.start(), texts, functions,
@@ -4425,6 +4499,11 @@ def _nonce_exposure(action, texts, functions, symbols,
     elif any(site["classification"] == "exposed"
              for site in sites):
         exposure = "exposed"
+    elif not sites and (action in ("-1", "wp_rest") or
+                        action.endswith("*")):
+        exposure = "unknown"
+    elif not sites and action.startswith("dynamic:"):
+        exposure = "unknown"
     elif not sites:
         exposure = "unminted"
     else:
@@ -4459,7 +4538,7 @@ _REG_NON_GATE_CONSTS = {
 }
 _REG_TERMINATOR_RE = re.compile(
     r"\b(return|wp_send_json_error|wp_send_json_success|"
-    r"wp_send_json|wp_die|die|exit|throw)\b")
+    r"wp_send_json|wp_die|die|exit|throw|continue|break)\b")
 _REG_ADMIN_CAPS = {
     "manage_options", "install_plugins", "activate_plugins",
     "delete_plugins", "install_themes", "switch_themes",
@@ -5002,27 +5081,33 @@ def _registration_guards(entry, functions, texts, symbols):
 
 
 def scan_plugin(slug: str, version: str, files: dict[str, str],
-                active_installs: int | None = None) -> dict:
+                active_installs: int | None = None,
+                timer: StageTimer | None = None) -> dict:
+    timer = timer or StageTimer(enabled=False)
     functions: dict[str, list[dict]] = {}
     entries: list[dict] = []
     texts: dict[str, str] = {}
-    for path, raw in files.items():
-        text = strip_comments(raw)
-        texts[path] = text
-        for fn in extract_functions(path, text):
-            functions.setdefault(fn["name"], []).append(fn)
-        entries.extend(extract_entrypoints(path, text))
+    with timer.time_stage("tokenize"):
+        for path, raw in files.items():
+            text = strip_comments(raw)
+            texts[path] = text
+            for fn in extract_functions(path, text):
+                functions.setdefault(fn["name"], []).append(fn)
+            entries.extend(extract_entrypoints(path, text))
 
-    symbols = _symbol_table(files)
-    hierarchy = _class_hierarchy(texts)
-    property_classes = _property_class_hints(texts)
-    filter_registry = _filter_registrations(
-        texts, functions, hierarchy, property_classes)
-    registration_index = _registration_index(
-        texts, functions, hierarchy, property_classes)
+    with timer.time_stage("index"):
+        symbols = _symbol_table(files)
+        hierarchy = _class_hierarchy(texts)
+        property_classes = _property_class_hints(texts)
+        filter_registry = _filter_registrations(
+            texts, functions, hierarchy, property_classes)
+        registration_index = _registration_index(
+            texts, functions, hierarchy, property_classes)
     nonce_exposure_cache = {}
     candidates = []
     resolved = 0
+    import time as _time
+    _candidates_started = _time.perf_counter()
     for entry in entries:
         enclosing = _reg_enclosing(
             functions, entry["file"], entry.get("offset") or 0)
@@ -5058,8 +5143,9 @@ def scan_plugin(slug: str, version: str, files: dict[str, str],
                 filter_registry, hierarchy)
         entry["permission_guards"] = perm_guards
         entry["permission_unresolved"] = perm_unresolved
-        reg_guards = _registration_guards(
-            entry, functions, texts, symbols)
+        with timer.time_stage("guard_dominance"):
+            reg_guards = _registration_guards(
+                entry, functions, texts, symbols)
         entry["registration_guards"] = reg_guards
         if reg_guards:
             entry["registration_gate"] = reg_guards[0]
@@ -5086,17 +5172,22 @@ def scan_plugin(slug: str, version: str, files: dict[str, str],
                     if guard["kind"] != "nonce":
                         continue
                     action = guard["detail"]
-                    if action not in nonce_exposure_cache:
-                        nonce_exposure_cache[action] = \
-                            _nonce_exposure(
-                                action, texts, functions,
-                                symbols, filter_registry,
-                                hierarchy, registration_index)
-                    guard.update(
-                        nonce_exposure_cache[action])
+                    cache_key = (action, bool(guard.get("dynamic_action")))
+                    if cache_key not in nonce_exposure_cache:
+                        with timer.time_stage("guard_dominance"):
+                            exposure = _nonce_exposure(
+                                action, texts, functions, symbols,
+                                filter_registry, hierarchy,
+                                registration_index)
+                        if guard.get("dynamic_action") and \
+                                exposure["exposure"] == "unminted":
+                            exposure["exposure"] = "unknown"
+                        nonce_exposure_cache[cache_key] = exposure
+                    guard.update(nonce_exposure_cache[cache_key])
                 candidates.append(_candidate(
                     slug, version, active_installs, entry,
                     handler, finding))
+    timer.record("candidates", _time.perf_counter() - _candidates_started)
     deduped = {c["candidate_id"]: c for c in candidates}
     return {
         "candidates": sorted(
@@ -5300,8 +5391,21 @@ def read_plugin_zip(path: Path) -> dict[str, str]:
 
 def scan_corpus(plugins_dir: str | Path, installs: dict,
                 min_installs: int = 1000,
-                slugs: set[str] | None = None) -> dict:
+                slugs: set[str] | None = None,
+                timer: StageTimer | None = None) -> dict:
     from .scope import scope_record
+    timer = timer or StageTimer()
+    normalized_installs = {}
+    for raw_slug, value in installs.items():
+        try:
+            normalized_installs[normalize_plugin_slug(raw_slug)] = value
+        except ValueError:
+            continue
+    installs = normalized_installs
+    normalized_slugs = None
+    if slugs:
+        normalized_slugs = {
+            normalize_plugin_slug(slug) for slug in slugs}
     candidates = []
     stats = {"plugins_scanned": 0, "php_files": 0,
              "entrypoints": 0, "handlers_resolved": 0,
@@ -5312,17 +5416,21 @@ def scan_corpus(plugins_dir: str | Path, installs: dict,
         count = installs.get(slug)
         if isinstance(count, dict):
             count = count.get("active_installs")
-        if slugs and slug not in slugs:
+        if normalized_slugs and slug not in normalized_slugs:
             continue
         if count is None or int(count) < min_installs:
             stats["zips_skipped_below_min"] += 1
             continue
+        timer.start_plugin(slug)
         try:
-            files = read_plugin_zip(zip_path)
+            with timer.time_stage("read"):
+                files = read_plugin_zip(zip_path)
         except (zipfile.BadZipFile, OSError) as exc:
             stats["zip_errors"][zip_path.name] = str(exc)
+            timer.finish_plugin()
             continue
-        result = scan_plugin(slug, version, files, int(count))
+        result = scan_plugin(slug, version, files, int(count), timer=timer)
+        timer.finish_plugin(source_bytes=sum(len(v.encode("utf-8")) for v in files.values()))
         stats["plugins_scanned"] += 1
         stats["php_files"] += len(files)
         stats["entrypoints"] += result["entrypoints"]
@@ -5332,6 +5440,7 @@ def scan_corpus(plugins_dir: str | Path, installs: dict,
               for c in candidates]
     scoped.sort(key=lambda pair: -pair[0]["score"])
     summary = dict(stats)
+    summary["timings"] = timer.report()
     summary["candidates"] = len(candidates)
     summary["in_scope"] = sum(
         1 for row, _ in scoped if row["verdict"] == "in_scope")

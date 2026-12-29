@@ -23,6 +23,7 @@ from pathlib import Path
 from .candidates import (extract_functions, line_of,
                          read_plugin_zip, split_args,
                          string_literal, strip_comments)
+from .recipes import build_request_recipe
 
 FRONTEND_HOOKS = ("wp_enqueue_scripts", "wp_footer", "wp_head",
                   "the_content", "wp_ajax_nopriv_",
@@ -246,11 +247,14 @@ def allowlist_sites(candidate: dict,
     if not names:
         sink_file = candidate["sink"]["site"].rpartition(":")[0]
         text = strip_comments(files.get(sink_file, ""))
-        names = re.findall(
-            r"in_array\s*\([^,]+,\s*\$\w+\)", text)
-        names = re.findall(
-            r"\$\w+\s*=\s*(?:self::|static::|\$this->)"
-            r"([A-Za-z_]\w*)\s*\(", text)
+        source_vars = re.findall(
+            r"in_array\s*\(\s*\$[A-Za-z_]\w*\s*,\s*"
+            r"\$([A-Za-z_]\w*)", text)
+        for var in source_vars:
+            names.extend(re.findall(
+                r"\$" + re.escape(var) + r"\s*=\s*"
+                r"(?:self::|static::|\$this->)"
+                r"([A-Za-z_]\w*)\s*\(", text))
     out = []
     by_file = _functions_by_file(files)
     for name in dict.fromkeys(names):
@@ -298,7 +302,7 @@ def triage(candidate: dict, plugins_dir: str | Path) -> dict:
                 exposure_hint(sites),
                 "mint_caps": guard.get("mint_caps") or [],
                 "mint_sites": guard.get("mint_sites") or []}
-    return {
+    report = {
         "candidate_id": candidate["candidate_id"],
         "plugin_slug": slug, "zip": zip_path.name,
         "entrypoint": entry_id, "sink_site": sink_site,
@@ -309,6 +313,10 @@ def triage(candidate: dict, plugins_dir: str | Path) -> dict:
         "allowlist_sites": allowlist_sites(candidate, files),
         "nonces": nonces,
     }
+    report["request_recipe"] = build_request_recipe(
+        candidate, {"evidence_refs": [
+            "triage:%s:%s" % (zip_path.name, candidate["candidate_id"])]})
+    return report
 
 
 def render(report: dict) -> str:

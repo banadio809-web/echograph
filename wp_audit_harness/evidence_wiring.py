@@ -267,6 +267,7 @@ def wire_optional_evidence(
     from wp_audit_harness.triage import attribute_sink_line, build_slice, feature_enabled as triage_enabled
     from wp_audit_harness.evidence_merge import merge_slices_with_artifacts, summarize_evidence, write_evidence_bundle
     from wp_audit_harness.detector_runtime import extract_candidate_evidence
+    from wp_audit_harness.source_evidence import extract_source_evidence
 
     actor_records = None
     if actor_enabled() and workspace is not None and workspace.is_dir():
@@ -391,6 +392,7 @@ def wire_optional_evidence(
             "value_domain": [], "file_model": [], "sql_context": [], "state_flow": [],
             "type_juggling": [], "closure": [], "chain_synth": [],
             "sibling_diff": [], "variant_miner": [],
+            "source_evidence": [],
         }
         for candidate in candidates:
             source, file_path = _read_source(workspace, candidate)
@@ -412,6 +414,9 @@ def wire_optional_evidence(
                     if entrypoint_evidence:
                         enriched["entrypoint_evidence"] = entrypoint_evidence
             slice_record = build_slice(enriched, source=source, source_file=file_path)
+            source_records = extract_source_evidence(enriched)
+            slice_record["source_evidence"] = source_records
+            detector_records["source_evidence"].extend(source_records)
             cid = str(enriched.get("candidate_id") or enriched.get("finding_id") or enriched.get("id") or "candidate")
             line_text = ""
             if source and 1 <= sink_line <= len(source.splitlines()):

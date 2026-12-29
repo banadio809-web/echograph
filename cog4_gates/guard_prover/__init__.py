@@ -260,6 +260,17 @@ def _guard_scope_block(guard_line: int, blocks: list[dict[str, Any]]) -> dict[st
     return None
 
 
+def _guard_call_dominates_sink(guard_line: int, sink_line: int,
+                               blocks: list[dict[str, Any]]) -> bool:
+    """Credit a nonce check only if it executes on every path to this sink."""
+    enclosing = [block for block in blocks
+                 if block["start_line"] <= guard_line <= block["end_line"]]
+    if any(not block["start_line"] <= sink_line <= block["end_line"]
+           for block in enclosing):
+        return False
+    return guard_line < sink_line
+
+
 def _evaluate_guard(
     guard: dict[str, Any], blocks: list[dict[str, Any]], sink_line: int
 ) -> tuple[bool, str | None]:
@@ -270,7 +281,10 @@ def _evaluate_guard(
         return False, "dead_branch"
     block = _guard_scope_block(line, blocks)
     if guard["kind"] == "nonce" and guard["nonce_action"] in {"check_admin_referer", "check_ajax_referer"}:
-        # WordPress verifies the nonce and terminates on failure.
+        # WordPress verifies the nonce and terminates on failure, but only
+        # credit the check when the call itself executes on every path.
+        if not _guard_call_dominates_sink(line, sink_line, blocks):
+            return False, "conditional_nonce_check"
         return True, None
     if guard["kind"] == "capability":
         if not guard["return_used"]:

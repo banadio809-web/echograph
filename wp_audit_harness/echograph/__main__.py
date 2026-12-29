@@ -13,12 +13,15 @@ def main(argv: list[str] | None = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     if not argv or argv[0] in ("-h", "--help"):
         print("usage: python -m wp_audit_harness.echograph "
-              "{compile,doctor,manifest,events,run,replay} [args]")
+              "{compile,doctor,manifest,events,run,replay,queue} [args]")
         return 0 if argv else 2
     command, rest = argv[0], argv[1:]
     if command == "compile":
         from .compiler import main as compile_main
         return compile_main(rest)
+    if command == "queue":
+        from .review_queue import main as queue_main
+        return queue_main(rest)
     if command == "manifest":
         import argparse
         from pathlib import Path

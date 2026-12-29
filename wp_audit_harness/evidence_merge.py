@@ -52,6 +52,7 @@ def _normalize_entry(module: str, record: dict[str, Any]) -> dict[str, Any]:
 def merge_candidate_evidence(
     candidate_id: str,
     entries: list[tuple[str, dict[str, Any]]] | list[dict[str, Any]] | None = None,
+    source_evidence: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Build a deterministic evidence block for one candidate.
 
@@ -69,18 +70,34 @@ def merge_candidate_evidence(
             else:
                 normalized.append(_normalize_entry("unknown", item))
     normalized.sort(key=lambda e: (e.get("module", ""), e.get("record_type", ""), str(e.get("receipt", ""))))
+    from .source_evidence import validate_source_evidence
+
+    typed_source_evidence = []
+    for evidence in source_evidence or []:
+        if not isinstance(evidence, dict):
+            continue
+        validate_source_evidence(evidence)
+        if evidence.get("candidate_id") == candidate_id:
+            typed_source_evidence.append(dict(evidence))
+    typed_source_evidence.sort(key=lambda item: (
+        item.get("component_id", 0), item.get("evidence_id", "")))
     summary = {
         "total": len(normalized),
         "kill": sum(1 for e in normalized if e.get("decision") == "kill"),
         "keep": sum(1 for e in normalized if e.get("decision") != "kill"),
         "unknown": sum(1 for e in normalized if e.get("verdict") == "unknown"),
         "modules": sorted({str(e.get("module")) for e in normalized}),
+        "source_evidence_total": len(typed_source_evidence),
+        "source_evidence_unknown": sum(
+            1 for evidence in typed_source_evidence
+            if evidence.get("status") == "unknown"),
     }
     record = {
         "schema_version": SCHEMA_VERSION,
         "record_type": "candidate_evidence",
         "candidate_id": candidate_id,
         "entries": normalized,
+        "source_evidence": typed_source_evidence,
         "summary": summary,
     }
     record["receipt"] = _sha256(record)
@@ -128,10 +145,12 @@ def merge_slices_with_artifacts(
     for slice_record in slices:
         cid = str(slice_record.get("candidate_id") or "")
         entries = by_candidate.get(cid, [])
-        if not entries:
+        source_evidence = slice_record.get("source_evidence") or []
+        if not entries and not source_evidence:
             merged.append(slice_record)
             continue
-        evidence = merge_candidate_evidence(cid, entries)
+        evidence = merge_candidate_evidence(
+            cid, entries, source_evidence=source_evidence)
         merged.append(attach_evidence(slice_record, evidence))
     return merged
 
@@ -155,7 +174,9 @@ def summarize_evidence(records: list[dict[str, Any]]) -> dict[str, int]:
         summary = evidence.get("summary") or {}
         counts["entries"] += int(summary.get("total", 0) or 0)
         counts["kills"] += int(summary.get("kill", 0) or 0)
-        counts["unknowns"] += int(summary.get("unknown", 0) or 0)
+        counts["unknowns"] += (int(summary.get("unknown", 0) or 0)
+                                + int(summary.get("source_evidence_unknown", 0)
+                                      or 0))
     return counts
 
 
@@ -168,3 +189,10 @@ def validate_candidate_evidence(record: dict[str, Any]) -> None:
         raise ValueError(f"candidate evidence missing fields: {', '.join(missing)}")
     if record.get("schema_version") != SCHEMA_VERSION:
         raise ValueError("unsupported candidate evidence schema_version")
+    body = {key: value for key, value in record.items() if key != "receipt"}
+    if _sha256(body) != record.get("receipt"):
+        raise ValueError("candidate evidence receipt mismatch")
+    from .source_evidence import validate_source_evidence
+
+    for evidence in record.get("source_evidence") or []:
+        validate_source_evidence(evidence)

@@ -905,18 +905,51 @@ class ControlDB:
             )
         return job_id
 
+    @staticmethod
+    def _local_lease_owner_alive(owner: str | None) -> bool | None:
+        """Return liveness only for our exact local worker-id format."""
+        if not owner:
+            return None
+        parts = owner.split(":")
+        if len(parts) != 3 or parts[0] != "wpharness" or not parts[1].isdigit():
+            return None
+        try:
+            os.kill(int(parts[1]), 0)
+        except ProcessLookupError:
+            return False
+        except PermissionError:
+            return True
+        except OSError as exc:
+            if getattr(exc, "winerror", None) == 87:
+                return False
+            return None
+        return True
+
     def start_job(self, job_id: bytes, worker_id: str, *, lease_seconds: int = 86_400) -> bool:
         now = utc_now_us()
         expires = now + lease_seconds * 1_000_000
         with self._tx_immediate():
             row = self._conn.execute(
-                "SELECT status, lease_expires_at, attempt_count FROM jobs WHERE job_id = ?",
+                "SELECT status, lease_owner, lease_expires_at, attempt_count FROM jobs WHERE job_id = ?",
                 (job_id,),
             ).fetchone()
             if row is None:
                 raise KeyError(f"Unknown job id: {uuidv7_str(job_id)}")
-            if row["status"] == "leased" and row["lease_expires_at"] is not None and int(row["lease_expires_at"]) >= now:
-                return False
+            lease_active = (
+                row["status"] == "leased"
+                and row["lease_expires_at"] is not None
+                and int(row["lease_expires_at"]) >= now
+            )
+            if lease_active:
+                owner_alive = self._local_lease_owner_alive(row["lease_owner"])
+                if owner_alive is not False:
+                    return False
+                self._conn.execute(
+                    "INSERT INTO job_events(event_id, job_id, event_type, actor, created_at, payload_json) "
+                    "VALUES (?, ?, 'lease_recovered', ?, ?, ?)",
+                    (generate_uuidv7(), job_id, worker_id, now,
+                     json.dumps({"previous_owner": row["lease_owner"]})),
+                )
             attempt = int(row["attempt_count"]) + 1
             self._conn.execute(
                 "UPDATE jobs SET status = 'leased', lease_owner = ?, lease_expires_at = ?, "

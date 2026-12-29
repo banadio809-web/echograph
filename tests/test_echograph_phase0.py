@@ -55,6 +55,23 @@ class TestSafety(unittest.TestCase):
         with self.assertRaises(SafetyError):
             SafetyGovernor().check_target("https://example.com/")
 
+    def test_local_target_credentials_query_and_fragment_denied(self):
+        for url in ("http://user:pass@127.0.0.1:8080",
+                    "http://127.0.0.1:8080/?next=local",
+                    "http://127.0.0.1:8080/#fragment"):
+            with self.subTest(url=url), self.assertRaises(SafetyError):
+                SafetyGovernor().check_target(url)
+
+    def test_local_request_path_rejects_traversal_and_control_characters(self):
+        governor = SafetyGovernor()
+        self.assertEqual(governor.check_local_path("/?pagename=canary"),
+                         "/?pagename=canary")
+        for path in ("//remote.test/x", "/%2e%2e/admin",
+                     "/%252e%252e/admin", "/%0dheader",
+                     "/path\r\nX-Test"):
+            with self.subTest(path=path), self.assertRaises(SafetyError):
+                governor.check_local_path(path)
+
     def test_egress_denied(self):
         with self.assertRaises(SafetyError):
             SafetyGovernor().check_egress("169.254.169.254")
@@ -68,11 +85,15 @@ class TestStore(unittest.TestCase):
     def test_migrations_create_tables(self):
         conn = sqlite3.connect(":memory:")
         applied = apply_migrations(conn)
-        self.assertEqual(applied, ["001_eg_tables.sql"])
+        self.assertEqual(applied, ["001_eg_tables.sql",
+                                   "002_lifecycle_store.sql",
+                                   "003_review_queue.sql",
+                                   "004_variant_leads.sql"])
         tables = eg_tables(conn)
         self.assertIn("eg_hypothesis", tables)
         self.assertIn("eg_witness", tables)
-        self.assertEqual(len(tables), 9)
+        self.assertIn("eg_candidate_occurrence", tables)
+        self.assertEqual(len(tables), 28)
 
 
 class TestSchemasAndPolicies(unittest.TestCase):

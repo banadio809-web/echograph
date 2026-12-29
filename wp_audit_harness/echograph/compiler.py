@@ -24,6 +24,8 @@ from typing import Any
 
 from . import priors
 from .models import Hypothesis
+from .recipes import build_request_recipe
+from ..source_evidence import extract_source_evidence
 from .receipts import hash_input, make_receipt
 from .tokens import token_set
 
@@ -339,6 +341,8 @@ def compile_one(candidate: dict[str, Any],
         sanitizer_effect=effect,
         storage_hops=len(storage_chain))
     novelty = float(candidate.get("novelty", 0.5))
+    request_recipe = build_request_recipe(candidate)
+    source_evidence = extract_source_evidence(candidate)
 
     hypothesis = Hypothesis(
         hypothesis_id="H-pending",
@@ -379,13 +383,19 @@ def compile_one(candidate: dict[str, Any],
                 "nonce_action"),
             "payload_family": payload_family(context, vuln_class, policies),
             "benign_baseline_required": True,
+            "request_recipe": request_recipe,
+            "source_evidence": source_evidence,
             "differentials": DIFFERENTIALS.get(
                 vuln_class, ["benign_vs_probe"]),
             "writer_sanitizers": candidate.get("writer_sanitizers") or [],
+            "source_evidence_refs": [
+                item["evidence_id"] for item in source_evidence],
         },
     )
     hypothesis.hypothesis_id = "H-" + hypothesis.canonical_key[:12]
     hypothesis.manifest = build_manifest(hypothesis, sink_policy, candidate)
+    hypothesis.manifest["request_recipe"] = request_recipe
+    hypothesis.manifest["source_evidence"] = source_evidence
     hypothesis.validate()
     return hypothesis, warnings
 

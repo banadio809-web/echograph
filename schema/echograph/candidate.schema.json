@@ -13,6 +13,22 @@
     "candidate_id": {
       "type": "string"
     },
+    "plugin_id": {
+      "type": "string",
+      "description": "Stable normalized plugin identity; distinct from a plugin slug in a corpus filename."
+    },
+    "source_version_id": {
+      "type": "string",
+      "description": "Content-addressed plugin/version identity for this scanned source."
+    },
+    "occurrence_id": {
+      "type": "string",
+      "description": "Identity of this candidate occurrence within one source version."
+    },
+    "root_cause_id": {
+      "type": "string",
+      "description": "Reviewable root-cause identity; similarity does not imply an automatic merge."
+    },
     "origin": {
       "enum": [
         "cog3_graph",
@@ -70,6 +86,25 @@
         },
         "permission_callback": {
           "type": "string"
+        },
+        "file": {
+          "type": "string"
+        },
+        "line": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "method": {
+          "type": "string"
+        },
+        "methods": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "route": {
+          "type": "string"
         }
       }
     },
@@ -96,6 +131,12 @@
         },
         "type": {
           "type": "string"
+        },
+        "location": {
+          "enum": [
+            "query", "form", "json", "header", "cookie", "file",
+            "path", "unknown"
+          ]
         }
       }
     },
@@ -172,8 +213,111 @@
     "parameters": {
       "type": "array",
       "items": {
-        "type": "object"
+        "type": "object",
+        "required": ["name"],
+        "properties": {
+          "name": {"type": "string", "minLength": 1},
+          "location": {
+            "enum": ["query", "form", "json", "header", "cookie",
+                     "file", "path", "unknown"]
+          },
+          "data_type": {"type": "string"},
+          "type": {"type": "string"},
+          "required": {"type": "boolean"},
+          "source": {"type": "string"},
+          "extraction": {"type": "string"},
+          "extraction_confidence": {"type": "string"},
+          "tainted": {"type": "boolean"},
+          "fixed_value": {"type": "string"}
+        },
+        "additionalProperties": true
       }
+    },
+    "request_method": {
+      "enum": ["GET", "POST"]
+    },
+    "request_path": {
+      "type": "string",
+      "pattern": "^/(?:[^/].*)?$"
+    },
+    "allowed_methods": {
+      "type": "array",
+      "items": {"enum": ["GET", "POST"]}
+    },
+    "nonce_parameter": {
+      "type": "string"
+    },
+    "scanner_evidence": {
+      "type": "object",
+      "description": "Raw versioned scanner evidence; it remains static and non-proof."
+    },
+    "source_evidence": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["schema_version", "record_type", "evidence_id",
+                     "candidate_id", "component_id", "component",
+                     "evidence_type", "status", "detail", "source_ref",
+                     "confidence", "proof_level"],
+        "properties": {
+          "schema_version": {"const": "1.0.0"},
+          "record_type": {"const": "source_evidence"},
+          "evidence_id": {"type": "string", "minLength": 1},
+          "candidate_id": {"type": "string", "minLength": 1},
+          "component_id": {"type": "integer", "minimum": 1, "maximum": 35},
+          "component": {"type": "string"},
+          "evidence_type": {"type": "string"},
+          "status": {"enum": ["observed", "not_observed", "unknown"]},
+          "detail": {},
+          "source_ref": {"type": "string"},
+          "confidence": {"enum": ["declared", "heuristic", "unknown"]},
+          "proof_level": {"const": "static_non_proof"}
+        },
+        "additionalProperties": false
+      }
+    },
+    "request_recipe": {
+      "type": "object",
+      "required": ["schema_version", "recipe_id", "status",
+                   "method_source", "parameters", "authentication",
+                   "seed_requirements", "expected_effect", "cleanup",
+                   "controls", "missing"],
+      "properties": {
+        "schema_version": {"const": 1},
+        "recipe_id": {"type": "string", "minLength": 1},
+        "status": {"enum": ["ready", "partial", "incomplete"]},
+        "method": {"type": ["string", "null"], "enum": ["GET", "POST", null]},
+        "method_source": {"type": "string"},
+        "path": {"type": ["string", "null"]},
+        "parameters": {"$ref": "#/properties/parameters"},
+        "primary_parameter": {"type": ["string", "null"]},
+        "authentication": {"type": "object"},
+        "seed_requirements": {"type": "array", "items": {"type": "object"}},
+        "expected_effect": {"type": "object"},
+        "cleanup": {
+          "type": "object",
+          "required": ["strategy", "required"],
+          "properties": {
+            "strategy": {"const": "restore_seed_snapshot"},
+            "required": {"const": true},
+            "delete_generated_canary": {"type": "boolean"},
+            "receipt_required": {"type": "boolean"}
+          }
+        },
+        "controls": {
+          "type": "object",
+          "required": ["positive", "negative"],
+          "properties": {
+            "positive": {"type": "object"},
+            "negative": {"type": "object"},
+            "candidate_attempt": {"type": "object"},
+            "status": {"type": "string"}
+          }
+        },
+        "evidence_refs": {"type": "array", "items": {"type": "string"}},
+        "missing": {"type": "array", "items": {"type": "string"}}
+      },
+      "additionalProperties": false
     },
     "literals": {
       "type": "object"

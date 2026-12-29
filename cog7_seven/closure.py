@@ -1,0 +1,226 @@
+"""Dynamic closure: attach isolated-lab receipts to obligations and the graph.
+
+Closure is the only place a candidate can become a verified violation. Input is
+lab results containing plugin_slug, plugin_version, entrypoint, source, sink,
+verdict, and a receipt. Bindings explicitly map a lab_id to an obligation_id;
+without a binding the result stays an unlinked verification and the obligation
+remains candidate_signal.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from dataclasses import dataclass, field
+from typing import Any, Iterable, Mapping, Sequence
+
+from .contract import Edge, Node, build_graph, canonical_json, seal
+from .obligations import ObligationSpec, obligation_candidate, obligation_status
+
+LAB_SOURCE = "isolated_lab"
+
+
+def _sha256_text(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _id(*parts: Any) -> str:
+    return _sha256_text(canonical_json(list(parts)))[:32]
+
+
+def _obligation_node(spec: ObligationSpec, status: str) -> Node:
+    return Node(
+        _id("obligation", spec.obligation_id),
+        "obligation",
+        spec.requirement,
+        {"kind": spec.kind, "status": status,
+         "signal": spec.signal, "obligation_id": spec.obligation_id},
+    )
+
+
+def _lab_node(result: Mapping[str, Any]) -> Node:
+    props = {
+        "source": LAB_SOURCE,
+        "observed_at": result.get("observed_at") or result.get("timestamp") or "",
+        "confidence": 1.0 if str(result.get("verdict", "")).lower() in {"confirmed", "verified_violation"} else 0.0,
+        "receipt": result.get("receipt") or "",
+        "verdict": result.get("verdict", "unknown"),
+        "plugin_slug": result.get("plugin_slug", ""),
+        "plugin_version": result.get("plugin_version", ""),
+        "entrypoint": json.dumps(result.get("entrypoint") or {}, sort_keys=True),
+        "source": json.dumps(result.get("source") or {}, sort_keys=True),
+        "sink": json.dumps(result.get("sink") or {}, sort_keys=True),
+        "effect": json.dumps(result.get("effect") or {}, sort_keys=True),
+    }
+    key = result.get("lab_id") or result.get("receipt") or canonical_json(props)
+    return Node(_id("verification", key), "verification",
+                str(result.get("title") or key), props)
+
+
+@dataclass(frozen=True)
+class ClosureResult:
+    graph: dict[str, Any]
+    obligations: list[dict[str, Any]]
+    verifications: list[dict[str, Any]]
+    summary: dict[str, Any]
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "schema_version": "1.0.0",
+            "record_type": "closure_result",
+            "graph": self.graph,
+            "obligations": self.obligations,
+            "verifications": self.verifications,
+            "summary": self.summary,
+            "receipt": self.graph.get("receipt", ""),
+        }
+
+
+def close_from_lab_results(
+    results: Iterable[Mapping[str, Any]],
+    obligations: Iterable[ObligationSpec] = (),
+    bindings: Iterable[Mapping[str, str]] = (),
+) -> ClosureResult:
+    """Build a closure graph and per-obligation status records.
+
+    bindings: mappings with ``lab_id`` and ``obligation_id``. Only a confirmed
+    isolated-lab result with a matching binding promotes the obligation to
+    verified_violation. Refutations mark refuted. Everything else stays
+    candidate_signal or unknown.
+    """
+    results_list = list(results or [])
+    specs = list(obligations or [])
+    binding_list = list(bindings or [])
+
+    nodes: list[Node] = []
+    edges: list[Edge] = []
+    obligation_records: list[dict[str, Any]] = []
+    verifications: list[dict[str, Any]] = []
+    unknown_reasons: list[str] = []
+
+    spec_by_id = {spec.obligation_id: spec for spec in specs}
+    bind_by_lab: dict[str, str] = {}
+    for binding in binding_list:
+        lab_id = str(binding.get("lab_id") or "")
+        obligation_id = str(binding.get("obligation_id") or "")
+        if lab_id and obligation_id:
+            bind_by_lab[lab_id] = obligation_id
+
+    statuses = {spec.obligation_id: "candidate_signal" for spec in specs}
+
+    for index, raw in enumerate(results_list):
+        if not isinstance(raw, dict):
+            unknown_reasons.append(f"result[{index}] is not an object")
+            continue
+        receipt = str(raw.get("receipt") or "")
+        verdict = str(raw.get("verdict") or "unknown").lower()
+        lab_id = str(raw.get("lab_id") or f"result[{index}]")
+
+        if not receipt:
+            unknown_reasons.append(f"{lab_id}: missing lab receipt")
+            node = _lab_node({**raw, "verdict": "unknown"})
+            nodes.append(node)
+            verifications.append({
+                "lab_id": lab_id, "receipt": "", "verdict": "unknown",
+                "obligation_id": bind_by_lab.get(lab_id, ""),
+                "matches_obligation": False,
+            })
+            continue
+
+        node = _lab_node(raw)
+        nodes.append(node)
+        obligation_id = bind_by_lab.get(lab_id, "")
+        matches = False
+        if obligation_id and obligation_id in spec_by_id:
+            spec = spec_by_id[obligation_id]
+            # Require the lab to reference the same subject/entrypoint/sink family.
+            same_subject = _lab_subject_fingerprint(raw) == _spec_fingerprint(spec)
+            matches = same_subject
+            verification = {
+                "lab_id": lab_id,
+                "receipt": receipt,
+                "verdict": verdict,
+                "obligation_id": obligation_id,
+                "matches_obligation": matches,
+                "source": LAB_SOURCE,
+            }
+            if matches and verdict in {"confirmed", "verified_violation"}:
+                statuses[obligation_id] = "verified_violation"
+                nodes.append(_obligation_node(spec, "verified_violation"))
+                edges.append(Edge(
+                    _id("edge", "verified_by", node.node_id, _id("obligation", obligation_id)),
+                    "verified_by", node.node_id, _id("obligation", obligation_id),
+                    {"obligation_id": obligation_id},
+                ))
+            elif matches and verdict in {"refuted", "refuted_by_lab"}:
+                statuses[obligation_id] = "refuted"
+                nodes.append(_obligation_node(spec, "refuted"))
+                edges.append(Edge(
+                    _id("edge", "refuted_by", node.node_id, _id("obligation", obligation_id)),
+                    "refuted_by", node.node_id, _id("obligation", obligation_id),
+                    {"obligation_id": obligation_id},
+                ))
+            verifications.append(verification)
+        else:
+            verifications.append({
+                "lab_id": lab_id,
+                "receipt": receipt,
+                "verdict": verdict,
+                "obligation_id": obligation_id,
+                "matches_obligation": False,
+                "source": LAB_SOURCE,
+            })
+            if not obligation_id:
+                unknown_reasons.append(f"{lab_id}: no binding to an obligation")
+
+    for spec in specs:
+        obligation_records.append(obligation_candidate(spec))
+        # Add the obligation node with its current status (idempotent).
+        nodes.append(_obligation_node(spec, statuses[spec.obligation_id]))
+
+    # De-duplicate nodes/edges while preserving deterministic order.
+    seen_nodes: set[str] = set()
+    unique_nodes: list[Node] = []
+    for node in nodes:
+        if node.node_id in seen_nodes:
+            continue
+        seen_nodes.add(node.node_id)
+        unique_nodes.append(node)
+    seen_edges: set[tuple[str, str, str]] = set()
+    unique_edges: list[Edge] = []
+    for edge in edges:
+        key = (edge.relation, edge.source_id, edge.target_id)
+        if key in seen_edges:
+            continue
+        seen_edges.add(key)
+        unique_edges.append(edge)
+
+    graph = build_graph(unique_nodes, unique_edges)
+    summary = {
+        "results": len(results_list),
+        "obligations": len(specs),
+        "verifications": len(verifications),
+        "verified": sum(1 for v in statuses.values() if v == "verified_violation"),
+        "refuted": sum(1 for v in statuses.values() if v == "refuted"),
+        "candidate_signals": sum(1 for v in statuses.values() if v == "candidate_signal"),
+        "unknown_reasons": unknown_reasons,
+        "source": LAB_SOURCE,
+    }
+    closure = ClosureResult(graph=graph, obligations=obligation_records,
+                           verifications=verifications, summary=summary)
+    return graph, obligation_records, closure
+
+
+def _lab_subject_fingerprint(result: Mapping[str, Any]) -> str:
+    return _id(
+        result.get("plugin_slug", ""),
+        result.get("plugin_version", ""),
+        json.dumps(result.get("entrypoint") or {}, sort_keys=True),
+        json.dumps(result.get("source") or {}, sort_keys=True),
+        json.dumps(result.get("sink") or {}, sort_keys=True),
+    )
+
+
+def _spec_fingerprint(spec: ObligationSpec) -> str:
+    # Obligations carry subject refs that were built from the same identity parts.
+    return _id(*spec.subject_refs)

@@ -1,0 +1,24 @@
+{
+  "name": "local/wp-audit-engine",
+  "description": "WordPress plugin security auditing engine: entry points, guard dominance, taint tracking",
+  "type": "project",
+  "require": {
+    "php": ">=8.3",
+    "nikic/php-parser": "^5.0",
+    "php-stubs/wordpress-stubs": "^6.0"
+  },
+  "require-dev": {
+    "phpunit/phpunit": "^11.0"
+  },
+  "autoload": {
+    "psr-4": {
+      "WpAudit\\": "src/"
+    },
+    "classmap": [
+      "src/"
+    ]
+  },
+  "scripts": {
+    "test": "phpunit --testsuite=unit"
+  }
+}

@@ -9,7 +9,9 @@ import unittest
 from datetime import date
 from pathlib import Path
 
-from cog2_eligibility import evaluate_finding, load_policy_bundle
+from cog2_eligibility import (
+    evaluate_finding, load_policy_bundle, revalidate_report_routing,
+    routing_matrix)
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 POLICY_DIR = REPO_ROOT / "policies"
@@ -140,6 +142,48 @@ class TestPolicyRegressions(unittest.TestCase):
         self.assertGreater(len(idx["slugs"]), 1000)
         self.assertIn("sms-alert", idx["slugs"])
         self.assertIn("elementor", idx["slugs"])
+
+    def test_routing_matrix_exposes_active_versioned_rules(self):
+        bundle = self.bundle()
+        matrix = routing_matrix(bundle)
+        self.assertEqual(matrix["policy_version"], bundle.policy_version)
+        self.assertEqual(matrix["active_wordfence_window"],
+                         "wordfence-slowdown")
+        self.assertEqual(
+            matrix["routing_authority"],
+            "Cog 2 evaluator; research ranking is separate")
+        self.assertTrue(any(
+            route["decision"] == "ROUTE_WORDFENCE"
+            and "class_tiers" in route for route in matrix["routes"]))
+
+    def test_report_revalidation_checks_source_policy_and_route_without_readiness(self):
+        bundle = self.bundle()
+        plugin = manifest(installs=6000)
+        issue = finding("sqli", cvss=9.8)
+        previous = evaluate_finding(plugin, issue, bundle)
+        current = revalidate_report_routing(
+            previous, plugin, issue, bundle, "a" * 64, "a" * 64)
+        self.assertTrue(current.routing_current)
+        self.assertTrue(current.source_current)
+        self.assertTrue(current.policy_current)
+        self.assertTrue(current.decision_unchanged)
+        self.assertFalse(current.to_dict()["report_ready"])
+
+        changed_source = revalidate_report_routing(
+            previous, plugin, issue, bundle, "a" * 64, "b" * 64)
+        self.assertFalse(changed_source.routing_current)
+        self.assertIn("SOURCE_CHANGED", changed_source.reasons[0])
+
+        policies = json.loads(
+            (self.pdir / "wordfence-normal.json").read_text(encoding="utf-8"))
+        policies["version"] = str(policies.get("version", "unknown")) + "-next"
+        (self.pdir / "wordfence-normal.json").write_text(
+            json.dumps(policies), encoding="utf-8")
+        changed_bundle = self.bundle()
+        changed_policy = revalidate_report_routing(
+            previous, plugin, issue, changed_bundle, "a" * 64, "a" * 64)
+        self.assertFalse(changed_policy.policy_current)
+        self.assertFalse(changed_policy.routing_current)
 
 
 if __name__ == "__main__":

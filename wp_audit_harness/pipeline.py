@@ -227,6 +227,24 @@ class PipelineConfig:
     hook_types: tuple[str, ...] | None = None
     # Explicit component focus for targeted component scans.
     focus_components: tuple[str, ...] | None = None
+    # Optional fast-scanner (Go/PHP utility) bridge. Disabled by default.
+    scanner_binary: Path | None = None
+    scanner_manifest: Path | None = None
+    scanner_findings: Path | None = None
+    scanner_lab_results: Path | None = None
+    scanner_workers: int = 4
+    scanner_enable: bool = False
+    # Optional EchoSpider browser exploration streamline. Disabled by default.
+    echospider_enable: bool = False
+    echospider_base_url: str = "http://localhost:8089"
+    echospider_accounts: Path | None = None
+    echospider_daemon: Path | None = None
+    echospider_worker: Path | None = None
+    echospider_roles: tuple[str, ...] = ("anonymous", "subscriber", "administrator")
+    echospider_container: str = "eglab-wordpress-1"
+    echospider_findings: Path | None = None
+    echospider_path: str = "/"
+    echospider_budget_ms: int = 60000
 
     def __post_init__(self) -> None:
         if (
@@ -769,6 +787,147 @@ def _record_stage_spans(
         )
 
 
+def _run_echospider(
+    config: PipelineConfig,
+    out_dir: Path,
+    summary: "PipelineSummary",
+    plugin_slug: str,
+    plugin_version: str,
+    plugin_zip: Path | None = None,
+) -> None:
+    """Run EchoSpider streamline (activation/crawl/labels/join) into cog7."""
+    import os
+
+    enabled = config.echospider_enable or os.environ.get("WP_AUDIT_ECHOSPIDER", "").strip().lower() in {
+        "1", "true", "yes", "on"
+    }
+    if not enabled:
+        return
+    from cog7_seven.echospider_pipeline import EchoSpiderConfig, run_echospider_pipeline
+
+    cfg = EchoSpiderConfig(
+        base_url=config.echospider_base_url,
+        plugin_slug=plugin_slug,
+        plugin_version=plugin_version,
+        out_dir=out_dir / "cog7" / "echospider",
+        roles=tuple(config.echospider_roles),
+        accounts_path=config.echospider_accounts,
+        path=config.echospider_path,
+        budget_ms=config.echospider_budget_ms,
+        container=config.echospider_container,
+        plugin_zip=plugin_zip,
+        findings_path=config.echospider_findings,
+    )
+    if config.echospider_daemon is not None:
+        cfg.daemon_path = config.echospider_daemon
+    if config.echospider_worker is not None:
+        cfg.worker_path = config.echospider_worker
+    result = run_echospider_pipeline(cfg)
+    summary.stages["echospider"] = result.summary
+    s = result.summary
+    summary.counts["echospider_status"] = s.get("status", "unknown")
+    summary.counts["echospider_events"] = int(s.get("events", 0) or 0)
+    summary.counts["echospider_labels"] = int(s.get("labels", 0) or 0)
+    summary.counts["echospider_joined"] = int(s.get("static_join_matches", 0) or 0)
+    summary.counts["echospider_obligations"] = int(s.get("obligations", 0) or 0)
+    for key, value in result.artifacts.items():
+        summary.artifacts[f"echospider_{key}"] = value
+
+
+def _run_scanner_bridge(config: PipelineConfig, out_dir: Path, summary: "PipelineSummary") -> None:
+    """Run the optional fast scanner and map findings into EchoGraph candidates.
+
+    Writes cog7/scanner_findings.ndjson, cog7/scanner_candidates.jsonl,
+    cog7/obligations.jsonl, and cog7/closure.json when lab results are supplied.
+    Never promotes a scanner candidate to verified; closure requires a matching
+    isolated-lab receipt and binding.
+    """
+    import os
+
+    from cog7_seven.closure import close_from_lab_results
+    from cog7_seven.scanner_bridge import (
+        bindings_for_lab,
+        findings_to_candidates,
+        load_findings,
+        obligations_for_candidates,
+        run_scanner_binary,
+    )
+
+    enabled = config.scanner_enable or os.environ.get("WP_AUDIT_SCANNER_BRIDGE", "").strip().lower() in {
+        "1", "true", "yes", "on"
+    }
+    if not enabled:
+        return
+
+    cog7_out = out_dir / "cog7"
+    cog7_out.mkdir(parents=True, exist_ok=True)
+    findings_path = config.scanner_findings
+    if findings_path is None and config.scanner_binary is not None and config.scanner_manifest is not None:
+        findings_path = cog7_out / "scanner_findings.ndjson"
+        proc = run_scanner_binary(config.scanner_binary, config.scanner_manifest, findings_path)
+        if proc.returncode != 0:
+            summary.stages["scanner_bridge"] = {
+                "status": "FAILED",
+                "error": (proc.stderr or proc.stdout)[:500],
+            }
+            return
+    if findings_path is None or not Path(findings_path).is_file():
+        summary.stages["scanner_bridge"] = {"status": "SKIPPED", "reason": "no findings input"}
+        return
+
+    findings = load_findings(findings_path)
+    candidates, unknown = findings_to_candidates(findings)
+    candidates_path = cog7_out / "scanner_candidates.jsonl"
+    with candidates_path.open("w", encoding="utf-8") as handle:
+        for candidate in candidates:
+            handle.write(json.dumps(candidate, sort_keys=True) + "\n")
+
+    specs = obligations_for_candidates(candidates)
+    obligations_path = cog7_out / "obligations.jsonl"
+    with obligations_path.open("w", encoding="utf-8") as handle:
+        for spec in specs:
+            from cog7_seven.obligations import obligation_candidate
+            handle.write(json.dumps(obligation_candidate(spec), sort_keys=True) + "\n")
+
+    closure_path = cog7_out / "closure.json"
+    if config.scanner_lab_results is not None and Path(config.scanner_lab_results).is_file():
+        lab = json.loads(Path(config.scanner_lab_results).read_text(encoding="utf-8"))
+        if isinstance(lab, dict):
+            lab = [lab]
+        bindings = bindings_for_lab(lab, candidates)
+        graph, obligation_records, closure = close_from_lab_results(lab, specs, bindings)
+        closure_path.write_text(json.dumps(closure.to_dict(), indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        summary.counts["scanner_candidates"] = len(candidates)
+        summary.counts["scanner_obligations"] = len(specs)
+        summary.counts["scanner_verified"] = int(closure.summary.get("verified", 0))
+        summary.stages["scanner_bridge"] = {
+            "status": "OK",
+            "findings": len(findings),
+            "candidates": len(candidates),
+            "obligations": len(specs),
+            "verified": int(closure.summary.get("verified", 0)),
+            "unknown_reasons": list(closure.summary.get("unknown_reasons", [])),
+            "artifacts": [str(candidates_path), str(obligations_path), str(closure_path)],
+        }
+    else:
+        summary.counts["scanner_candidates"] = len(candidates)
+        summary.counts["scanner_obligations"] = len(specs)
+        summary.stages["scanner_bridge"] = {
+            "status": "OK",
+            "findings": len(findings),
+            "candidates": len(candidates),
+            "obligations": len(specs),
+            "verified": 0,
+            "artifacts": [str(candidates_path), str(obligations_path)],
+        }
+    if unknown:
+        summary.stages["scanner_bridge"]["unknown_reasons"] = unknown
+    summary.artifacts["scanner_candidates"] = str(candidates_path)
+    summary.artifacts["scanner_obligations"] = str(obligations_path)
+    if closure_path.is_file():
+        summary.artifacts["scanner_closure"] = str(closure_path)
+
+
 def _pipeline_config_hash(config: PipelineConfig) -> str:
     import os
 
@@ -806,6 +965,8 @@ def _pipeline_config_hash(config: PipelineConfig) -> str:
             "WP_AUDIT_CHAIN_SYNTHESIZER",
             "WP_AUDIT_SIBLING_ASYMMETRY",
             "WP_AUDIT_PATCH_VARIANT_MINER",
+            "WP_AUDIT_SCANNER_BRIDGE",
+            "WP_AUDIT_ECHOSPIDER",
         )
     }
     root = _repo_root()
@@ -1157,6 +1318,17 @@ def _run_pipeline(config: PipelineConfig, storage: StorageContext) -> PipelineSu
             summary.stages["registry"] = {"status": "SKIPPED_ALREADY_AUDITED"}
             _finalize_summary(summary, out_dir)
             return summary
+
+    # Optional fast-scanner bridge (Go/PHP utility). Default off.
+    if config.scanner_enable:
+        _run_scanner_bridge(config, out_dir, summary)
+
+    # Optional EchoSpider browser exploration streamline. Default off.
+    if config.echospider_enable:
+        _run_echospider(
+            config, out_dir, summary, intake_result.slug, intake_result.version,
+            config.plugin_zip,
+        )
 
     if not _should_run("cog2", config.stop_after):
         _finalize_summary(summary, out_dir)

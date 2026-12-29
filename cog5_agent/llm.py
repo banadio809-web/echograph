@@ -40,6 +40,64 @@ def _iter_slice_lines(slice_result: dict[str, Any]) -> list[tuple[str, int, str]
     return items
 
 
+_SINK_APIS_BY_CLASS = {
+    "sqli": ("query", "get_var", "get_row", "get_col"),
+    "xss": ("echo", "print"),
+    "options_update": ("update_option", "add_option", "update_site_option",
+                       "add_site_option", "update_network_option"),
+    "file_read": ("file_get_contents", "readfile", "fopen", "highlight_file",
+                  "show_source", "file", "parse_ini_file"),
+    "file_delete": ("unlink", "wp_delete_file", "rmdir", "wp_delete_attachment"),
+    "file_upload": ("move_uploaded_file", "wp_handle_upload", "wp_handle_sideload",
+                    "media_handle_upload", "media_handle_sideload"),
+    "rce": ("eval", "assert", "system", "exec", "shell_exec", "passthru",
+            "proc_open", "popen"),
+}
+
+
+def _sink_api_names(path_summary: dict[str, Any]) -> tuple[str, ...]:
+    vuln_class = str(path_summary.get("vuln_class") or "").lower()
+    known = _SINK_APIS_BY_CLASS.get(vuln_class, ())
+    expression = str(path_summary.get("sink_symbol") or "")
+    present = tuple(name for name in known
+                    if re.search(r"\b" + re.escape(name) + r"\s*\(", expression))
+    if present:
+        return present
+    calls = tuple(dict.fromkeys(re.findall(
+        r"(?<![\w$>])([A-Za-z_]\w*)\s*\(", expression)))
+    if "$wpdb->" in expression:
+        method = re.search(r"\$wpdb\s*->\s*([A-Za-z_]\w*)", expression)
+        if method:
+            return (method.group(1),)
+    if calls:
+        return calls
+    if vuln_class == "sqli" and "$wpdb->" in expression:
+        return ("query", "get_var", "get_row", "get_col")
+    if vuln_class == "xss" and re.search(r"\b(echo|print)\b", expression):
+        return ("echo", "print")
+    return known
+
+
+def _sink_citation(path_summary: dict[str, Any], slice_result: dict[str, Any],
+                   lines: list[tuple[str, int, str]]) -> tuple[str, int, str] | None:
+    names = _sink_api_names(path_summary)
+    if not names:
+        return None
+    segments = slice_result.get("segments", [])
+    sink_lines: list[tuple[str, int, str]] = []
+    for segment in segments:
+        if segment.get("role") == "sink":
+            sink_lines.extend(_iter_slice_lines({"segments": [segment]}))
+    for candidates in (sink_lines, lines):
+        for item in candidates:
+            if any((name == "echo" and re.search(r"\becho\b", item[2])) or
+                   (name == "print" and re.search(r"\bprint\b", item[2])) or
+                   re.search(r"\b" + re.escape(name) + r"\s*\(", item[2])
+                   for name in names):
+                return item
+    return None
+
+
 class DeterministicMockAdapter:
     """Offline, zero-API-key deterministic triage adapter for tests and dry runs.
 
@@ -172,24 +230,13 @@ class DeterministicMockAdapter:
                     }
 
         # Mock mode emits only a static candidate; it cannot confirm entry role or impact.
+        citation = _sink_citation(path_summary, slice_result, lines)
         citations: list[dict[str, Any]] = []
-        for seg in slice_result.get("segments", []):
-            if seg.get("role") in ("entry_callback", "sink"):
-                seg_lines = _iter_slice_lines({"segments": [seg]})
-                # Prefer lines containing input/sink keywords
-                chosen = next(
-                    (
-                        item
-                        for item in seg_lines
-                        if any(k in item[2] for k in ("$_GET", "$_POST", "$_REQUEST", "$wpdb->query", "echo ", "include", "unserialize"))
-                    ),
-                    seg_lines[0] if seg_lines else None,
-                )
-                if chosen is not None:
-                    citations.append({"file": chosen[0], "line": chosen[1], "verbatim": chosen[2]})
-
-        if not citations and lines:
-            citations.append({"file": lines[0][0], "line": lines[0][1], "verbatim": lines[0][2]})
+        if citation is not None:
+            citations.append({
+                "file": citation[0], "line": citation[1],
+                "verbatim": citation[2],
+            })
 
         disproof_status = {name: "not_evaluated_mock_mode" for name in DISPROOF_CHECKS}
 

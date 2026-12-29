@@ -78,36 +78,53 @@ ABOVE_SUBSCRIBER_CAPS = ADMIN_CAPS | {
 }
 
 
+def _normalized_guards(c):
+    raw_guards = c.get("guards") or []
+    if isinstance(raw_guards, (str, dict)):
+        raw_guards = [raw_guards]
+    result = []
+    for raw in raw_guards:
+        if isinstance(raw, dict):
+            guard = dict(raw)
+            guard["kind"] = guard.get("kind") or guard.get("type")
+            guard["detail"] = guard.get("detail") or guard.get("name") or guard.get("value") or ""
+            result.append(guard)
+            continue
+        text = str(raw).strip()
+        match = re.match(r"^(capability|nonce|token|permission_callback):([^\[]*)(.*)$", text)
+        if not match:
+            continue
+        suffix = match.group(3)
+        exposure = re.search(r"\[([^\]]+)\]", suffix)
+        result.append({
+            "kind": match.group(1),
+            "detail": match.group(2).replace(" (non-dominating)", "").strip(),
+            "dominates": "(non-dominating)" not in text,
+            "exposure": exposure.group(1) if exposure else None,
+        })
+    return result
+
+
 def dominating_capabilities(c):
-    caps = []
-    for g in c.get("guards") or []:
-        if isinstance(g, dict) and (g.get("kind") or g.get("type")) == "capability" \
-                and g.get("dominates", True):
-            caps.append(str(g.get("detail") or g.get("name") or ""))
-    return caps
+    return [str(g.get("detail") or "") for g in _normalized_guards(c)
+            if g.get("kind") == "capability" and g.get("dominates", True)]
 
 
 def dominating_token_guards(c):
-    return [g for g in c.get("guards") or []
-            if isinstance(g, dict)
-            and (g.get("kind") or g.get("type")) == "token"
-            and g.get("dominates", True)
+    return [g for g in _normalized_guards(c)
+            if g.get("kind") == "token" and g.get("dominates", True)
             and g.get("fails_closed") is not False]
 
 
 def unminted_nonces(c):
-    return [g for g in c.get("guards") or []
-            if isinstance(g, dict)
-            and (g.get("kind") or g.get("type")) == "nonce"
-            and g.get("dominates", True)
+    return [g for g in _normalized_guards(c)
+            if g.get("kind") == "nonce" and g.get("dominates", True)
             and g.get("exposure") == "unminted"]
 
 
 def admin_only_nonces(c):
-    return [g for g in c.get("guards") or []
-            if isinstance(g, dict)
-            and (g.get("kind") or g.get("type")) == "nonce"
-            and g.get("dominates", True)
+    return [g for g in _normalized_guards(c)
+            if g.get("kind") == "nonce" and g.get("dominates", True)
             and g.get("exposure") == "admin_only"]
 
 
@@ -254,8 +271,7 @@ def guard_strings(cand):
 
 
 def guard_state(cand):
-    guards = [g for g in cand.get("guards") or []
-              if isinstance(g, dict)]
+    guards = _normalized_guards(cand)
     for guard in guards:
         if guard.get("via") in (
                 "registration_gate",

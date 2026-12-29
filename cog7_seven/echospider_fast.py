@@ -1,0 +1,633 @@
+"""Fast EchoSpider HTTP probe batch.
+
+For each plugin with scanner findings:
+  activate (Go daemon / WP-CLI) -> probe pages over plain HTTP as subscriber
+  and anonymous -> emit EchoSpider-schema events -> label -> join static
+  candidates -> obligations.
+
+No browser launch; Playwright remains the deep/JS fallback.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import re
+import subprocess
+import time
+import zipfile
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Iterable, Mapping, Sequence
+
+import requests
+from urllib.parse import urljoin, urlparse
+
+from .contract import canonical_json
+from .echospider import label_events
+from .echospider_pipeline import join_labels_with_static
+from .obligations import obligation_candidate
+from .scanner_bridge import findings_to_candidates
+
+FORM_RE = re.compile(r"<form\b[^>]*>(.*?)</form>", re.I | re.S)
+INPUT_RE = re.compile(r"<input\b[^>]*>", re.I)
+ATTR_RE = re.compile(r'([\w-]+)\s*=\s*["\']([^"\']*)["\']', re.I)
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def _sha256(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _event(slug: str, version: str, role: str, event_type: str,
+           data: dict[str, Any], source: str = "browser_probe",
+           handler: str = "") -> dict[str, Any]:
+    body = {
+        "schema_version": "1.0.0",
+        "event_type": event_type,
+        "plugin_slug": slug,
+        "plugin_version": version,
+        "role": role,
+        "data": data,
+        "source": source,
+        "handler": handler,
+    }
+    return {
+        "schema_version": "1.0.0",
+        "event_id": _sha256(canonical_json(body))[:24],
+        "event_type": event_type,
+        "plugin_slug": slug,
+        "plugin_version": version,
+        "role": role,
+        "observed_at": _now(),
+        "provenance": {"source": source, "handler": handler},
+        "data": data,
+    }
+
+
+def extract_forms(html: str) -> list[dict[str, Any]]:
+    forms: list[dict[str, Any]] = []
+    for match in FORM_RE.finditer(html or ""):
+        block = match.group(0)
+        open_tag = block[: block.find(">") + 1]
+        attrs = {k.lower(): v for k, v in ATTR_RE.findall(open_tag)}
+        fields: dict[str, str] = {}
+        for im in INPUT_RE.finditer(match.group(1)):
+            ia = {k.lower(): v for k, v in ATTR_RE.findall(im.group(0))}
+            name = ia.get("name", "")
+            if name:
+                fields[name] = ia.get("value", "")
+        forms.append({
+            "id": attrs.get("id", ""),
+            "action": attrs.get("action", ""),
+            "method": attrs.get("method", "get").lower(),
+            "fields": fields,
+        })
+    return forms
+
+
+def candidate_actions_from_findings(findings: Sequence[Mapping[str, Any]]) -> tuple[set[str], list[dict[str, Any]]]:
+    candidates, _ = findings_to_candidates(findings)
+    actions: set[str] = set()
+    for cand in candidates:
+        entry = cand.get("entrypoint") or {}
+        if str(entry.get("kind") or "") != "ajax":
+            continue
+        eid = str(entry.get("id") or "")
+        if eid.startswith("wp_ajax_"):
+            eid = eid[len("wp_ajax_"):]
+        if not eid or "*" in eid:
+            continue
+        actions.add(eid)
+    return actions, candidates
+
+
+def _login(session: requests.Session, base_url: str, username: str, password: str) -> bool:
+    try:
+        session.get(base_url + "/wp-login.php", timeout=15)
+        resp = session.post(
+            base_url + "/wp-login.php",
+            data={"log": username, "pwd": password, "wp-submit": "Log In", "testcookie": "1"},
+            timeout=15,
+            allow_redirects=True,
+        )
+        return resp.status_code < 400 and "wordpress_logged_in" in ";".join(session.cookies.keys())
+    except requests.RequestException:
+        return False
+
+
+def _discover_admin_pages(session: requests.Session, base_url: str, max_pages: int = 20) -> list[str]:
+    pages: list[str] = []
+    seen: set[str] = set()
+    try:
+        resp = session.get(base_url.rstrip("/") + "/wp-admin/", timeout=20)
+    except requests.RequestException:
+        return pages
+    html = resp.text or ""
+    for href in re.findall(r"href=[\"']([^\"']+)[\"']", html):
+        href = href.replace("&amp;", "&")
+        low = href.lower()
+        if "action=" in low or "delete" in low or "nonce" in low:
+            continue
+        url = urljoin(base_url.rstrip("/") + "/wp-admin/", href)
+        if not url.startswith(base_url.rstrip("/") + "/wp-admin/"):
+            continue
+        if "page=" not in url and "admin.php" not in url:
+            continue
+        if url in seen:
+            continue
+        seen.add(url)
+        pages.append(url)
+        if len(pages) >= max_pages:
+            break
+    return pages
+
+
+def _candidate_roles(candidates: Sequence[Mapping[str, Any]]) -> list[str]:
+    order = ["anonymous", "subscriber", "contributor", "author", "editor"]
+    roles = {"anonymous"}
+    for cand in candidates:
+        actor = str(cand.get("actor") or "")
+        if actor in order:
+            roles.add(actor)
+    if len(roles) == 1:
+        roles.add("subscriber")
+    return [r for r in order if r in roles]
+
+
+def _extract_script_actions(html: str, actions: set[str]) -> list[tuple[str, str, str]]:
+    found: list[tuple[str, str, str]] = []
+    seen: set[tuple[str, str]] = set()
+    for action in actions:
+        start = 0
+        while True:
+            idx = html.find(action, start)
+            if idx < 0:
+                break
+            window = html[max(0, idx - 400): idx + 400]
+            m = re.search(r"(?:nonce|data-nonce)[\"']?\s*[:=]\s*[\"']([A-Za-z0-9_-]+)[\"']", window, re.I)
+            if m:
+                key = (action, m.group(1))
+                if key not in seen:
+                    seen.add(key)
+                    found.append((action, "nonce", m.group(1)))
+            start = idx + len(action)
+    return found
+
+
+def _match_action(value: str, actions: set[str]) -> str | None:
+    if value in actions:
+        return value
+    for a in actions:
+        if len(a) >= 4 and (value.endswith(a) or a.endswith(value)):
+            return a
+    return None
+
+
+def _discover_frontend_pages(session: requests.Session, base_url: str, max_pages: int = 10) -> list[str]:
+    base = base_url.rstrip("/")
+    pages = ["/"]
+    try:
+        resp = session.get(base + "/", timeout=20)
+    except requests.RequestException:
+        return pages
+    for href in re.findall(r"href=[\"']([^\"']+)[\"']", resp.text or ""):
+        href = href.replace("&amp;", "&")
+        low = href.lower()
+        if href.startswith("#") or low.startswith("mailto:") or low.startswith("javascript:"):
+            continue
+        if any(tok in low for tok in ("wp-admin", "wp-login", "logout", "action=", "delete", "nonce=", "feed")):
+            continue
+        url = urljoin(base + "/", href).split("#")[0]
+        if not url.startswith(base + "/"):
+            continue
+        rel = url[len(base):] or "/"
+        if rel in pages:
+            continue
+        pages.append(rel)
+        if len(pages) >= max_pages:
+            break
+    return pages
+
+
+def probe_plugin(
+    slug: str,
+    version: str,
+    findings: Sequence[Mapping[str, Any]],
+    base_url: str,
+    accounts: Mapping[str, Mapping[str, str]],
+    pages: Sequence[str] = ("/",),
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
+    actions, candidates = candidate_actions_from_findings(findings)
+    events: list[dict[str, Any]] = []
+
+    for action in sorted(actions):
+        events.append(_event(slug, version, "administrator", "surface.registered",
+                             {"surface": "ajax_priv", "action": action},
+                             source="introspection_agent", handler="wp_ajax_" + action))
+
+    discovered: list[str] = []
+    admin_acc = accounts.get("administrator") or accounts.get("admin") or {}
+    if admin_acc.get("username"):
+        admin_session = requests.Session()
+        if _login(admin_session, base_url, str(admin_acc.get("username")),
+                  str(admin_acc.get("password") or "")):
+            discovered = _discover_admin_pages(admin_session, base_url, max_pages=20)
+
+    try:
+        anon_session = requests.Session()
+        front_pages = _discover_frontend_pages(anon_session, base_url, max_pages=10)
+    except Exception:
+        front_pages = ["/"]
+
+    roles = _candidate_roles(candidates)
+    for role in roles:
+        session = requests.Session()
+        if role != "anonymous":
+            acc = accounts.get(role) or accounts.get("subscriber") or {}
+            if acc.get("username"):
+                _login(session, base_url, str(acc.get("username")), str(acc.get("password") or ""))
+        target_urls: list[str] = []
+        for page in list(pages) + list(front_pages):
+            target_urls.append(base_url.rstrip("/") + (page if page.startswith("/") else "/" + page))
+        if role != "anonymous":
+            target_urls.extend(discovered)
+        seen_urls: set[str] = set()
+        for url in target_urls:
+            if url in seen_urls:
+                continue
+            seen_urls.add(url)
+            try:
+                resp = session.get(url, timeout=20)
+            except requests.RequestException:
+                continue
+            if resp.status_code >= 400:
+                continue
+            html = resp.text or ""
+            path_only = urlparse(url).path or "/"
+            skeleton = _sha256(re.sub(r"\s+", " ", html))[:32]
+            events.append(_event(slug, version, role, "state.observed", {
+                "url": url, "path": path_only, "status": resp.status_code,
+                "body_length": len(html), "skeleton_hash": skeleton,
+            }, handler=""))
+            for form in extract_forms(html):
+                fields = form["fields"]
+                action_val = fields.get("action", "")
+                matched = _match_action(action_val, actions) if action_val else None
+                if not matched:
+                    continue
+                nonce_fields = [k for k in fields if "nonce" in k.lower()]
+                events.append(_event(slug, version, role, "action.discovered", {
+                    "kind": "form_submit",
+                    "action": form["action"],
+                    "method": form["method"],
+                    "form_id": form["id"],
+                    "ajax_action": matched,
+                    "fields": sorted(fields.keys()),
+                    "nonce_fields": nonce_fields,
+                    "state_url": url,
+                }, handler="wp_ajax_" + matched))
+                for nf in nonce_fields:
+                    events.append(_event(slug, version, role, "nonce.observed", {
+                        "name": nf, "value": fields.get(nf, ""),
+                        "source_kind": "hidden_input", "page_url": url, "role": role,
+                    }, handler="wp_ajax_" + matched))
+            for action_val, nf, nv in _extract_script_actions(html, actions):
+                events.append(_event(slug, version, role, "action.discovered", {
+                    "kind": "script_localized",
+                    "ajax_action": action_val,
+                    "nonce_fields": [nf],
+                    "state_url": url,
+                }, handler="wp_ajax_" + action_val))
+                events.append(_event(slug, version, role, "nonce.observed", {
+                    "name": nf, "value": nv, "source_kind": "script_global",
+                    "page_url": url, "role": role,
+                }, handler="wp_ajax_" + action_val))
+        events.append(_event(slug, version, role, "exploration.completed", {
+            "role": role, "states": len(seen_urls), "methods": "http_probe",
+        }, handler=""))
+    labels = label_events(events, plugin_slug=slug)
+    joined, obligations = join_labels_with_static(labels, candidates)
+    return events, labels, joined, obligations
+
+
+def _write_json_atomic(path: Path, data: dict[str, Any]) -> None:
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    for attempt in range(8):
+        try:
+            os.replace(tmp, path)
+            return
+        except PermissionError:
+            time.sleep(0.25 * (attempt + 1))
+    path.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+
+
+def _read_findings(path: Path) -> list[dict[str, Any]]:
+    findings: list[dict[str, Any]] = []
+    with path.open(encoding="utf-8", errors="replace") as fh:
+        for line in fh:
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                item = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(item, dict):
+                findings.append(item)
+    return findings
+
+
+def _safe(name: str) -> str:
+    return "".join(c if c.isalnum() or c in "-_." else "_" for c in name)
+
+
+def _zip_top_folder(zip_path: Path) -> str:
+    try:
+        with zipfile.ZipFile(zip_path) as zf:
+            for name in zf.namelist():
+                if name and not name.endswith("/"):
+                    return name.split("/")[0]
+    except Exception:
+        pass
+    return ""
+
+
+def _deactivate(container: str, folder: str) -> None:
+    if not folder:
+        return
+    try:
+        subprocess.run(
+            ["docker", "exec", container, "wp", "plugin", "deactivate", folder, "--allow-root"],
+            capture_output=True, text=True, timeout=30,
+        )
+    except Exception:
+        pass
+
+
+def _ensure_docker() -> bool:
+    for attempt in range(3):
+        try:
+            r = subprocess.run(["docker", "ps", "--format", "{{.Names}}"],
+                               capture_output=True, text=True, timeout=20)
+            if r.returncode == 0:
+                return True
+        except Exception:
+            pass
+        if attempt == 0:
+            try:
+                subprocess.Popen(["C:/Users/ACER/AppData/Local/Programs/DockerDesktop/Docker Desktop.exe"])
+            except Exception:
+                pass
+        time.sleep(15)
+    return False
+
+
+def _ensure_lab(container: str, base_url: str) -> bool:
+    if not _ensure_docker():
+        return False
+    try:
+        r = subprocess.run(["docker", "ps", "--format", "{{.Names}}"],
+                           capture_output=True, text=True, timeout=20)
+        names = set(r.stdout.split())
+    except Exception:
+        names = set()
+    if container not in names:
+        try:
+            subprocess.run(["docker", "start", "eglab-db-1", container],
+                           capture_output=True, text=True, timeout=60)
+        except Exception:
+            return False
+    for _ in range(15):
+        try:
+            rr = requests.get(base_url.rstrip("/") + "/wp-login.php", timeout=5)
+            if rr.status_code == 200:
+                return True
+        except Exception:
+            pass
+        time.sleep(2)
+    return False
+
+
+def run_fast_batch(
+    findings_path: Path,
+    plugins_dir: Path,
+    out_dir: Path,
+    accounts_path: Path,
+    daemon_path: Path,
+    base_url: str = "http://localhost:8089",
+    container: str = "eglab-wordpress-1",
+    limit: int = 0,
+    pages: Sequence[str] = ("/", "/wp-admin/profile.php"),
+) -> dict[str, Any]:
+    out_dir.mkdir(parents=True, exist_ok=True)
+    bookmark_path = out_dir / "bookmark.json"
+    joiners_path = out_dir / "joiners.jsonl"
+    labels_all_path = out_dir / "labels_all.jsonl"
+    accounts = json.loads(Path(accounts_path).read_text(encoding="utf-8")) if Path(accounts_path).is_file() else {}
+
+    bookmark = {}
+    if bookmark_path.is_file():
+        try:
+            bookmark = json.loads(bookmark_path.read_text(encoding="utf-8"))
+        except Exception:
+            bookmark = {}
+    processed: set[str] = set(bookmark.get("processed_plugin_keys") or [])
+    labels_count = int(bookmark.get("labels_found") or 0)
+    joiners_count = int(bookmark.get("joiners_found") or 0)
+    obligations_count = int(bookmark.get("obligations") or 0)
+    skipped_no_zip = int(bookmark.get("skipped_no_zip") or 0)
+    errors = int(bookmark.get("errors") or 0)
+
+    findings = _read_findings(findings_path)
+    grouped: dict[str, list[dict[str, Any]]] = {}
+    for f in findings:
+        slug = str(f.get("plugin_slug") or "unknown")
+        ver = str(f.get("plugin_version") or "")
+        grouped.setdefault(f"{slug}@{ver}", []).append(f)
+
+    keys = sorted(grouped)
+    if limit > 0:
+        keys = keys[:limit]
+
+    started = time.time()
+    new_done = 0
+    new_joiners = 0
+    for key in keys:
+        if key in processed:
+            continue
+        if not _ensure_lab(container, base_url):
+            bookmark.update({
+                "updated_at": _now(),
+                "last_plugin": key, "last_result": "lab_unavailable",
+                "errors": errors + 1,
+            })
+            _write_json_atomic(bookmark_path, bookmark)
+            break
+        group = grouped[key]
+        slug = str(group[0].get("plugin_slug") or "unknown")
+        version = str(group[0].get("plugin_version") or "")
+        zip_path = plugins_dir / f"{slug}.{version}.zip"
+        plugin_out = out_dir / "plugins" / _safe(f"{slug}_{version}")
+        plugin_out.mkdir(parents=True, exist_ok=True)
+
+        if not zip_path.is_file():
+            skipped_no_zip += 1
+            processed.add(key)
+            bookmark.update({
+                "updated_at": _now(), "plugins_total": len(grouped),
+                "plugins_processed": len(processed), "skipped_no_zip": skipped_no_zip,
+                "last_plugin": key, "last_result": "skipped_no_zip",
+                "processed_plugin_keys": sorted(processed),
+            })
+            _write_json_atomic(bookmark_path, bookmark)
+            continue
+
+        activation_path = plugin_out / "activation.jsonl"
+        status = "ok"
+        try:
+            act = subprocess.run([
+                str(daemon_path), "activate",
+                "--container", container,
+                "--plugin-zip", str(zip_path),
+                "--slug", slug,
+                "--version", version,
+                "--out", str(activation_path),
+            ], capture_output=True, text=True, timeout=180)
+            if act.returncode != 0:
+                status = "activation_failed"
+                errors += 1
+            else:
+                events, labels, joined, obligations = probe_plugin(
+                    slug, version, group, base_url, accounts, pages,
+                )
+                (plugin_out / "events.jsonl").write_text(
+                    "\n".join(json.dumps(e, sort_keys=True) for e in events) + "\n", encoding="utf-8")
+                (plugin_out / "labels.jsonl").write_text(
+                    "\n".join(json.dumps(l, sort_keys=True) for l in labels) + ("\n" if labels else ""),
+                    encoding="utf-8")
+                (plugin_out / "joined_candidates.jsonl").write_text(
+                    "\n".join(json.dumps(j, sort_keys=True) for j in joined) + ("\n" if joined else ""),
+                    encoding="utf-8")
+                (plugin_out / "obligations.jsonl").write_text(
+                    "\n".join(json.dumps(o, sort_keys=True) for o in obligations) + ("\n" if obligations else ""),
+                    encoding="utf-8")
+                labels_count += len(labels)
+                obligations_count += len(obligations)
+                if labels:
+                    with labels_all_path.open("a", encoding="utf-8") as fh:
+                        for l in labels:
+                            fh.write(json.dumps(l, sort_keys=True) + "\n")
+                matched = [j for j in joined if j.get("static_candidate_id")]
+                joiners_count += len(matched)
+                new_joiners += len(matched)
+                if matched:
+                    with joiners_path.open("a", encoding="utf-8") as fh:
+                        for j in matched:
+                            fh.write(json.dumps(j, sort_keys=True) + "\n")
+                status = "ok"
+        except Exception as exc:  # noqa: BLE001
+            status = f"error:{type(exc).__name__}"
+            errors += 1
+        finally:
+            _deactivate(container, _zip_top_folder(zip_path))
+
+        if status == "ok":
+            processed.add(key)
+            new_done += 1
+        else:
+            errors += 1
+            failed = bookmark.get("failed_plugins")
+            if not isinstance(failed, list):
+                failed = []
+            if key not in failed:
+                failed.append(key)
+            bookmark["failed_plugins"] = failed
+        bookmark.update({
+            "schema_version": "1.0.0",
+            "record_type": "echospider_fast_bookmark",
+            "source_findings": str(findings_path),
+            "out_dir": str(out_dir),
+            "joiners_path": str(joiners_path),
+            "labels_all_path": str(labels_all_path),
+            "updated_at": _now(),
+            "plugins_total": len(grouped),
+            "plugins_processed": len(processed),
+            "new_this_run": new_done,
+            "labels_found": labels_count,
+            "joiners_found": joiners_count,
+            "new_joiners_this_run": new_joiners,
+            "obligations": obligations_count,
+            "skipped_no_zip": skipped_no_zip,
+            "errors": errors,
+            "last_plugin": key,
+            "last_result": status,
+            "processed_plugin_keys": sorted(processed),
+            "elapsed_s": round(time.time() - started, 1),
+        })
+        _write_json_atomic(bookmark_path, bookmark)
+
+    bookmark.update({
+        "updated_at": _now(),
+        "plugins_total": len(grouped),
+        "plugins_processed": len(processed),
+        "new_this_run": new_done,
+        "labels_found": labels_count,
+        "joiners_found": joiners_count,
+        "new_joiners_this_run": new_joiners,
+        "obligations": obligations_count,
+        "skipped_no_zip": skipped_no_zip,
+        "errors": errors,
+        "processed_plugin_keys": sorted(processed),
+        "elapsed_s": round(time.time() - started, 1),
+    })
+    _write_json_atomic(bookmark_path, bookmark)
+    return bookmark
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    p = argparse.ArgumentParser(prog="echospider-fast")
+    p.add_argument("--findings", required=True)
+    p.add_argument("--plugins-dir", required=True)
+    p.add_argument("--out", required=True)
+    p.add_argument("--accounts", required=True)
+    p.add_argument("--daemon", default=str(Path(__file__).resolve().parents[1] / "tools" / "echospider" / "bin" / "echospider.exe"))
+    p.add_argument("--base-url", default="http://localhost:8089")
+    p.add_argument("--container", default="eglab-wordpress-1")
+    p.add_argument("--limit", type=int, default=0)
+    p.add_argument("--pages", default="/,/wp-admin/profile.php")
+    args = p.parse_args(argv)
+
+    result = run_fast_batch(
+        findings_path=Path(args.findings),
+        plugins_dir=Path(args.plugins_dir),
+        out_dir=Path(args.out),
+        accounts_path=Path(args.accounts),
+        daemon_path=Path(args.daemon),
+        base_url=args.base_url,
+        container=args.container,
+        limit=args.limit,
+        pages=tuple(p.strip() for p in args.pages.split(",") if p.strip()),
+    )
+    print(json.dumps({
+        "plugins_total": result.get("plugins_total"),
+        "plugins_processed": result.get("plugins_processed"),
+        "new_this_run": result.get("new_this_run"),
+        "labels_found": result.get("labels_found"),
+        "joiners_found": result.get("joiners_found"),
+        "new_joiners_this_run": result.get("new_joiners_this_run"),
+        "skipped_no_zip": result.get("skipped_no_zip"),
+        "errors": result.get("errors"),
+        "bookmark": str(Path(args.out) / "bookmark.json"),
+    }, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

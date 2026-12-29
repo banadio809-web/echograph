@@ -30,7 +30,7 @@ from typing import Any
 from .contracts import DISPROOF_CHECKS
 from .dedupe import DedupeChecker, DedupeQuery
 from .eligibility_merge import MergedEligibility, merge_eligibility
-from .llm import _iter_slice_lines
+from .llm import _iter_slice_lines, _sink_citation
 from .primitives import Cog5Primitives
 from .reachability import ReachabilityVerdict, trace_reachability
 
@@ -258,7 +258,7 @@ class RealTriageAdapter:
                 reasons.append(f"dedupe: {dedupe_detail}")
             raise self._park(path_id, merged.disposition, reasons, reach)
 
-        citations = self._citations(slice_result, lines)
+        citations = self._citations(path_summary, slice_result, lines)
         if not citations:
             raise self._park(path_id, "REVIEW", ["no citable entry/sink line in slice"], reach)
         disproof = {name: "failed_to_block" for name in DISPROOF_CHECKS}
@@ -298,25 +298,16 @@ class RealTriageAdapter:
 
     @staticmethod
     def _citations(
-        slice_result: dict[str, Any], lines: list[tuple[str, int, str]]
+        path_summary: dict[str, Any], slice_result: dict[str, Any],
+        lines: list[tuple[str, int, str]],
     ) -> list[dict[str, Any]]:
-        citations: list[dict[str, Any]] = []
-        for seg in slice_result.get("segments", []):
-            if seg.get("role") in ("entry_callback", "sink"):
-                seg_lines = _iter_slice_lines({"segments": [seg]})
-                chosen = next(
-                    (it for it in seg_lines if any(
-                        k in it[2] for k in
-                        ("$_GET", "$_POST", "$_REQUEST", "$wpdb->", "echo ", "include",
-                         "unserialize", "update_option", "wp_ajax", "register_rest_route",
-                         "add_shortcode")
-                    )),
-                    seg_lines[0] if seg_lines else None,
-                )
-                if chosen is not None:
-                    citations.append({"file": chosen[0], "line": chosen[1], "verbatim": chosen[2]})
-        if not citations and lines:
-            citations.append({"file": lines[0][0], "line": lines[0][1], "verbatim": lines[0][2]})
+        citation = _sink_citation(path_summary, slice_result, lines)
+        citations = []
+        if citation is not None:
+            citations.append({
+                "file": citation[0], "line": citation[1],
+                "verbatim": citation[2],
+            })
         # De-duplicate identical citations.
         seen: set[tuple[str, int]] = set()
         out = []

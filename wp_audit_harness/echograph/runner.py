@@ -19,10 +19,14 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 from typing import Any, Callable
+from urllib.error import HTTPError
+from urllib.request import HTTPRedirectHandler
+from urllib.parse import urlparse
 
 from .events import load_events
 from .provenance import ProvenanceLedger
-from .safety import SafetyGovernor
+from .recipes import validate_request_path, validate_request_recipe
+from .safety import ResourceCaps, SafetyError, SafetyGovernor
 from .tokens import token_set
 
 Transport = Callable[[str, str, dict[str, str], float],
@@ -42,6 +46,22 @@ CONTAINED_STATES = {"contained_literal", "text_node", "escaped",
 
 
 def derive_template(hypothesis: dict[str, Any]) -> dict[str, Any]:
+    manifest = hypothesis.get("manifest") or {}
+    constraints = hypothesis.get("genome_constraints") or {}
+    recipe = (hypothesis.get("request_recipe")
+              or constraints.get("request_recipe")
+              or manifest.get("request_recipe"))
+    if recipe:
+        validate_request_recipe(recipe, require_complete=True)
+        params = {
+            parameter["name"]: str(parameter.get("fixed_value") or "")
+            for parameter in recipe.get("parameters") or []
+            if parameter.get("location") in ("query", "form", "json")
+        }
+        return {"method": recipe["method"],
+                "path": validate_request_path(recipe["path"]),
+                "params": params,
+                "recipe_id": recipe["recipe_id"]}
     entrypoint = str(hypothesis.get("entrypoint_id") or "")
     kind = str(hypothesis.get("entrypoint_kind") or "")
     for prefix, path in (
@@ -50,10 +70,14 @@ def derive_template(hypothesis: dict[str, Any]) -> dict[str, Any]:
             ("admin_post_nopriv_", "/wp-admin/admin-post.php"),
             ("admin_post_", "/wp-admin/admin-post.php")):
         if entrypoint.startswith(prefix):
-            return {"method": "POST", "path": path,
-                    "params": {"action": entrypoint[len(prefix):]}}
+            template = {"method": "POST", "path": path,
+                        "params": {"action": entrypoint[len(prefix):]}}
+            template["path"] = validate_request_path(template["path"])
+            return template
     if kind == "rest" and entrypoint.startswith("/"):
-        return {"method": "POST", "path": "/wp-json" + entrypoint,
+        path = (entrypoint if entrypoint.startswith("/wp-json/") else
+                "/wp-json" + entrypoint)
+        return {"method": "POST", "path": validate_request_path(path),
                 "params": {}}
     raise ValueError(
         "cannot derive request template for entrypoint "
@@ -81,27 +105,43 @@ def token_entries(hypothesis: dict[str, Any]) -> list[dict[str, Any]]:
 
 def default_transport(method: str, url: str,
                       params: dict[str, str],
-                      timeout: float) -> tuple[int, str]:
+                      timeout: float,
+                      max_response_bytes: int = 1024 * 1024
+                      ) -> tuple[int, str]:
+    SafetyGovernor().check_target(url)
     data = urllib.parse.urlencode(params).encode("utf-8")
     request = urllib.request.Request(
         url, data=data if method == "POST" else None,
         headers={"User-Agent": "EchoGraph/0.4",
                  "Content-Type": "application/x-www-form-urlencoded"},
         method=method)
+    class NoRedirect(HTTPRedirectHandler):
+        def redirect_request(self, req, fp, code, msg, headers, new_url):
+            return None
+
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as resp:
-            return resp.status, resp.read().decode(
-                "utf-8", "replace")
-    except urllib.error.HTTPError as exc:
-        return exc.code, exc.read().decode("utf-8", "replace")
+        opener = urllib.request.build_opener(NoRedirect())
+        with opener.open(request, timeout=timeout) as resp:
+            body = resp.read(max_response_bytes + 1)
+            if len(body) > max_response_bytes:
+                raise SafetyError("HTTP response byte budget exceeded")
+            return resp.status, body.decode("utf-8", "replace")
+    except HTTPError as exc:
+        body = exc.read(max_response_bytes + 1)
+        if len(body) > max_response_bytes:
+            raise SafetyError("HTTP error response byte budget exceeded")
+        return exc.code, body.decode("utf-8", "replace")
 
 
-def _events_since(path: Path, offset: int) -> tuple[list[dict], int]:
+def _events_since(path: Path, offset: int,
+                  max_bytes: int = 8 * 1024 * 1024) -> tuple[list[dict], int]:
     if not path.exists():
         return [], 0
     size = path.stat().st_size
     if size < offset:
         offset = 0
+    if size - offset > max_bytes:
+        raise SafetyError("event evidence byte budget exceeded")
     events = []
     with path.open("rb") as fh:
         fh.seek(offset)
@@ -123,12 +163,32 @@ def run_differential(hypothesis: dict[str, Any], base_url: str,
                      variants: list[str] | None = None,
                      template: dict[str, Any] | None = None,
                      ledger_path: str | Path | None = None,
-                     timeout: float = 15.0) -> dict[str, Any]:
+                     timeout: float = 15.0,
+                     caps: ResourceCaps | None = None) -> dict[str, Any]:
     SafetyGovernor().check_target(base_url)
-    transport = transport or default_transport
+    parsed_base = urlparse(base_url)
+    if parsed_base.username or parsed_base.password or parsed_base.query \
+            or parsed_base.fragment:
+        raise SafetyError("sandbox base URL cannot contain credentials/query/fragment")
+    caps = caps or ResourceCaps()
+    if timeout <= 0 or timeout > 60:
+        raise SafetyError("request timeout must be between 0 and 60 seconds")
+    if transport is None:
+        transport = lambda method, url, params, timeout: default_transport(
+            method, url, params, timeout, caps.max_response_bytes)
     template = template or derive_template(hypothesis)
+    if not isinstance(template, dict):
+        raise ValueError("request template must be an object")
+    template = dict(template)
+    template["method"] = str(template.get("method", "POST")).upper()
+    if template["method"] not in ("GET", "POST"):
+        raise SafetyError("request method must be GET or POST")
+    template["path"] = validate_request_path(template.get("path"))
+    if not isinstance(template.get("params", {}), dict):
+        raise ValueError("request template params must be an object")
     kind = oracle_kind(hypothesis)
     wanted = variants or VARIANTS_BY_ORACLE.get(kind, ["benign"])
+    SafetyGovernor().check_budget(len(wanted), 0, 0, caps)
     entries = {e["variant"]: e for e in token_entries(hypothesis)}
     ledger = ProvenanceLedger(ledger_path)
     for entry in entries.values():
@@ -136,7 +196,10 @@ def run_differential(hypothesis: dict[str, Any], base_url: str,
     events_file = Path(events_path)
     offset = events_file.stat().st_size if events_file.exists() else 0
     runs = []
+    started_all = time.monotonic()
     for variant in wanted:
+        SafetyGovernor().check_budget(
+            len(runs) + 1, time.monotonic() - started_all, 0, caps)
         entry = entries.get(variant)
         if entry is None:
             continue
@@ -146,7 +209,11 @@ def run_differential(hypothesis: dict[str, Any], base_url: str,
         started = time.time()
         status, body = transport(str(template.get("method", "POST")),
                                  url, params, timeout)
-        events, offset = _events_since(events_file, offset)
+        if not isinstance(body, str) or len(body.encode("utf-8")) > \
+                caps.max_response_bytes:
+            raise SafetyError("HTTP response byte budget exceeded")
+        events, offset = _events_since(
+            events_file, offset, caps.max_event_bytes)
         observations = ledger.observe_events(
             events, plugin_slug=hypothesis.get("plugin_slug"))
         plugin_obs = [o for o in observations
@@ -181,12 +248,18 @@ def run_differential(hypothesis: dict[str, Any], base_url: str,
         verdict = "refuted_candidate"
     else:
         verdict = "inconclusive"
+    recipe = (hypothesis.get("request_recipe")
+              or (hypothesis.get("genome_constraints") or {}).get(
+                  "request_recipe")
+              or (hypothesis.get("manifest") or {}).get("request_recipe"))
     return {
         "hypothesis_id": hypothesis.get("hypothesis_id"),
         "plugin_slug": hypothesis.get("plugin_slug"),
         "actor": hypothesis.get("actor"),
         "oracle": kind,
         "template": template,
+        "request_recipe_id": recipe.get("recipe_id") if recipe else None,
+        "evidence_boundary": "allowlisted_local_sandbox",
         "runs": runs,
         "obligations": obligations,
         "verdict": verdict,
