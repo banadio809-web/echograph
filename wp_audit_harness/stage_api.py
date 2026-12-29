@@ -389,7 +389,16 @@ class RunEvidence:
             with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as stream:
                 json.dump(self.manifest, stream, indent=2, sort_keys=True)
                 stream.write("\n")
-            os.replace(tmp_name, self.manifest_path)
+            # Windows: a reader/antivirus may briefly hold the target; retry briefly.
+            import time as _time
+            for _attempt in range(10):
+                try:
+                    os.replace(tmp_name, self.manifest_path)
+                    break
+                except PermissionError:
+                    if _attempt == 9:
+                        raise
+                    _time.sleep(0.2)
         finally:
             if os.path.exists(tmp_name):
                 os.unlink(tmp_name)
@@ -955,6 +964,25 @@ def execute_cog_stage(stage: str, run_dir: Path, arguments: dict[str, Any]) -> d
                     adapter=adapter,
                     context_lines=context_lines,
                 ).run()
+                # Report §1: stamp + split mock rows out of verified survivors.
+                from .pipeline import split_mock_survivors, stamp_survivor_provenance
+                _fp = str(arguments.get("config_fingerprint") or arguments.get("run_id") or "")
+                triage.survivor_records = stamp_survivor_provenance(
+                    triage.survivor_records, triage_mode=triage_mode,
+                    config_fingerprint=_fp, engine_set=list(arguments.get("engine_set") or []))
+                _verified, _mock = split_mock_survivors(triage.survivor_records)
+                triage.survivor_records = _verified
+                triage.survivors_count = len(_verified)
+                for _m in _mock:
+                    triage.review_records.append({
+                        "path_id": str(_m.get("path_id") or ""), "disposition": "MOCK_UNVERIFIED",
+                        "reasons": ["mock triage: reachability not evaluated; not a finding (report §1)"],
+                        "file_path": str(_m.get("file_path") or ""), "sink_symbol": str(_m.get("sink_symbol") or ""),
+                        "entry_point": str(_m.get("entry_point") or ""),
+                    })
+                triage.review_count = len(triage.review_records)
+                (output_dir / "survivors.mock.jsonl").write_text(
+                    "".join(json.dumps(x, sort_keys=True) + "\n" for x in _mock), encoding="utf-8")
                 write_survivors(survivors_path, triage.survivor_records)
                 review_path.write_text(
                     "".join(json.dumps(item, sort_keys=True) + "\n" for item in triage.review_records),

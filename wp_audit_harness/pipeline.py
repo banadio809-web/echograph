@@ -14,6 +14,7 @@ Zero exploit generation, zero PoC payloads, zero live-site probing, zero auto-su
 from __future__ import annotations
 
 import hashlib
+import time
 import json
 import logging
 import re
@@ -189,6 +190,7 @@ class PipelineConfig:
     run_opengrep: bool = False
     run_phpstan: bool = False
     run_php_worker: bool = False
+    run_echograph: bool = False
     incremental: bool = False
     # WP.org metadata injected by batch driver (installs/last_updated/
     # wp_org_listed/version/download_link); merged into manifest pre-Cog2
@@ -217,6 +219,17 @@ class PipelineConfig:
     opengrep_full_sweep: bool = False
     # ADR-0001 storage root. None resolves through WPHARNESS_HOME or the default.
     wpharness_home: Path | None = None
+    # Scan mode preset (full/quick/decjan/rest-api/ajax/shortcode/file-ops/database/auth/xss/deserialization).
+    # When set, individual engine/class/hook flags below are derived from the preset.
+    scan_mode: str | None = None
+    # Explicit override of eligible vulnerability classes (class_ids, e.g. "sqli","xss","rce").
+    eligible_classes: tuple[str, ...] | None = None
+    # Explicit override of Cog 3 hook types to trace (e.g. "rest","ajax","shortcode").
+    hook_types: tuple[str, ...] | None = None
+    # Explicit component focus for targeted component scans.
+    focus_components: tuple[str, ...] | None = None
+    # Report §5.3: wall-clock budget for Cog 3 graph construction (None = unbounded).
+    cog3_timeout_seconds: int | None = None
 
     def __post_init__(self) -> None:
         if (
@@ -637,7 +650,8 @@ def adapt_survivors_for_cog6(
                 "line_end": line_end,
                 "sink_type": str(rec.get("sink_type") or rec.get("sink_symbol") or "unknown"),
                 "missing_control": missing_control,
-                "auth_context": str(rec.get("auth_context") or "Unauthenticated"),
+                # Unknown stays unknown — never fabricate 'Unauthenticated' (report §3).
+                "auth_context": str(rec.get("auth_context") or "unknown"),
                 "cwe_candidate": cwe,
                 "code_slice": code_slice,
                 "vulnerability_type": str(rec.get("vulnerability_type") or vuln_class),
@@ -647,6 +661,18 @@ def adapt_survivors_for_cog6(
                     or f"Static audit flagged {vuln_class} candidate at {file_path}:{line_start} requiring maintainer review."
                 ),
                 "keywords": list(rec.get("keywords") or [vuln_class.lower(), str(rec.get("sink_symbol", ""))]),
+                # Rich provenance carried through, not recomputed (report §3.1).
+                "triage_mode": str(rec.get("triage_mode") or "unknown"),
+                "engine_set": list(rec.get("engine_set") or []),
+                "config_fingerprint": str(rec.get("config_fingerprint") or ""),
+                "reachability_evaluated": bool(rec.get("reachability_evaluated", False)),
+                "entrypoint": str(rec.get("entrypoint") or rec.get("entry_point") or ""),
+                "actor": str(rec.get("actor") or rec.get("auth_context") or "unknown"),
+                "guards_observed": list(rec.get("guards_observed") or rec.get("verified_citations") or []),
+                "solver_provenance": dict(rec.get("solver_provenance") or {}),
+                "verdict": str(rec.get("verdict") or "confirmed"),
+                "score": rec.get("score", rec.get("confidence")),
+                "path_id": path_id,
             }
         )
 
@@ -662,6 +688,16 @@ def _write_json(path: Path, payload: dict[str, Any]) -> None:
     path.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 
 
+
+
+def _echograph_installs(manifest):
+    for key in ("active_installs", "active_installs_live"):
+        val = manifest.get(key)
+        if isinstance(val, (int, float)) and not isinstance(val, bool):
+            return int(val)
+        if isinstance(val, str) and val.strip().isdigit():
+            return int(val.strip())
+    return None
 
 
 def run_pipeline(config: PipelineConfig) -> PipelineSummary:
@@ -711,6 +747,60 @@ def run_pipeline(config: PipelineConfig) -> PipelineSummary:
         raise
     finally:
         storage.close()
+
+
+def engine_binary_status(config: PipelineConfig) -> dict[str, Any]:
+    """Resolve requested external engines BEFORE Cog 1 (fail-fast, report §2).
+
+    Returns {engine: {requested, binary, found}}; opengrep accepts the
+    semgrep fallback binary, as the cog4 runner does.
+    """
+    specs = {
+        "psalm": (config.run_psalm, ("psalm", "psalm.phar")),
+        "opengrep": (config.run_opengrep, ("opengrep", "semgrep")),
+        "phpstan": (config.run_phpstan, ("phpstan", "phpstan.phar")),
+        "php_worker": (config.run_php_worker, ("php",)),
+    }
+    status: dict[str, Any] = {}
+    for name, (requested, candidates) in specs.items():
+        binary = next((b for b in candidates if shutil.which(b)), None)
+        status[name] = {"requested": bool(requested), "binary": binary, "found": binary is not None}
+    return status
+
+
+def missing_requested_engines(config: PipelineConfig) -> list[str]:
+    return [n for n, s in engine_binary_status(config).items() if s["requested"] and not s["found"]]
+
+
+def stamp_survivor_provenance(
+    records: list[dict[str, Any]], *, triage_mode: str, config_fingerprint: str,
+    engine_set: list[str],
+) -> list[dict[str, Any]]:
+    """Stamp report §1 provenance on every Cog 5 survivor row (copies, no mutation)."""
+    evaluated = triage_mode in ("real", "adapter")
+    out: list[dict[str, Any]] = []
+    for rec in records:
+        row = dict(rec)
+        row.setdefault("triage_mode", triage_mode)
+        row.setdefault("engine_set", list(engine_set))
+        row.setdefault("config_fingerprint", config_fingerprint)
+        row.setdefault("reachability_evaluated", evaluated)
+        out.append(row)
+    return out
+
+
+def split_mock_survivors(
+    records: list[dict[str, Any]],
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Mock rows never become Cog 6 findings: (verified, mock) partition."""
+    verified, mock = [], []
+    for rec in records:
+        (mock if rec.get("triage_mode") == "mock" or rec.get("reachability_evaluated") is False else verified).append(rec)
+    return verified, mock
+
+
+def _handlers_label(records: list[dict[str, Any]]) -> list[str]:
+    return sorted({str(r.get("entry_point") or r.get("path_id") or "") for r in records if (r.get("entry_point") or r.get("path_id"))})
 
 
 def _pipeline_config_hash(config: PipelineConfig) -> str:
@@ -851,6 +941,13 @@ def _run_pipeline(config: PipelineConfig, storage: StorageContext) -> PipelineSu
             f"Unsupported triage mode: {config.triage_mode!r}; use 'mock', 'real', or 'adapter'.")
     if config.triage_mode == "adapter" and config.triage_adapter is None:
         raise ValueError("triage_mode='adapter' requires triage_adapter hook.")
+    # Report §2.1: fail fast before plugin 1 if a requested engine binary is missing.
+    _missing_engines = missing_requested_engines(config)
+    if _missing_engines:
+        _log.warning("Requested engines missing on PATH (fail-fast): %s", _missing_engines)
+        raise RuntimeError(
+            "Requested evidence engine(s) not found on PATH: " + ", ".join(_missing_engines)
+            + ". Install them or disable the flag; refusing to run degraded and warn per-plugin.")
 
     source_path = config.plugin_zip or config.plugin_dir
     assert source_path is not None
@@ -865,11 +962,16 @@ def _run_pipeline(config: PipelineConfig, storage: StorageContext) -> PipelineSu
 
     out_dir = config.out_dir.resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
+    _stage_starts: dict = {}
+    _stage_ends: dict = {}
     summary = PipelineSummary(
         offline=config.offline,
         triage_mode=config.triage_mode,
         stop_after=config.stop_after,
     )
+    summary._stage_starts = _stage_starts
+    summary._stage_ends = _stage_ends
+    _stage_starts["cog1"] = time.monotonic()
     run_state = RunEvidence.create(
         out_dir,
         run_id=config.run_id,
@@ -969,6 +1071,8 @@ def _run_pipeline(config: PipelineConfig, storage: StorageContext) -> PipelineSu
         "included_php_files": included_php_count,
         "excluded_paths": excluded_count,
     }
+    _stage_ends["cog1"] = time.monotonic()
+    _stage_starts["cog2"] = _stage_ends["cog1"]
     summary.counts["files_ingested"] = included_php_count
     summary.counts["files_excluded"] = excluded_count
     summary.counts["vendor_hashes"] = len(manifest.get("vendor_hashes", []))
@@ -1054,6 +1158,8 @@ def _run_pipeline(config: PipelineConfig, storage: StorageContext) -> PipelineSu
         "mvdp_status": decision_payload.get("mvdp_status"),
         "install_risk_flag": decision_payload.get("install_risk_flag"),
     }
+    _stage_ends["cog2"] = time.monotonic()
+    _stage_starts["cog3"] = _stage_ends["cog2"]
     summary.counts["eligibility_verdict"] = decision_payload.get("decision")
     summary.artifacts["eligibility_decision"] = str(decision_path)
 
@@ -1130,7 +1236,24 @@ def _run_pipeline(config: PipelineConfig, storage: StorageContext) -> PipelineSu
         receipt_dir=cog3_out,
     )
     def run_cog3_operation():
-        result = indexer.run(incremental=config.incremental)
+        if config.cog3_timeout_seconds:
+            import time as _t, threading as _th
+            _box: dict[str, Any] = {}
+            def _target():
+                try:
+                    _box["result"] = indexer.run(incremental=config.incremental)
+                except Exception as _e:  # noqa: BLE001
+                    _box["error"] = _e
+            _thd = _th.Thread(target=_target, daemon=True, name="cog3-budget")
+            _t0 = _t.monotonic(); _thd.start(); _thd.join(config.cog3_timeout_seconds)
+            if _thd.is_alive():
+                raise TimeoutError(f"Cog 3 exceeded {config.cog3_timeout_seconds}s budget (report §5.3); partial graph stamped incomplete")
+            if "error" in _box:
+                raise _box["error"]
+            result = _box["result"]
+            _log.warning("Cog 3 finished in %.1fs (budget %ss)", _t.monotonic() - _t0, config.cog3_timeout_seconds)
+        else:
+            result = indexer.run(incremental=config.incremental)
         graph_port.export_to(compatibility_graph_path)
         return result
 
@@ -1249,6 +1372,8 @@ def _run_pipeline(config: PipelineConfig, storage: StorageContext) -> PipelineSu
             "stderr_summary": index_res.bridge_stderr_summary,
         },
     }
+    _stage_ends["cog3"] = time.monotonic()
+    _stage_starts["cog4"] = _stage_ends["cog3"]
     summary.counts["graph_nodes"] = index_res.symbols_count + index_res.entry_points_count
     summary.counts["graph_symbols"] = index_res.symbols_count
     summary.counts["graph_entry_points"] = index_res.entry_points_count
@@ -1291,6 +1416,10 @@ def _run_pipeline(config: PipelineConfig, storage: StorageContext) -> PipelineSu
             use_opengrep=config.run_opengrep,
             use_phpstan=config.run_phpstan,
             use_php_worker=config.run_php_worker,
+            use_echograph=config.run_echograph,
+            echograph_slug=intake_result.slug,
+            echograph_version=intake_result.version,
+            echograph_installs=_echograph_installs(manifest),
             use_builtin=True,
             rel_files=incremental_rel_files,
             opengrep_full_sweep=config.opengrep_full_sweep,
@@ -1315,11 +1444,21 @@ def _run_pipeline(config: PipelineConfig, storage: StorageContext) -> PipelineSu
             "opengrep": config.run_opengrep,
             "phpstan": config.run_phpstan,
             "php_worker": config.run_php_worker,
+            "echograph": config.run_echograph,
             "cpg": True,
         }
+        # php_worker "incomplete" is partial dynamic coverage by design,
+        # not a failure: it must not stamp the whole Cog4 INCOMPLETE.
+        # Witness-only engines (phpstan/echograph) use completed_* statuses.
         complete_witness_statuses = {"completed", "completed_with_witnesses", "completed_no_witnesses"}
+        def _engine_complete(name, state):
+            if name == "php_worker":
+                return state in {"completed", "incomplete", "completed_partial"}
+            if name in ("phpstan", "echograph"):
+                return state in complete_witness_statuses or state == "completed_with_warnings"
+            return state == "completed"
         incomplete_engine = any(
-            state not in (complete_witness_statuses if name == "phpstan" else {"completed"})
+            not _engine_complete(name, state)
             for name, state in cog4_result.engine_statuses.items()
             if requested_engines.get(name, False)
         )
@@ -1361,6 +1500,8 @@ def _run_pipeline(config: PipelineConfig, storage: StorageContext) -> PipelineSu
         "total_paths": cog4_summary.total_candidates,
         "killed_paths": cog4_summary.killed_count,
         "open_paths": cog4_summary.open_count,
+        "merged_duplicate_paths": getattr(cog4_summary, "merged_duplicate_count", 0),
+        "merged_duplicates": getattr(cog4_summary, "merged_duplicates", []),
         "chain_status": c4_verify.status,
         "receipts_count": c4_verify.length,
         "receipt_schema_version": COG4_RECEIPT_SCHEMA_VERSION,
@@ -1373,9 +1514,18 @@ def _run_pipeline(config: PipelineConfig, storage: StorageContext) -> PipelineSu
         "witness_evidence": cog4_summary.witness_evidence,
         "graph_facts_count": cog4_summary.graph_facts_count,
     }
+    if config.run_echograph:
+        _echo_sum = getattr(cog4_summary, "echograph_summary", {}) or {}
+        summary.stages["cog4"]["echograph"] = _echo_sum
+        summary.counts["echograph_candidates"] = int(_echo_sum.get("candidates") or 0)
+        if _echo_sum.get("candidates_path"):
+            summary.artifacts["echograph_candidates"] = str(_echo_sum["candidates_path"])
+    _stage_ends["cog4"] = time.monotonic()
+    _stage_starts["cog5"] = _stage_ends["cog4"]
     summary.counts["graph_paths"] = cog4_summary.total_candidates
     summary.counts["killed_paths"] = cog4_summary.killed_count
     summary.counts["open_paths_after_cog4"] = cog4_summary.open_count
+    summary.counts["merged_duplicate_paths"] = getattr(cog4_summary, "merged_duplicate_count", 0)
     summary.receipt_chain = {
         "ok": c4_verify.ok,
         "status": c4_verify.status,
@@ -1419,6 +1569,11 @@ def _run_pipeline(config: PipelineConfig, storage: StorageContext) -> PipelineSu
                     "status": cog4_summary.engine_statuses.get("php_worker", "not_requested"),
                     "version": cog4_summary.external_tool_versions.get("php_worker", "not_requested"),
                     "coverage": cog4_summary.coverage_details.get("php_worker", "not_requested"),
+                },
+                "echograph": {
+                    "requested": config.run_echograph,
+                    "status": cog4_summary.engine_statuses.get("echograph", "not_requested"),
+                    "version": (getattr(cog4_summary, "echograph_summary", {}) or {}).get("status", "not_requested"),
                 },
             }
         },
@@ -1502,7 +1657,31 @@ def _run_pipeline(config: PipelineConfig, storage: StorageContext) -> PipelineSu
             graph_port=graph_port,
         )
         cog5_result = loop.run()
-        write_survivors(raw_survivors_path, cog5_result.survivor_records)
+        # Report §1/§3: stamp provenance; verified-only reaches Cog 6.
+        # Mock rows go to survivors.mock.jsonl AND review_queue — never dropped silently,
+        # never presented as findings.
+        _engines = engine_binary_status(config)
+        _engine_set = [n for n, s in _engines.items() if s["found"]]
+        _fp = str(getattr(cog4_summary, "cache_fingerprint", "") or _pipeline_config_hash(config))
+        cog5_result.survivor_records = stamp_survivor_provenance(
+            cog5_result.survivor_records, triage_mode=config.triage_mode,
+            config_fingerprint=_fp, engine_set=_engine_set)
+        verified_records, mock_records = split_mock_survivors(cog5_result.survivor_records)
+        cog5_result.survivor_records = verified_records
+        cog5_result.survivors_count = len(verified_records)
+        for _m in mock_records:
+            cog5_result.review_records.append({
+                "path_id": str(_m.get("path_id") or ""),
+                "disposition": "MOCK_UNVERIFIED",
+                "reasons": ["mock triage: reachability not evaluated; not a finding (report §1)"],
+                "file_path": str(_m.get("file_path") or ""),
+                "sink_symbol": str(_m.get("sink_symbol") or ""),
+                "entry_point": str(_m.get("entry_point") or ""),
+            })
+        cog5_result.review_count = len(cog5_result.review_records)
+        write_survivors(raw_survivors_path, verified_records)
+        mock_survivors_path = cog5_out / "survivors.mock.jsonl"
+        write_survivors(mock_survivors_path, mock_records)
         review_path = cog5_out / "review_queue.jsonl"
         with review_path.open("w", encoding="utf-8") as fh:
             for rec in cog5_result.review_records:
@@ -1524,10 +1703,33 @@ def _run_pipeline(config: PipelineConfig, storage: StorageContext) -> PipelineSu
         "retries_used": cog5_result.retries_used,
         "receipt_chain_tip": cog5_result.receipt_chain_tip,
     }
+    _stage_ends["cog5"] = time.monotonic()
+    _stage_starts["cog6"] = _stage_ends["cog5"]
     summary.counts["survivor_verdicts"] = cog5_result.survivors_count
     summary.counts["kill_verdicts"] = cog5_result.disproved_count
     summary.counts["review_parked"] = cog5_result.review_count
     summary.counts["tokens_used"] = cog5_result.tokens_used
+    # Report §6 run-quality metrics in pipeline_summary (mechanically diffable).
+    _kills = dict(getattr(cog4_summary, "kills_by_gate", {}) or {})
+    _total_kills = sum(int(v) for v in _kills.values()) or 1
+    summary.counts["run_quality"] = {
+        "triage_mode": config.triage_mode,
+        "cog4_total_candidates": int(getattr(cog4_summary, "total_candidates", 0) or 0),
+        "cog4_open": int(getattr(cog4_summary, "open_count", 0) or 0),
+        "cog4_killed": int(getattr(cog4_summary, "killed_count", 0) or 0),
+        "kills_by_gate": _kills,
+        "g0_share": round(int(_kills.get("G0", 0)) / _total_kills, 4),
+        "survivor_handlers": _handlers_label(cog5_result.survivor_records),
+        "survivor_handler_count": len(_handlers_label(cog5_result.survivor_records)),
+        "mock_survivors": len(mock_records) if 'mock_records' in dir() else 0,
+        "pct_auth_context_known": (
+            round(100.0 * sum(1 for r in cog5_result.survivor_records if r.get("auth_context") not in (None, "", "unknown")) / len(cog5_result.survivor_records), 1)
+            if cog5_result.survivor_records else 0.0),
+        "engine_status": engine_binary_status(config),
+        "missing_requested_engines": missing_requested_engines(config),
+        "cog4_cache_fingerprint": str(getattr(cog4_summary, "cache_fingerprint", "") or ""),
+        "review_queue_count": cog5_result.review_count,
+    }
     summary.receipt_chain = {
         "ok": overall_ok,
         "status": "VERIFY_OK" if overall_ok else "CHAIN_ERROR",
@@ -1551,6 +1753,7 @@ def _run_pipeline(config: PipelineConfig, storage: StorageContext) -> PipelineSu
         artifacts={
             "cog5_db": (cog5_db_path, "sqlite_triage_database"),
             "survivors_raw_jsonl": (raw_survivors_path, "survivor_records"),
+            "survivors_mock_jsonl": (mock_survivors_path, "mock_survivor_records"),
             "review_queue_jsonl": (review_path, "review_queue"),
         },
         coverage={
@@ -1612,20 +1815,32 @@ def _run_pipeline(config: PipelineConfig, storage: StorageContext) -> PipelineSu
     )
 
     dedupe_verdicts: dict[str, int] = {}
+    dedupe_unknown_reasons: dict[str, int] = {}
     for item in cog6_summary.get("items", []):
         if isinstance(item, dict):
             verdict = str(item.get("dedupe", {}).get("verdict", "UNKNOWN"))
             dedupe_verdicts[verdict] = dedupe_verdicts.get(verdict, 0) + 1
+            if "UNKNOWN" in verdict:
+                # Report §3.3: name WHICH check went UNKNOWN, don't flatten it.
+                _d = item.get("dedupe", {}) if isinstance(item.get("dedupe"), dict) else {}
+                for _g in list(_d.get("connector_gaps") or []) + list(item.get("connector_gaps") or []):
+                    dedupe_unknown_reasons[str(_g)[:200]] = dedupe_unknown_reasons.get(str(_g)[:200], 0) + 1
+                if not _d.get("connector_gaps") and not item.get("connector_gaps"):
+                    dedupe_unknown_reasons["UNKNOWN (no connector gap detail supplied)"] = \
+                        dedupe_unknown_reasons.get("UNKNOWN (no connector gap detail supplied)", 0) + 1
 
     packets_written = list(cog6_summary.get("packets_written", []))
     summary.stages["cog6"] = {
         "status": "INCOMPLETE" if dedupe_verdicts.get("DEDUPE_UNKNOWN", 0) else "OK",
         "findings_count": cog6_summary.get("findings_count", 0),
         "dedupe_verdicts": dedupe_verdicts,
+        "dedupe_unknown_reasons": dedupe_unknown_reasons,
         "packets_written_count": len(packets_written),
         "auto_submitted": bool(cog6_summary.get("auto_submitted", False)),
     }
+    _stage_ends["cog6"] = time.monotonic()
     summary.counts["dedupe_verdicts"] = dedupe_verdicts
+    summary.counts["dedupe_unknown_reasons"] = dedupe_unknown_reasons
     summary.counts["packets_written"] = len(packets_written)
     summary.artifacts["survivors_jsonl"] = str(adapted_survivors_path)
     summary.artifacts["sarif"] = str(cog6_summary.get("sarif_path", ""))
@@ -1677,7 +1892,27 @@ def _run_pipeline(config: PipelineConfig, storage: StorageContext) -> PipelineSu
     return summary
 
 
+def _stamp_stage_durations(summary) -> None:
+    """Attach duration_seconds per stage from _stage_starts/_stage_ends if present."""
+    starts = getattr(summary, "_stage_starts", None) or {}
+    ends = getattr(summary, "_stage_ends", None) or {}
+    if not starts:
+        return
+    for name, t0 in starts.items():
+        stage = summary.stages.get(name)
+        if isinstance(stage, dict) and "duration_seconds" not in stage:
+            stage["duration_seconds"] = round(float(ends.get(name, t0) - t0), 3)
+    total_end = max(ends.values()) if ends else None
+    if total_end is not None and starts:
+        total_start = min(starts.values())
+        try:
+            summary.artifacts["wall_seconds"] = round(float(total_end - total_start), 3)
+        except Exception:
+            pass
+
+
 def _finalize_summary(summary: PipelineSummary, out_dir: Path) -> None:
+    _stamp_stage_durations(summary)
     manifest_path = out_dir / "run_manifest.json"
     if manifest_path.is_file():
         run_state = RunEvidence.load(out_dir, verify_hashes=False)

@@ -45,69 +45,66 @@ MAX_PHP_BYTES = 2_000_000
 # Lexical helpers
 # ----------------------------------------------------------------
 
+_COMMENT_OR_STRING_RE = re.compile(
+    r"'(?:\\[\s\S]|[^'\\])*'?|\"(?:\\[\s\S]|[^\"\\])*\"?|"
+    r"/\*[\s\S]*?(?:\*/|\Z)|//[^\n]*|#[^\n]*",
+)
+
+
+def _strip_comment_repl(match: "re.Match[str]") -> str:
+    chunk = match.group(0)
+    head = chunk[0]
+    if head in ("'", '"'):
+        return chunk
+    if chunk.startswith("/*"):
+        return "".join("\n" if c == "\n" else " " for c in chunk)
+    return " " * len(chunk)
+
+
 def strip_comments(text: str) -> str:
-    out = []
-    i, n = 0, len(text)
-    quote = None
-    while i < n:
-        ch = text[i]
-        if quote:
-            out.append(ch)
-            if ch == "\\" and i + 1 < n:
-                out.append(text[i + 1])
-                i += 2
-                continue
-            if ch == quote:
-                quote = None
-            i += 1
-            continue
-        if ch in ("'", '"'):
-            quote = ch
-            out.append(ch)
-            i += 1
-            continue
-        if text.startswith("/*", i):
-            end = text.find("*/", i + 2)
-            end = n if end == -1 else end + 2
-            out.append("".join("\n" if c == "\n" else " "
-                               for c in text[i:end]))
-            i = end
-            continue
-        if text.startswith("//", i) or ch == "#":
-            end = text.find("\n", i)
-            end = n if end == -1 else end
-            out.append(" " * (end - i))
-            i = end
-            continue
-        out.append(ch)
-        i += 1
-    return "".join(out)
+    return _COMMENT_OR_STRING_RE.sub(_strip_comment_repl, text)
+
+
+_QUOTE_SCAN_RE = {
+    "'": re.compile(r"\\.|'", re.S),
+    '"': re.compile(r'\\\\.|"', re.S),
+}
+_DELIM_SCAN_CACHE: dict[tuple[str, str], re.Pattern[str]] = {}
 
 
 def match_delim(text: str, start: int, open_ch: str,
                 close_ch: str) -> int:
     """Index just past the matching close, or -1."""
+    token_re = _DELIM_SCAN_CACHE.get((open_ch, close_ch))
+    if token_re is None:
+        token_re = re.compile(
+            r"""['"]|[""" + re.escape(open_ch + close_ch) + r"]"
+        )
+        _DELIM_SCAN_CACHE[(open_ch, close_ch)] = token_re
     depth = 0
-    quote = None
     i = start
-    while i < len(text):
-        ch = text[i]
-        if quote:
-            if ch == "\\":
-                i += 2
-                continue
-            if ch == quote:
-                quote = None
-        elif ch in ("'", '"'):
-            quote = ch
-        elif ch == open_ch:
+    while True:
+        match = token_re.search(text, i)
+        if match is None:
+            return -1
+        ch = match.group(0)
+        i = match.end()
+        if ch == "'" or ch == '"':
+            quote_re = _QUOTE_SCAN_RE[ch]
+            while True:
+                qm = quote_re.search(text, i)
+                if qm is None:
+                    return -1
+                i = qm.end()
+                if qm.group(0) == ch:
+                    break
+            continue
+        if ch == open_ch:
             depth += 1
         elif ch == close_ch:
             depth -= 1
             if depth == 0:
-                return i + 1
-        i += 1
-    return -1
+                return i
 
 
 def _split_top(text: str, sep: str) -> list[str]:
@@ -1198,11 +1195,44 @@ def _guard_dominates(body: str, offset: int,
                     _implies_false(cond, atom):
                 return True
             if offset >= stop and \
-                    _reg_depth(body, start) == 0 and \
                     _implies_false(cond, atom) and \
-                    _reg_block_terminates(block):
+                    _reg_block_terminates(block) and \
+                    _same_or_outer_block(body, start, offset):
                 return True
     return False
+
+
+def _same_or_outer_block(body, start, offset):
+    """True if sink at offset is not in a sibling block that closed
+    the if's enclosing block, and the if is either at depth 0 or
+    the sink remains within the block enclosing the if (e.g. both
+    inside the same foreach). Prevents guards in unrelated helper
+    branches (else-branch of a role check) from dominating."""
+    if _reg_depth(body, start) == 0:
+        return True
+    depth_if = _reg_depth(body, start)
+    depth_sink = _reg_depth(body, offset)
+    # Sink must be at depth >= the if depth (still nested at least as deep)
+    # and the path from start to offset must never drop below depth_if-? 
+    # Walk braces between start and offset tracking min depth relative.
+    d = depth_if
+    quote = None
+    i = start
+    while i < offset:
+        ch = body[i]
+        if quote:
+            if ch == quote and body[i-1] != "\\":
+                quote = None
+        elif ch in "'\"":
+            quote = ch
+        elif ch == "{":
+            d += 1
+        elif ch == "}":
+            d -= 1
+            if d < depth_if:
+                return False
+        i += 1
+    return depth_sink >= depth_if
 
 
 def _ternary_default_cap(expr):
@@ -4323,6 +4353,40 @@ def _is_core_nonce_action(action):
         action.startswith(CORE_NONCE_PREFIXES)
 
 
+_NONCE_MINT_PATTERNS = [
+    (r"\bwp_create_nonce\s*\(", 0, ""),
+    (r"\bwp_nonce_field\s*\(", 0, ""),
+    (r"\bwp_nonce_url\s*\(", 1, ""),
+    # settings_fields($group) mints "{$group}-options".
+    (r"\bsettings_fields\s*\(", 0, "-options"),
+]
+_MINT_SITE_CACHE: dict[int, tuple[dict, list]] = {}
+
+
+def _mint_sites_by_file(texts):
+    key = id(texts)
+    holder = _MINT_SITE_CACHE.get(key)
+    if holder is not None and holder[0] is texts:
+        return holder[1]
+    if len(_MINT_SITE_CACHE) >= 4:
+        _MINT_SITE_CACHE.clear()
+    out = []
+    for path, text in texts.items():
+        for pattern, arg_index, mint_suffix in _NONCE_MINT_PATTERNS:
+            for match in re.finditer(pattern, text):
+                paren = match.end() - 1
+                end = match_delim(text, paren, "(", ")")
+                if end == -1:
+                    continue
+                args = split_args(text[paren + 1:end - 1])
+                if len(args) <= arg_index:
+                    continue
+                out.append((path, match.start(), args[arg_index],
+                            mint_suffix))
+    _MINT_SITE_CACHE[key] = (texts, out)
+    return out
+
+
 def _nonce_exposure(action, texts, functions, symbols,
                     registry, hierarchy, index):
     prefix = action[:-1] if action.endswith("*") else None
@@ -4334,91 +4398,74 @@ def _nonce_exposure(action, texts, functions, symbols,
         return {"exposure": "unknown", "mint_caps": [],
                 "mint_sites": []}
     sites = []
-    mint_patterns = [
-        (r"\bwp_create_nonce\s*\(", 0, ""),
-        (r"\bwp_nonce_field\s*\(", 0, ""),
-        (r"\bwp_nonce_url\s*\(", 1, ""),
-        # settings_fields($group) mints "{$group}-options".
-        (r"\bsettings_fields\s*\(", 0, "-options"),
-    ]
-    for path, text in texts.items():
-        for pattern, arg_index, mint_suffix in mint_patterns:
-            for match in re.finditer(pattern, text):
-                paren = match.end() - 1
-                end = match_delim(text, paren, "(", ")")
-                if end == -1:
-                    continue
-                args = split_args(text[paren + 1:end - 1])
-                if len(args) <= arg_index:
-                    continue
-                minted = _tag_pattern(args[arg_index], symbols)
-                if mint_suffix:
-                    minted = {
-                        "literal": minted["literal"] + mint_suffix
-                        if minted["literal"] else None,
-                        "prefix": minted["prefix"],
-                        "suffix": minted["suffix"] + mint_suffix,
-                        "dynamic": minted["dynamic"],
-                    }
-                if prefix is not None:
-                    possible = bool(
-                        minted["literal"] and
-                        minted["literal"].startswith(prefix)) or \
-                        _patterns_can_match(
-                            {"literal": None, "prefix": prefix,
-                             "suffix": "", "dynamic": True},
-                            minted)
-                else:
-                    possible = minted["literal"] == action or \
-                        (minted["dynamic"] and
-                         _patterns_can_match(
-                             {"literal": action,
-                              "prefix": action,
-                              "suffix": action,
-                              "dynamic": False}, minted))
-                if not possible:
-                    continue
-                enclosing = _reg_enclosing(functions, path,
-                                           match.start())
-                if _mint_domain_excludes(
-                        action, args[arg_index], enclosing,
-                        texts, functions):
-                    continue
-                classification, caps = "unknown", []
-                direct_caps = _site_above_low_caps(
-                    path, match.start(), texts, functions,
-                    symbols, registry, hierarchy)
-                if direct_caps:
-                    classification, caps = "admin_only", direct_caps
-                elif enclosing:
+    for path, offset, arg, mint_suffix in _mint_sites_by_file(texts):
+        text = texts[path]
+        minted = _tag_pattern(arg, symbols)
+        if mint_suffix:
+            minted = {
+                "literal": minted["literal"] + mint_suffix
+                if minted["literal"] else None,
+                "prefix": minted["prefix"],
+                "suffix": minted["suffix"] + mint_suffix,
+                "dynamic": minted["dynamic"],
+            }
+        if prefix is not None:
+            possible = bool(
+                minted["literal"] and
+                minted["literal"].startswith(prefix)) or \
+                _patterns_can_match(
+                    {"literal": None, "prefix": prefix,
+                     "suffix": "", "dynamic": True},
+                    minted)
+        else:
+            possible = minted["literal"] == action or \
+                (minted["dynamic"] and
+                 _patterns_can_match(
+                     {"literal": action,
+                      "prefix": action,
+                      "suffix": action,
+                      "dynamic": False}, minted))
+        if not possible:
+            continue
+        enclosing = _reg_enclosing(functions, path, offset)
+        if _mint_domain_excludes(
+                action, arg, enclosing,
+                texts, functions):
+            continue
+        classification, caps = "unknown", []
+        direct_caps = _site_above_low_caps(
+            path, offset, texts, functions,
+            symbols, registry, hierarchy)
+        if direct_caps:
+            classification, caps = "admin_only", direct_caps
+        elif enclosing:
+            classification, caps = \
+                _classify_mint_function(
+                    enclosing, texts, functions, symbols,
+                    registry, hierarchy, index)
+        else:
+            classification, caps = \
+                _classify_template_mint(
+                    path, texts, functions, symbols,
+                    registry, hierarchy, index)
+            for registration in index["closures"]:
+                if classification != "unknown":
+                    break
+                if registration["file"] == path and \
+                        registration["offset"] <= offset:
                     classification, caps = \
-                        _classify_mint_function(
-                            enclosing, texts, functions, symbols,
-                            registry, hierarchy, index)
-                else:
-                    classification, caps = \
-                        _classify_template_mint(
-                            path, texts, functions, symbols,
-                            registry, hierarchy, index)
-                    for registration in index["closures"]:
-                        if classification != "unknown":
-                            break
-                        if registration["file"] == path and \
-                                registration["offset"] <= \
-                                match.start():
-                            classification, caps = \
-                                _classify_registration(
-                                    registration, texts,
-                                    functions, symbols, registry,
-                                    hierarchy)
-                sites.append({
-                    "site": "%s:%d" % (
-                        path, line_of(text, match.start())),
-                    "function": enclosing["name"]
-                    if enclosing else None,
-                    "classification": classification,
-                    "caps": caps,
-                })
+                        _classify_registration(
+                            registration, texts,
+                            functions, symbols, registry,
+                            hierarchy)
+        sites.append({
+            "site": "%s:%d" % (
+                path, line_of(text, offset)),
+            "function": enclosing["name"]
+            if enclosing else None,
+            "classification": classification,
+            "caps": caps,
+        })
     if sites and all(site["classification"] == "admin_only"
                      for site in sites):
         exposure = "admin_only"
@@ -4426,7 +4473,19 @@ def _nonce_exposure(action, texts, functions, symbols,
              for site in sites):
         exposure = "exposed"
     elif not sites:
-        exposure = "unminted"
+        # Only a fixed, plugin-specific literal action can be
+        # proven unminted. Prefix/dynamic actions (x_* from a
+        # concatenation with request data), core default "-1",
+        # and unresolved dynamic: actions may be minted outside
+        # this plugin, so they stay unknown (still weak).
+        if prefix is not None or action == "-1" or action.startswith("dynamic:"):
+            exposure = "unknown"
+        elif any(re.search(r"\$[A-Za-z_]\w*\s*=\s*['\"]" + re.escape(action) + r"['\"]", txt) for txt in texts.values()):
+            # Resolved via property/variable indirection (e.g. $this->identifier):
+            # mint may use same indirection, so literal scan cannot prove unminted.
+            exposure = "unknown"
+        else:
+            exposure = "unminted"
     else:
         exposure = "unknown"
     caps = sorted({cap for site in sites for cap in site["caps"]})
@@ -4459,7 +4518,7 @@ _REG_NON_GATE_CONSTS = {
 }
 _REG_TERMINATOR_RE = re.compile(
     r"\b(return|wp_send_json_error|wp_send_json_success|"
-    r"wp_send_json|wp_die|die|exit|throw)\b")
+    r"wp_send_json|wp_die|die|exit|throw|continue|break)\b")
 _REG_ADMIN_CAPS = {
     "manage_options", "install_plugins", "activate_plugins",
     "delete_plugins", "install_themes", "switch_themes",
@@ -4540,17 +4599,32 @@ def _reg_direct_caps(expr, context, symbols, functions,
     return caps
 
 
-def _reg_enclosing(functions, file, offset):
-    best = None
+_ENCLOSING_INDEX_CACHE: dict[int, tuple[dict, dict]] = {}
+
+
+def _functions_by_file(functions):
+    key = id(functions)
+    holder = _ENCLOSING_INDEX_CACHE.get(key)
+    if holder is not None and holder[0] is functions:
+        return holder[1]
+    if len(_ENCLOSING_INDEX_CACHE) >= 4:
+        _ENCLOSING_INDEX_CACHE.clear()
+    index = {}
     for lst in functions.values():
         for fn in lst:
-            if fn.get("file") != file:
-                continue
-            start = fn["body_offset"]
-            if start <= offset < start + len(fn["body"]):
-                if best is None or \
-                        len(fn["body"]) < len(best["body"]):
-                    best = fn
+            index.setdefault(fn.get("file"), []).append(fn)
+    _ENCLOSING_INDEX_CACHE[key] = (functions, index)
+    return index
+
+
+def _reg_enclosing(functions, file, offset):
+    best = None
+    for fn in _functions_by_file(functions).get(file, ()):
+        start = fn["body_offset"]
+        if start <= offset < start + len(fn["body"]):
+            if best is None or \
+                    len(fn["body"]) < len(best["body"]):
+                best = fn
     return best
 
 
@@ -4789,17 +4863,18 @@ def _reg_negated_implied_caps(cond, context, texts, symbols,
     return []
 
 
+_REG_DEPTH_TOKEN_RE = re.compile(
+    r"""'(?:\\[\s\S]|[^'\\])*'?|"(?:\\[\s\S]|[^"\\])*"?|\{|\}""",
+)
+
+
 def _reg_depth(body, offset):
-    depth, quote = 0, None
-    for i, ch in enumerate(body[:offset]):
-        if quote:
-            if ch == quote and body[i - 1] != "\\":
-                quote = None
-        elif ch in "'\"":
-            quote = ch
-        elif ch == "{":
+    depth = 0
+    for match in _REG_DEPTH_TOKEN_RE.finditer(body, 0, offset):
+        token = match.group(0)
+        if token == "{":
             depth += 1
-        elif ch == "}":
+        elif token == "}":
             depth -= 1
     return depth
 
@@ -4846,7 +4921,32 @@ def _reg_gates_at_site(body, offset, file, body_offset, text,
     return list(guards.values())
 
 
+_CALL_SITE_CACHE: dict[int, tuple[dict, dict]] = {}
+
+
+def _call_site_cache(functions):
+    key = id(functions)
+    holder = _CALL_SITE_CACHE.get(key)
+    if holder is not None and holder[0] is functions:
+        return holder[1]
+    if len(_CALL_SITE_CACHE) >= 4:
+        _CALL_SITE_CACHE.clear()
+    cache = {}
+    _CALL_SITE_CACHE[key] = (functions, cache)
+    return cache
+
+
 def _reg_call_sites(fn, functions, texts):
+    cache = _call_site_cache(functions)
+    cached = cache.get(id(fn))
+    if cached is not None:
+        return cached
+    sites = _reg_call_sites_uncached(fn, functions, texts)
+    cache[id(fn)] = sites
+    return sites
+
+
+def _reg_call_sites_uncached(fn, functions, texts):
     name, cls = fn["name"], fn.get("class")
     sites, seen = [], set()
 

@@ -84,7 +84,7 @@ class CandidatePath:
     context: str = ""
     hook: str = ""
     sig_hash: str = ""
-    status: str = "OPEN"  # 'OPEN' | 'KILLED_GATE'
+    status: str = "OPEN"  # 'OPEN' | 'KILLED_GATE' | 'MERGED'
     metadata: dict[str, Any] = field(default_factory=dict)
 
     # ──── typed metadata fields (populated by Cog 3 / Cog 2) ────────
@@ -257,6 +257,9 @@ class PipelineSummary:
     external_tool_versions: dict[str, str] = field(default_factory=dict)
     raw_analyzer_reports: dict[str, dict[str, Any]] = field(default_factory=dict)
     receipt_schema_version: str = "0.0"
+    echograph_summary: dict[str, Any] = field(default_factory=dict)
+    merged_duplicate_count: int = 0
+    merged_duplicates: list[dict[str, Any]] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)

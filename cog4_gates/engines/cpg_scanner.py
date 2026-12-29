@@ -105,6 +105,22 @@ _SINKS: dict[str, list[re.Pattern]] = {
     ],
 }
 
+# Fast prefilter: a strict superset of every _SINKS pattern, shaped like real
+# call sites. Statements that do not match cannot be sinks, so the per-class
+# regex loops only run on genuine candidates. This is much tighter than plain
+# keyword substrings (which match "display", "requirement", HTML prose, ...)
+# and avoids the backtracking cost of searching every sink regex separately.
+_SINK_PREFILTER_RE = re.compile(
+    r"\b(?:mysql_query|pg_query|sqlite_query|popen|shell_exec|passthru|"
+    r"system|exec|eval|fopen|printf|vprintf|setcookie)\s*\(|"
+    r"\$wpdb\s*->\s*(?:query|get_results|get_var|get_row|get_col)\s*\(|"
+    r"\b(?:include|include_once|require|require_once)\s*\(?\s*\$|"
+    r"\b(?:echo|print)\s+",
+    re.IGNORECASE,
+)
+
+_CALL_PAREN_SCAN_RE = re.compile(r"[()']|\"")
+
 MAX_DEPTH = 10
 
 
@@ -138,11 +154,16 @@ def _analyze_stmt(code: str, line: int) -> _StmtInfo:
     calls = [m.group(1) for m in _CALL_RE.finditer(code)]
     calls += [m.group(1) for m in _METHOD_CALL_RE.finditer(code)]
     sink_class: Optional[str] = None
-    for cls, pats in _SINKS.items():
-        if any(p.search(code) for p in pats):
-            sink_class = cls
-            break
+    if _SINK_PREFILTER_RE.search(code):
+        for cls, pats in _SINKS.items():
+            if any(p.search(code) for p in pats):
+                sink_class = cls
+                break
     return _StmtInfo(line, code, defs, uses, calls, sink_class)
+
+
+_PHP_OPEN_TAG_RE = re.compile(r"^\s*<\?(?:php|=)?\b\s*")
+_CPG_DELIM_RE = re.compile(r"['\"()\[\]{}]")
 
 
 def _split_statements(lines: list[str]) -> list[tuple[int, str]]:
@@ -152,14 +173,23 @@ def _split_statements(lines: list[str]) -> list[tuple[int, str]]:
     start = None
     depth = 0
     sq = dq = False
+    # Track the last non-whitespace character of the buffered statement so the
+    # terminator check never has to re-join the (possibly huge) buffer on
+    # every physical line. Joining a growing buffer per line was quadratic in
+    # multi-line statements and dominated scan time on large plugins.
+    last_char = ""
     for i, raw in enumerate(lines):
-        line = re.sub(r"^\s*<\?(?:php|=)?\b\s*", "", raw.rstrip("\n"))
-        if not line.strip() and not buf:
+        line = _PHP_OPEN_TAG_RE.sub("", raw.rstrip("\n"))
+        stripped = line.strip()
+        if not stripped and not buf:
             continue
         if start is None:
             start = i + 1
         buf.append(line)
-        for ch in line:
+        if stripped:
+            last_char = stripped[-1]
+        for match in _CPG_DELIM_RE.finditer(line):
+            ch = match.group(0)
             if sq:
                 if ch == "'":
                     sq = False
@@ -175,11 +205,11 @@ def _split_statements(lines: list[str]) -> list[tuple[int, str]]:
                     depth += 1
                 elif ch in ")]}":
                     depth = max(0, depth - 1)
-        joined = " ".join(buf).strip()
-        if depth == 0 and not sq and not dq and (joined.endswith(";") or joined.endswith("}")):
-            statements.append((start, joined))
+        if depth == 0 and not sq and not dq and last_char in (";", "}"):
+            statements.append((start, " ".join(buf).strip()))
             buf = []
             start = None
+            last_char = ""
     if buf:
         joined = " ".join(buf).strip()
         if joined:
@@ -258,28 +288,28 @@ def _call_args(code: str) -> list[str]:
     start = m.end()
     depth = 1
     i = start
-    sq = dq = False
-    while i < len(code):
-        ch = code[i]
-        if sq:
-            if ch == "'":
-                sq = False
-        elif dq:
-            if ch == '"':
-                dq = False
-        else:
-            if ch == "'":
-                sq = True
-            elif ch == '"':
-                dq = True
-            elif ch == "(":
-                depth += 1
-            elif ch == ")":
-                depth -= 1
-                if depth == 0:
-                    inner = code[start:i]
-                    return [a.strip() for a in inner.split(",") if a.strip()]
-        i += 1
+    length = len(code)
+    while i < length:
+        token = _CALL_PAREN_SCAN_RE.search(code, i)
+        if token is None:
+            return []
+        ch = token.group(0)
+        i = token.end()
+        if ch == "'" or ch == '"':
+            # Skip the quoted string in C-speed find (no escape handling,
+            # matching the previous character scanner).
+            close = code.find(ch, i)
+            if close == -1:
+                return []
+            i = close + 1
+            continue
+        if ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+            if depth == 0:
+                inner = code[start:token.start()]
+                return [a.strip() for a in inner.split(",") if a.strip()]
     return []
 
 

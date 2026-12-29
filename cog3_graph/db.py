@@ -174,6 +174,41 @@ class CodeGraphDB:
             "e.source_hash, s.stable_id AS callback_stable_id FROM entry_points e "
             "LEFT JOIN symbols s ON s.id = e.callback_symbol_id ORDER BY e.hook_type, e.hook_name, e.id"
         ).fetchall()
+        # Two rows for the same hook+callback but different source_hashes derive
+        # the same stable_id (source_hash is excluded from derive_entrypoint_id),
+        # violating idx_entry_points_stable_id. Collapse them first (report §5.3
+        # robustness): keep the first row, remap its call edges, drop the rest.
+        seen_stable: dict[bytes, int] = {}
+        deduped = []
+        for row in entries:
+            if row["callback_stable_id"] is not None:
+                _sid = derive_entrypoint_id(
+                    artifact_id, str(row["hook_type"]), str(row["hook_name"]),
+                    bytes(row["callback_stable_id"]),
+                )
+            else:
+                _sid = domain_hash(
+                    "entrypoint_id", artifact_id, str(row["hook_type"]),
+                    str(row["hook_name"]), str(row["source_hash"]),
+                )
+            if _sid in seen_stable:
+                keep_id = seen_stable[_sid]
+                # Remap any child rows that reference the duplicate before deleting it
+                # (entry_point_calls does not exist in this schema; do so generically).
+                for _child in self.conn.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table' AND name LIKE '%entry_point%' AND name != 'entry_points'"
+                ).fetchall():
+                    _cols = [c["name"] for c in self.conn.execute(f"PRAGMA table_info({_child['name']})").fetchall()]
+                    if "entry_point_id" in _cols:
+                        self.conn.execute(
+                            f"UPDATE {_child['name']} SET entry_point_id = ? WHERE entry_point_id = ?",
+                            (keep_id, int(row["id"])),
+                        )
+                self.conn.execute("DELETE FROM entry_points WHERE id = ?", (int(row["id"]),))
+            else:
+                seen_stable[_sid] = int(row["id"])
+                deduped.append(row)
+        entries = deduped
         for row in entries:
             if row["callback_stable_id"] is not None:
                 stable_id = derive_entrypoint_id(

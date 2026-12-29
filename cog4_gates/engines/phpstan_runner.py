@@ -14,6 +14,23 @@ from ..gates import canonicalize_path
 from ..models import CandidatePath
 
 
+def _php_command(binary: str, args: list[str]) -> list[str]:
+    """On Windows, Composer installs .bat shims that spawn a PHP child;
+    subprocess timeout then kills the shim but not the child, which
+    keeps the stdout pipe open and hangs the caller. Invoke PHP with
+    the extensionless proxy script directly when present."""
+    import pathlib as _pl
+    import shutil as _sh
+    php = _sh.which("php")
+    if php and not binary.lower().endswith((".bat", ".cmd")):
+        return [binary, *args]
+    if binary.lower().endswith((".bat", ".cmd")):
+        proxy = binary[:-4]
+        if _pl.Path(proxy).is_file() and php:
+            return [php, proxy, *args]
+    return [binary, *args]
+
+
 def parse_phpstan_json(data: dict[str, Any], *, workspace: Path) -> list[CandidatePath]:
     """Normalize PHPStan JSON diagnostics without assigning a vulnerability verdict."""
     root = Path(workspace).resolve()
@@ -127,10 +144,13 @@ def run_phpstan(
                 command,
                 cwd=root,
                 capture_output=True,
-                text=True,
                 timeout=timeout_s,
                 check=False,
             )
+            if isinstance(process.stdout, (bytes, bytearray)):
+                process.stdout = process.stdout.decode("utf-8", errors="replace")
+            if isinstance(process.stderr, (bytes, bytearray)):
+                process.stderr = process.stderr.decode("utf-8", errors="replace")
         if not process.stdout.strip():
             return [], [f"PHPStan returned no JSON output (exit {process.returncode}); witness is unknown."]
         data = json.loads(process.stdout)

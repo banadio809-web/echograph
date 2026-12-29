@@ -1,0 +1,15 @@
+{
+  "_note": "Report §6 gold regression set (2026-12-29 run, source-verified). Expected after tuning: every slug OUT (no verified survivor). Unresolved items stay manual-review.",
+  "gold_out": {
+    "rox-appointment-booking": {"expected": "OUT", "gate": "wp_check_password() before wp_set_auth_cookie() (Login.php:112/177)"},
+    "bold-pagos-en-linea": {"expected": "OUT", "gate": "webhook HMAC-SHA256 hash_equals (BoldPaymentGatewayWoo.php:149,209,225)"},
+    "gwolle-gb": {"expected": "OUT", "gate": "cap gwolle_gb_upload_files OR admin opt-in + nonce + mime allowlist (gb-upload-media.php:71-154)"},
+    "media-cleaner": {"expected": "OUT", "gate": "manage_options capability"},
+    "woo-product-feed-pro": {"expected": "OUT", "gate": "cap + nonce + allowlist"},
+    "filebird": {"expected": "OUT", "gate": "upload_files / manage_options capability"},
+    "stripe": {"expected": "OUT", "gate": "AUTH_SESSION is guest logout wp_set_current_user(0) (StaleGuestRestNonce.php:85)"}
+  },
+  "manual_review_unresolved": [
+    {"slug": "get-a-quote-button-for-woocommerce", "item": "ShortCodes __return_true REST route — check explicitly after enabling solvers (report §6)"}
+  ]
+}

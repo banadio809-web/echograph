@@ -1,0 +1,36 @@
+{
+  "note": "MotherDuck replication is decided per table by this class. Unsubmitted candidates and source text NEVER replicate.",
+  "classes": {
+    "cloud_allowed_primary": [
+      "intel.advisories",
+      "intel.scope_snapshots",
+      "intel.payout_priors"
+    ],
+    "cloud_allowed_aggregates": [
+      "serving.corpus_stats"
+    ],
+    "cloud_allowed_redacted_serving": [
+      "serving.candidate_queue (submitted/resolved rows only)"
+    ],
+    "cloud_allowed_optional_burst": [
+      "graph.frontier (no source text)"
+    ],
+    "local_only": [
+      "analysis.candidates",
+      "analysis.candidate_versions",
+      "analysis.scores",
+      "feedback.labels",
+      "feedback.submissions",
+      "feedback.outcomes",
+      "graph.nodes",
+      "graph.edges",
+      "corpus.files",
+      "runtime.*"
+    ],
+    "artifact_store_only": [
+      "plugin source/text",
+      "lab raw traces",
+      "credentials"
+    ]
+  }
+}

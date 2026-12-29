@@ -28,6 +28,18 @@ class SurvivorFinding:
     reachability_rationale: str = ""
     impact_summary: str = ""
     keywords: tuple[str, ...] = field(default_factory=tuple)
+    # Report §3 rich schema, carried through from Cog 5 (not recomputed).
+    triage_mode: str = "unknown"
+    engine_set: tuple[str, ...] = field(default_factory=tuple)
+    config_fingerprint: str = ""
+    reachability_evaluated: bool = False
+    entrypoint: str = ""
+    actor: str = "unknown"
+    guards_observed: tuple[dict, ...] = field(default_factory=tuple)
+    solver_provenance: dict = field(default_factory=dict)
+    verdict: str = "confirmed"
+    score: float | None = None
+    path_id: str = ""
 
     @property
     def display_name(self) -> str:
@@ -79,6 +91,17 @@ class SurvivorFinding:
             reachability_rationale=str(raw.get("reachability_rationale", "")),
             impact_summary=str(raw.get("impact_summary", "")),
             keywords=keywords,
+            triage_mode=str(raw.get("triage_mode", "unknown")),
+            engine_set=tuple(str(x) for x in raw.get("engine_set", ()) or ()),
+            config_fingerprint=str(raw.get("config_fingerprint", "")),
+            reachability_evaluated=bool(raw.get("reachability_evaluated", False)),
+            entrypoint=str(raw.get("entrypoint") or raw.get("entry_point", "")),
+            actor=str(raw.get("actor") or raw.get("auth_context", "unknown")),
+            guards_observed=tuple(dict(g) for g in raw.get("guards_observed", ()) or () if isinstance(g, dict)),
+            solver_provenance=dict(raw.get("solver_provenance") or {}),
+            verdict=str(raw.get("verdict", "confirmed")),
+            score=float(raw["score"]) if isinstance(raw.get("score"), (int, float)) else None,
+            path_id=str(raw.get("path_id", "")),
         )
 
 

@@ -131,6 +131,8 @@ def run_pipeline(
     ps_builder = PatchstackPacketBuilder()
 
     dedupe_map = {}
+    _serialized: list[dict[str, object]] = []
+    decision_summary: dict[str, object] = {}
     summary_items = []
     packets_written: list[str] = []
     lab_packs: list[dict[str, object]] = []
@@ -210,6 +212,39 @@ def run_pipeline(
                 }
             )
 
+    # Critique sections 9-10: decision layer (root-cause groups + EV queue) & prover
+    # recipes. Additive/summary-only: never changes packet eligibility above.
+    try:
+        from wp_audit_harness.echograph.decision import (
+            collapse_root_causes as _collapse, known_check as _known,
+            rank_groups as _rank, score_group as _score, queue_summary as _qsum,
+        )
+        from wp_audit_harness.echograph.prover import extract_recipe as _recipe
+        from wp_audit_harness.echograph.lifecycle import stable_candidate_id as _scid
+        _groups = _collapse(survivors)
+        _first = {f.finding_id: f for f in survivors}
+        _rows = []
+        for _g in _groups:
+            _rep = _first.get(_g.representative_id)
+            if _rep is None:
+                continue
+            _kc = _known(_g, _rep, None)
+            _ev = _score(_g, _rep, installs=None, known_status=_kc.status,
+                         routing='unknown', payout_table=None)
+            _rows.append((_g, _ev))
+            _g_row = _g.to_dict()
+            _g_row.update({'candidate_id': _scid(_rep), 'known_check': _kc.to_dict(),
+                           'ev': _ev.to_dict(), 'recipe': _recipe(_rep).to_dict()})
+            _serialized.append(_g_row)
+        _ranked = _rank(_rows)
+        _evmap = {g.group_id: e for g, e in _rows}
+        (out_path / 'decision_queue.jsonl').write_text(
+            chr(10).join(json.dumps(r, sort_keys=True, default=str) for r in _serialized) + (chr(10) if _serialized else ''),
+            encoding='utf-8')
+        decision_summary = {'queue': _qsum([g for g, _ in _ranked], _evmap),
+                            'top_group_ids': [g.group_id for g, _ in _ranked[:20]]}
+    except Exception as _exc:  # decision layer must never break packet flow
+        decision_summary = {'error': f'{type(_exc).__name__}: {_exc}'}
     sarif_path = export_sarif(survivors, manifest, out_path / "findings.sarif", dedupe_map)
     jsonl_path = export_remediation_jsonl(survivors, manifest, out_path / "remediation.jsonl", dedupe_map)
     packaged_reports, raw_report_manifest_path, raw_report_warnings = _package_raw_analyzer_reports(
@@ -228,6 +263,7 @@ def run_pipeline(
         "raw_analyzer_manifest_path": raw_report_manifest_path,
         "raw_analyzer_warnings": raw_report_warnings,
         "auto_submitted": False,
+        "decision": decision_summary,
         "items": summary_items,
     }
     summary_path.write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")

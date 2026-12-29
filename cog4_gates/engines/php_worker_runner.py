@@ -190,7 +190,9 @@ def _validate_response(
         if not isinstance(entry_points, list) or not isinstance(guards, list):
             raise ValueError(f"PHP worker finding {index} entry/guard evidence is malformed.")
         resolved_file = workspace.resolve(strict=True).joinpath(*PurePosixPath(citation["file"]).parts).resolve(strict=True)
-        canonical_file = str(resolved_file)
+        # Canonical paths must be workspace-relative POSIX (see ledger confinement check);
+        # an absolute host path aborts the whole Cog 4 gate pass.
+        canonical_file = resolved_file.relative_to(workspace.resolve(strict=True)).as_posix()
         content = "\0".join((citation["file"], str(citation["line"]), class_id, source, sink))
         candidate_id = "phpw_" + hashlib.sha256(content.encode("utf-8")).hexdigest()[:24]
         if candidate_id in seen_ids:
@@ -264,7 +266,7 @@ def run_php_worker(
     workspace: Path,
     *,
     php_binary: str | None = None,
-    timeout_seconds: int = 45,
+    timeout_seconds: int = 120,
 ) -> PHPWorkerRun:
     """Run the worker once for a plugin directory; malformed evidence remains incomplete."""
     root = Path(workspace).resolve()
@@ -282,8 +284,8 @@ def run_php_worker(
         return _incomplete_result("PHP worker manifest does not match the pinned adapter contract.")
     if not _WORKER_SCRIPT.is_file() or not _AUTOLOAD_PATH.is_file():
         return _incomplete_result("PHP worker dependencies are not installed; run Composer in php_worker/.")
-    if isinstance(timeout_seconds, bool) or not isinstance(timeout_seconds, int) or not 1 <= timeout_seconds <= 45:
-        return _incomplete_result("PHP worker timeout must be between 1 and 45 seconds.")
+    if isinstance(timeout_seconds, bool) or not isinstance(timeout_seconds, int) or not 1 <= timeout_seconds <= 300:
+        return _incomplete_result("PHP worker timeout must be between 1 and 300 seconds.")
 
     request = {"schema_version": _CONTRACT_VERSION, "plugin_root": str(root)}
     ini_path: Path | None = None
@@ -301,7 +303,7 @@ def run_php_worker(
             ini_file.write(
                 f'open_basedir="{allowed_paths}"\n'
                 "memory_limit=384M\n"
-                "max_execution_time=30\n"
+                "max_execution_time=0\n"
                 "display_errors=0\n"
                 "allow_url_fopen=0\n"
                 "disable_functions=exec,shell_exec,system,passthru,proc_open,popen\n"
@@ -312,16 +314,15 @@ def run_php_worker(
         environment.pop("PHPRC", None)
         completed = subprocess.run(
             command,
-            input=json.dumps(request, separators=(",", ":")),
+            input=json.dumps(request, separators=(",", ":")).encode("utf-8"),
             capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
             timeout=timeout_seconds,
             cwd=str(_WORKER_ROOT),
             env=environment,
             check=False,
         )
+        completed.stdout = (completed.stdout or b"").decode("utf-8", errors="replace")
+        completed.stderr = (completed.stderr or b"").decode("utf-8", errors="replace")
     except subprocess.TimeoutExpired:
         return _incomplete_result(f"PHP worker exceeded its {timeout_seconds}-second timeout.")
     except OSError as exc:

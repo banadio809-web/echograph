@@ -253,9 +253,27 @@ def guard_strings(cand):
     return out
 
 
+def _guard_kind(g):
+    if isinstance(g, dict):
+        return str(g.get("kind") or g.get("type") or "")
+    if isinstance(g, str):
+        return g.split(":", 1)[0].strip().lower()
+    return ""
+
+
+def _guard_dominated(g):
+    if isinstance(g, dict):
+        return bool(g.get("dominates", True))
+    if isinstance(g, str):
+        return "(non-dominating)" not in g.lower()
+    return False
+
+
 def guard_state(cand):
-    guards = [g for g in cand.get("guards") or []
-              if isinstance(g, dict)]
+    raw_guards = cand.get("guards") or []
+    if isinstance(raw_guards, (str, dict)):
+        raw_guards = [raw_guards]
+    guards = [g for g in raw_guards if isinstance(g, dict)]
     for guard in guards:
         if guard.get("via") in (
                 "registration_gate",
@@ -264,9 +282,9 @@ def guard_state(cand):
             return "registration_gate"
     if not guards and not guard_strings(cand):
         return "none"
-    dominating = [g for g in guards if g.get("dominates", True)]
-    caps = [str(g.get("detail") or "") for g in dominating
-            if g.get("kind") == "capability"]
+    dominating = [g for g in raw_guards if _guard_dominated(g)]
+    caps = [str(g.get("detail") or g.get("name") or "") for g in dominating
+            if _guard_kind(g) == "capability"]
     if dominating_token_guards(cand):
         return "token_guard"
     if admin_only_nonces(cand):
@@ -278,14 +296,14 @@ def guard_state(cand):
         return "capability_dominating"
     if any(cap.startswith("dynamic:") for cap in caps):
         return "capability_dynamic_unresolved"
-    if any(g.get("kind") == "capability"
-           and not g.get("dominates", True) for g in guards):
+    if any(_guard_kind(g) == "capability"
+           and not _guard_dominated(g) for g in raw_guards):
         return "capability_nondominating"
-    if any(g.get("kind") == "nonce" for g in dominating):
+    if any(_guard_kind(g) == "nonce" for g in dominating):
         return "nonce_only"
-    if any(g.get("kind") == "token" for g in dominating):
+    if any(_guard_kind(g) == "token" for g in dominating):
         return "token_guard_unproven"
-    if guards:
+    if raw_guards:
         return "other"
     return "none"
 

@@ -11,12 +11,13 @@ from __future__ import annotations
 
 import json
 import hashlib
+import re
 import shutil
 import sqlite3
 import uuid
 from pathlib import Path
 
-from .engines import run_opengrep, run_phpstan, run_psalm, scan_workspace_builtin
+from .engines import run_echograph, run_opengrep, run_phpstan, run_psalm, scan_workspace_builtin
 from .engines.builtin_scanner import ELIGIBILITY_ALIASES
 from .engines.cpg_scanner import scan_workspace_cpg
 from .engines.php_worker_runner import php_worker_version, run_php_worker
@@ -65,6 +66,7 @@ def _fingerprint_components(
     use_php_worker: bool,
     use_builtin: bool,
     use_cpg: bool,
+    use_echograph: bool = False,
     upstream_fingerprint: str,
     wordfence_decjan_mode: bool,
     tool_versions: dict[str, str],
@@ -95,6 +97,10 @@ def _fingerprint_components(
         "opengrep_runner_sha256": _hash_file(gate_root / "engines" / "opengrep_runner.py"),
         "phpstan_runner_sha256": _hash_file(gate_root / "engines" / "phpstan_runner.py"),
         "php_worker_adapter_sha256": _hash_file(gate_root / "engines" / "php_worker_runner.py"),
+        "echograph_runner_sha256": _hash_file(gate_root / "engines" / "echograph_runner.py"),
+        "echograph_candidates_sha256": _hash_file(root / "wp_audit_harness" / "echograph" / "candidates.py"),
+        "echograph_frontier_sha256": _hash_file(root / "wp_audit_harness" / "echograph" / "frontier.py"),
+        "echograph_scope_sha256": _hash_file(root / "wp_audit_harness" / "echograph" / "scope.py"),
         "php_worker_source_sha256": _hash_file(root / "php_worker" / "worker.php"),
         "php_worker_manifest_sha256": _hash_file(root / "php_worker" / "manifest.json"),
         "php_worker_composer_sha256": _hash_file(root / "php_worker" / "composer.json"),
@@ -121,6 +127,7 @@ def _fingerprint_components(
                     "opengrep": use_opengrep,
                     "phpstan": use_phpstan,
                     "php_worker": use_php_worker,
+                    "echograph": use_echograph,
                     "builtin": use_builtin,
                     "cpg": use_cpg,
                     "wordfence_decjan_mode": wordfence_decjan_mode,
@@ -257,6 +264,103 @@ def _load_existing_open_candidates(
     return out
 
 
+_ENGINE_DEDUPE_PRIORITY = (
+    "builtin", "cpg", "php_worker", "phpstan", "opengrep", "psalm", "echograph",
+)
+
+
+def _sink_target_key(sink_node: str) -> str:
+    """Normalize a sink snippet (e.g. '$x = update_option(...)') to its call name."""
+    text = str(sink_node or "").strip()
+    match = re.search(r"\b([A-Za-z_][A-Za-z0-9_]*)\s*\(", text)
+    if match:
+        return match.group(1).lower()
+    return text.split("::")[-1].split("->")[-1].strip().lower()
+
+
+def _coalesce_duplicate_survivors(
+    conn: sqlite3.Connection,
+    survivors: list[CandidatePath],
+) -> tuple[int, list[dict[str, Any]]]:
+    """Collapse OPEN rows from different engines that describe the same site.
+
+    Only candidates that survived every gate take part, so a killed row can
+    never absorb a surviving one. The primary row is chosen by engine
+    priority (the native scanners carry richer source context); the others
+    are marked MERGED (no kill receipt, so the kills-only ledger chain stays
+    intact) and their engine evidence is recorded on the primary under
+    corroborating_engines.
+    """
+    groups: dict[tuple, list[CandidatePath]] = {}
+    for cand in survivors:
+        key = (
+            cand.class_id,
+            canonicalize_path(cand.canonical_file),
+            int(cand.line),
+            _sink_target_key(cand.sink_node or cand.snippet),
+        )
+        groups.setdefault(key, []).append(cand)
+
+    rank = {name: idx for idx, name in enumerate(_ENGINE_DEDUPE_PRIORITY)}
+    merged = 0
+    records: list[dict[str, Any]] = []
+    for (class_id, file_path, line, sink_target), group in groups.items():
+        if len(group) < 2:
+            continue
+        if len({cand.engine for cand in group}) < 2:
+            # Same-engine rows at one location are distinct snippets/calls.
+            continue
+        ordered = sorted(
+            group,
+            key=lambda c: (rank.get(c.engine, len(rank)), c.engine, c.id),
+        )
+        primary, secondaries = ordered[0], ordered[1:]
+        corroboration = list(primary.metadata.get("corroborating_engines") or [])
+        for secondary in secondaries:
+            entry: dict[str, Any] = {
+                "engine": secondary.engine,
+                "candidate_id": secondary.id,
+                "hook": secondary.hook,
+                "source_node": secondary.source_node,
+                "sink_node": secondary.sink_node,
+            }
+            if secondary.engine == "echograph":
+                entry["echograph_scope"] = secondary.metadata.get("echograph_scope")
+                entry["guards_observed"] = secondary.metadata.get("guards_observed")
+                entry["actor"] = secondary.metadata.get("actor")
+                duplicates = secondary.metadata.get("echograph_duplicate_entrypoints")
+                if duplicates:
+                    entry["duplicate_entrypoints"] = duplicates
+            corroboration.append(entry)
+        primary.metadata["corroborating_engines"] = corroboration
+        conn.execute(
+            "UPDATE candidate_paths SET metadata_json = ? WHERE id = ?",
+            (
+                json.dumps(primary.metadata, sort_keys=True, separators=(",", ":")),
+                primary.id,
+            ),
+        )
+        for secondary in secondaries:
+            conn.execute(
+                "UPDATE candidate_paths SET status = 'MERGED' WHERE id = ? AND status = 'OPEN'",
+                (secondary.id,),
+            )
+        merged += len(secondaries)
+        records.append(
+            {
+                "class_id": class_id,
+                "file": file_path,
+                "line": line,
+                "sink_target": sink_target,
+                "primary_engine": primary.engine,
+                "primary_candidate_id": primary.id,
+                "merged_engines": sorted({cand.engine for cand in secondaries}),
+                "merged_candidate_ids": [cand.id for cand in secondaries],
+            }
+        )
+    return merged, records
+
+
 def _attach_graph_facts(
     graph_db_path: Path,
     candidates: list[CandidatePath],
@@ -334,6 +438,10 @@ def run_cog4_pipeline(
     use_opengrep: bool = False,
     use_phpstan: bool = False,
     use_php_worker: bool = False,
+    use_echograph: bool = False,
+    echograph_slug: str = "",
+    echograph_version: str = "",
+    echograph_installs: int | None = None,
     use_builtin: bool = True,
     use_cpg: bool = True,
     rel_files: list[str] | None = None,
@@ -357,7 +465,14 @@ def run_cog4_pipeline(
         "opengrep": "not_requested",
         "phpstan": "not_requested",
         "php_worker": "not_requested",
+        "echograph": "not_requested",
     }
+    if use_echograph:
+        try:
+            from wp_audit_harness.echograph.candidates import scan_plugin as _sp
+            tool_versions["echograph"] = "scan_plugin:available"
+        except Exception:
+            tool_versions["echograph"] = "unavailable"
     for name, requested, binary in (
         ("psalm", use_psalm, shutil.which("psalm") or shutil.which("psalm.phar")),
         ("opengrep", use_opengrep, shutil.which("opengrep") or shutil.which("semgrep")),
@@ -386,6 +501,7 @@ def run_cog4_pipeline(
             use_php_worker=use_php_worker,
             use_builtin=use_builtin,
             use_cpg=use_cpg,
+            use_echograph=use_echograph,
             upstream_fingerprint=upstream_fingerprint,
             wordfence_decjan_mode=wordfence_decjan_mode,
             tool_versions=tool_versions,
@@ -413,6 +529,7 @@ def run_cog4_pipeline(
             "opengrep": use_opengrep,
             "phpstan": use_phpstan,
             "php_worker": use_php_worker,
+            "echograph": use_echograph,
             "builtin": use_builtin,
             "cpg": use_cpg,
         }
@@ -430,6 +547,7 @@ def run_cog4_pipeline(
         report_run_id = raw_artifact_run_id or uuid.uuid4().hex
         raw_report_paths: dict[str, Path] = {}
         php_worker_result = None
+        echograph_summary: dict[str, Any] = {"status": "not_requested" if not use_echograph else "pending", "candidates": 0}
         if use_psalm:
             raw_report_paths["psalm"] = raw_report_dir / f"psalm-{report_run_id}.sarif"
         if use_opengrep:
@@ -476,6 +594,17 @@ def run_cog4_pipeline(
                 futures[executor.submit(scan_workspace_builtin, workspace, eligible_classes=eligible_set, rel_files=effective_rel_files, wordfence_decjan_mode=wordfence_decjan_mode)] = "builtin"
             if use_cpg and not skip_engines:
                 futures[executor.submit(scan_workspace_cpg, workspace, eligible_classes=eligible_set, rel_files=effective_rel_files)] = "cpg"
+            if use_echograph and not skip_engines:
+                futures[executor.submit(
+                    run_echograph,
+                    workspace,
+                    slug=echograph_slug,
+                    version=echograph_version,
+                    installs=echograph_installs,
+                    eligible_classes=eligible_set,
+                    rel_files=effective_rel_files,
+                    out_dir=Path(db_path).parent,
+                )] = "echograph"
             if use_php_worker:
                 # Hook, filter, and storage relations need a whole-plugin sweep,
                 # including on incremental runs with no changed source files.
@@ -510,6 +639,20 @@ def run_cog4_pipeline(
                         else:
                             discovered.extend(cands)
                             engine_statuses[engine] = "completed_with_warnings" if warn else "completed"
+                    elif engine == "echograph":
+                        ecands, ewarn, esummary = res
+                        warnings.extend(ewarn)
+                        discovered.extend(ecands)
+                        echograph_summary = esummary
+                        if esummary.get("status") == "error":
+                            engine_statuses[engine] = "failed"
+                        elif esummary.get("status") == "skipped_ineligible_class":
+                            engine_statuses[engine] = "completed_no_witnesses"
+                        else:
+                            engine_statuses[engine] = (
+                                "completed_with_witnesses" if ecands
+                                else "completed_no_witnesses"
+                            )
                     elif engine == "php_worker":
                         php_worker_result = res
                         warnings.extend(res.warnings)
@@ -532,7 +675,12 @@ def run_cog4_pipeline(
                         engine_statuses[engine] = (
                             "completed" if res.status == "complete"
                             else "failed" if res.status == "error"
-                            else "incomplete"
+                            # "incomplete" from the worker means partial
+                            # dynamic coverage by design (unresolved
+                            # callbacks), not a scan failure. Surface it
+                            # distinctly so rollups don't stamp Cog4
+                            # INCOMPLETE for partial coverage alone.
+                            else "completed_partial"
                         )
                     else:
                         discovered.extend(res)
@@ -578,9 +726,13 @@ def run_cog4_pipeline(
         kills_by_gate: dict[str, int] = {}
         auto_suppressed_count = 0
         killed_count = 0
+        surviving_candidates: list[CandidatePath] = []
 
         for cand in open_candidates:
             decision = evaluate_all_gates(cand, wordfence_decjan_mode=wordfence_decjan_mode)
+            if not decision.killed:
+                surviving_candidates.append(cand)
+                continue
             if decision.killed:
                 # Check if an identical guarded FP idiom already exists in the ledger
                 prior = lookup_auto_suppression(conn, decision.fp_sig_hash)
@@ -612,6 +764,7 @@ def run_cog4_pipeline(
                 kills_by_gate[decision.gate_id] = kills_by_gate.get(decision.gate_id, 0) + 1
                 killed_count += 1
 
+        merged_duplicates, merged_records = _coalesce_duplicate_survivors(conn, surviving_candidates)
         conn.commit()
 
         chain = verify_chain(conn)
@@ -633,6 +786,8 @@ def run_cog4_pipeline(
         def engine_coverage_detail(name: str, enabled: bool) -> str:
             if not enabled:
                 return "not_requested"
+            if name == "echograph":
+                return "changed_files" if effective_rel_files is not None else "full_workspace"
             if name == "php_worker":
                 return "full_workspace"
             if name == "opengrep":
@@ -654,6 +809,8 @@ def run_cog4_pipeline(
                 "dependency_version": php_worker_result.dependency_version,
                 "coverage": php_worker_result.coverage,
                 "parse_errors": php_worker_result.parse_errors[:100],
+                "incomplete_reasons": list(php_worker_result.warnings)[:5],
+                "stderr_excerpt": (php_worker_result.warnings[0][:500] if php_worker_result.warnings else ""),
             }
         coverage_details["gate_receipts"] = {
             "schema_version": RECEIPT_SCHEMA_VERSION,
@@ -669,6 +826,7 @@ def run_cog4_pipeline(
             total_candidates=int(total_cands),
             open_count=int(surviving_open),
             killed_count=killed_count,
+            merged_duplicate_count=merged_duplicates,
             auto_suppressed_count=auto_suppressed_count,
             kills_by_gate=dict(sorted(kills_by_gate.items())),
             chain_status=chain.status,
@@ -696,10 +854,12 @@ def run_cog4_pipeline(
             cache_fingerprint_components=fingerprint_components,
             witness_count=witness_count,
             witness_evidence=witness_evidence,
+            merged_duplicates=merged_records,
             graph_facts_count=graph_facts_count,
             external_tool_versions=tool_versions,
             raw_analyzer_reports=raw_analyzer_reports,
             receipt_schema_version=RECEIPT_SCHEMA_VERSION,
+            echograph_summary=echograph_summary,
         )
         conn.execute(
             """

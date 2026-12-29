@@ -916,7 +916,27 @@ class ControlDB:
             if row is None:
                 raise KeyError(f"Unknown job id: {uuidv7_str(job_id)}")
             if row["status"] == "leased" and row["lease_expires_at"] is not None and int(row["lease_expires_at"]) >= now:
-                return False
+                # Report §5: a killed run never releases its 24h lease, which would
+                # refuse the retry for a day. Reclaim only when the owner PID is dead
+                # or unparseable (worker_id = wpharness:<pid>:<job>); live owners keep the lease.
+                owner_dead = False
+                try:
+                    _own = self._conn.execute(
+                        "SELECT lease_owner FROM jobs WHERE job_id = ?", (job_id,)
+                    ).fetchone()
+                    _parts = str(_own["lease_owner"] or "").split(":")
+                    if len(_parts) >= 2 and _parts[1].isdigit():
+                        import os as _os
+                        try:
+                            _os.kill(int(_parts[1]), 0)
+                        except OSError:
+                            owner_dead = True
+                    else:
+                        owner_dead = True
+                except Exception:
+                    owner_dead = True
+                if not owner_dead:
+                    return False
             attempt = int(row["attempt_count"]) + 1
             self._conn.execute(
                 "UPDATE jobs SET status = 'leased', lease_owner = ?, lease_expires_at = ?, "

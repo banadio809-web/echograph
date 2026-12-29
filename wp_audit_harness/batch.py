@@ -80,6 +80,7 @@ class BatchConfig:
     skip_parked: bool = False
     registry_url: str | None = None
     run_php_worker: bool = False
+    run_echograph: bool = False
     wpharness_home: Path | None = None
 
 
@@ -207,6 +208,13 @@ def _atomic_write_json(path: Path, payload: Any) -> None:
 
 
 def run_batch(config: BatchConfig) -> BatchResult:
+    # Report §2.1/§5: fail fast before plugin 1 on missing requested engines;
+    # per-plugin failures below are recorded and the queue continues (never 0/N silent).
+    from .pipeline import missing_requested_engines as _mre
+    _probe = PipelineConfig(out_dir=config.out_dir, run_php_worker=config.run_php_worker)
+    _missing = _mre(_probe)
+    if _missing:
+        raise RuntimeError("Requested engine(s) missing on PATH: " + ", ".join(_missing))
     out_dir = config.out_dir.resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
     cache = MetadataCache(config.cache_dir, config.metadata_ttl_hours, config.offline)
@@ -268,6 +276,7 @@ def run_batch(config: BatchConfig) -> BatchResult:
                     registry_url=config.registry_url,
                     skip_if_seen=config.resume,
                     run_php_worker=config.run_php_worker,
+                    run_echograph=config.run_echograph,
                     wpharness_home=config.wpharness_home,
                 )
             )

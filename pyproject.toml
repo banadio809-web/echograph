@@ -58,6 +58,8 @@ exclude = [
 policies = ["*.json", "echograph/*.json"]
 cog3_graph = [
     "schema.sql",
+    "duckdb_schema.sql",
+    "duckdb_contracts/*.json",
     "wp_stubs_contract.json",
     "php_bridge/*",
     "php_bridge/fixtures/*",
