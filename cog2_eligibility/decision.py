@@ -143,3 +143,32 @@ class EligibilityDecision:
 
     def to_json(self, indent: int = 2) -> str:
         return json.dumps(self.to_dict(), indent=indent, sort_keys=False) + "\n"
+
+
+@dataclass(frozen=True)
+class ReportRoutingRevalidation:
+    """Report-time routing/source comparison; not a report-readiness verdict."""
+
+    previous_decision: dict[str, Any]
+    current_decision: EligibilityDecision
+    scanned_source_sha256: str | None
+    current_source_sha256: str | None
+    source_current: bool
+    policy_current: bool
+    decision_unchanged: bool
+    routing_current: bool
+    reasons: tuple[str, ...]
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "previous_decision": dict(self.previous_decision),
+            "current_decision": self.current_decision.to_dict(),
+            "scanned_source_sha256": self.scanned_source_sha256,
+            "current_source_sha256": self.current_source_sha256,
+            "source_current": self.source_current,
+            "policy_current": self.policy_current,
+            "decision_unchanged": self.decision_unchanged,
+            "routing_current": self.routing_current,
+            "report_ready": False,
+            "reasons": list(self.reasons),
+        }

@@ -3,6 +3,7 @@ compiler storage-chain fallback for unjoined writers."""
 from __future__ import annotations
 
 import json
+import hashlib
 import tempfile
 import unittest
 from pathlib import Path
@@ -120,6 +121,10 @@ class FakeStateSession:
         return 200, "<form></form>"
 
     def post(self, path, params):
+        if params.get("action") == "eg_guarded_control":
+            self._emit("dispatch", "wp_ajax_nopriv_eg_guarded_control")
+            return 403, json.dumps(
+                {"success": False, "data": {"message": "forbidden"}})
         if self.user is None:
             return 200, "0"
         self._emit("dispatch", "wp_ajax_eg_fixture_update_notice")
@@ -155,11 +160,49 @@ class TestStateDifferential(unittest.TestCase):
         events = Path(tmp.name) / "events.jsonl"
         events.write_text("", encoding="utf-8")
         shared = {}
+        state_hash = lambda state: hashlib.sha256(
+            json.dumps(state, sort_keys=True).encode()).hexdigest()
+        snapshot = {"snapshot_id": "fixture-baseline-v1",
+                    "state_hash": state_hash(shared), "state": {}}
+
+        def restore_state(state_snapshot):
+            shared.clear()
+            shared.update(state_snapshot["state"])
+            return {"restored": shared == state_snapshot["state"],
+                    "snapshot_id": state_snapshot["snapshot_id"],
+                    "state_hash": state_hash(shared)}
+
+        def observe_state(key):
+            values = {
+                "option:eg_fixture_notice_message": shared.get("notice"),
+                "option:eg_fixture_guarded_control":
+                    shared.get("guarded_control"),
+            }
+            return {key: values.get(key)}
+
+        def observe_state(key):
+            values = {
+                "option:eg_fixture_notice_message": shared.get("notice"),
+                "option:eg_fixture_guarded_control":
+                    shared.get("guarded_control"),
+            }
+            return {key: values.get(key)}
+
         result = run_state_differential(
             authz_hypothesis(slug), "http://127.0.0.1:8080",
             events,
             session_factory=lambda: FakeStateSession(
-                events, slug, safe, shared))
+                events, slug, safe, shared),
+            state_snapshot=lambda: dict(snapshot),
+            state_restore=restore_state,
+            state_observe=observe_state,
+            guarded_negative_control={
+                "guarded": True, "actor": "subscriber",
+                "state_key": "option:eg_fixture_guarded_control",
+                "request": {"method": "POST",
+                            "path": "/wp-admin/admin-ajax.php",
+                            "params": {"action": "eg_guarded_control"}},
+                "nonce_mode": "absent"})
         return result
 
     def test_vuln_confirmed_candidate(self):
@@ -180,6 +223,11 @@ class TestStateDifferential(unittest.TestCase):
             self.assertEqual(
                 result["obligations"][code]["status"],
                 "supported", code)
+        self.assertTrue(result["cleanup"]["verified"])
+        self.assertTrue(result["guarded_negative_control"]["passed"])
+        self.assertTrue(all(
+            attempt["post_attempt_restore"]["verified"]
+            for attempt in result["attempts"]))
 
     def test_safe_refuted_candidate(self):
         result = self._run("eg-fixture-authz-safe", safe=True)
@@ -203,6 +251,70 @@ class TestStateDifferential(unittest.TestCase):
             result["obligations"]["O4"]["status"], "unsupported")
         self.assertEqual(
             result["obligations"]["O5"]["status"], "supported")
+
+    def test_missing_restore_adapter_sends_no_attempts(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        events = Path(tmp.name) / "events.jsonl"
+        events.write_text("", encoding="utf-8")
+        sessions = []
+        result = run_state_differential(
+            authz_hypothesis("eg-fixture-authz-vuln"),
+            "http://127.0.0.1:8080", events,
+            session_factory=lambda: sessions.append("created"))
+        self.assertEqual(result["verdict"], "inconclusive")
+        self.assertEqual(result["attempts"], [])
+        self.assertFalse(result["cleanup"]["verified"])
+        self.assertEqual(sessions, [])
+
+    def test_failed_attempt_restore_stops_and_keeps_obligations_pending(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        events = Path(tmp.name) / "events.jsonl"
+        events.write_text("", encoding="utf-8")
+        shared = {}
+        state_hash = lambda state: hashlib.sha256(
+            json.dumps(state, sort_keys=True).encode()).hexdigest()
+        snapshot = {"snapshot_id": "fixture-baseline-v1",
+                    "state_hash": state_hash(shared), "state": {}}
+        calls = []
+
+        def restore(state_snapshot):
+            calls.append(1)
+            shared.clear()
+            shared.update(state_snapshot["state"])
+            digest = state_hash(shared)
+            if len(calls) == 2:
+                digest = "mismatched-hash"
+            return {"restored": True,
+                    "snapshot_id": state_snapshot["snapshot_id"],
+                    "state_hash": digest}
+
+        def observe_state(key):
+            values = {
+                "option:eg_fixture_notice_message": shared.get("notice"),
+                "option:eg_fixture_guarded_control":
+                    shared.get("guarded_control"),
+            }
+            return {key: values.get(key)}
+
+        result = run_state_differential(
+            authz_hypothesis("eg-fixture-authz-vuln"),
+            "http://127.0.0.1:8080", events,
+            session_factory=lambda: FakeStateSession(
+                events, "eg-fixture-authz-vuln", False, shared),
+            state_snapshot=lambda: dict(snapshot), state_restore=restore,
+            state_observe=observe_state,
+            guarded_negative_control={
+                "guarded": True, "actor": "subscriber",
+                "state_key": "option:eg_fixture_guarded_control",
+                "request": {"method": "POST",
+                            "path": "/wp-admin/admin-ajax.php",
+                            "params": {"action": "eg_guarded_control"}}})
+        self.assertEqual(result["verdict"], "inconclusive")
+        self.assertEqual(len(result["attempts"]), 1)
+        self.assertTrue(all(item["status"] == "pending"
+                            for item in result["obligations"].values()))
 
 
 class TestAuthzComposeOverrides(unittest.TestCase):

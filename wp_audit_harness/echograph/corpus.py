@@ -11,11 +11,17 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import time
 import urllib.parse
 import urllib.request
+import uuid
 from pathlib import Path
 from typing import Any, Callable
+
+from .models import (
+    normalize_plugin_slug, plugin_identity, source_version_identity)
+from .store import LifecycleStore, connect
 
 API_URL = "https://api.wordpress.org/plugins/info/1.2/"
 USER_AGENT = "wp-audit-harness/echograph corpus"
@@ -71,9 +77,15 @@ def scan(fetch_page: Callable[[int], tuple[list[dict], dict]],
          min_installs: int = 1000,
          limit: int = 50,
          max_pages: int = 20,
-         known: set[str] | None = None) -> dict[str, Any]:
+         known: set[str] | None = None,
+         refresh_known: bool = False) -> dict[str, Any]:
     """Page until limit new in-scope plugins found or pages run out."""
-    known = known or set()
+    known_slugs = set()
+    for known_slug in known or set():
+        try:
+            known_slugs.add(normalize_plugin_slug(known_slug))
+        except ValueError:
+            continue
     selected: list[dict] = []
     seen: set[str] = set()
     scanned = 0
@@ -89,7 +101,7 @@ def scan(fetch_page: Callable[[int], tuple[list[dict], dict]],
             break
         for plugin in plugins:
             scanned += 1
-            slug = plugin["slug"]
+            slug = normalize_plugin_slug(plugin["slug"])
             if slug in seen:
                 continue
             seen.add(slug)
@@ -97,10 +109,10 @@ def scan(fetch_page: Callable[[int], tuple[list[dict], dict]],
             if installs is None or installs < min_installs:
                 below += 1
                 continue
-            if slug in known:
+            if slug in known_slugs and not refresh_known:
                 skipped_known += 1
                 continue
-            selected.append(plugin)
+            selected.append({**plugin, "slug": slug})
             if len(selected) >= limit:
                 break
         total_pages = info.get("pages")
@@ -137,37 +149,85 @@ def download_zip(url: str, dest: Path,
     return digest.hexdigest()
 
 
+def _file_sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 256), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
 def acquire(selected: list[dict], out_dir: str | Path,
             download: Callable[[str, Path], str] | None = None,
-            delay: float = 0.25) -> dict[str, Any]:
+            delay: float = 0.25,
+            lifecycle_db: str | Path | None = None,
+            refresh: bool = False) -> dict[str, Any]:
     download = download or download_zip
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
+    store = None
+    conn = None
+    if lifecycle_db:
+        lifecycle_path = Path(lifecycle_db)
+        lifecycle_path.parent.mkdir(parents=True, exist_ok=True)
+        conn = connect(str(lifecycle_path))
+        store = LifecycleStore(conn)
     records = []
     errors: dict[str, str] = {}
-    for plugin in selected:
-        slug = plugin["slug"]
-        version = plugin.get("version") or "unknown"
-        filename = "%s.%s.zip" % (slug, version)
-        dest = out / filename
-        record = {**plugin, "filename": filename}
-        if dest.exists():
-            record["status"] = "already_present"
-            record["sha256"] = hashlib.sha256(
-                dest.read_bytes()).hexdigest()
-        elif not plugin.get("download_link"):
-            record["status"] = "no_download_link"
-        else:
-            try:
-                record["sha256"] = download(
-                    plugin["download_link"], dest)
-                record["status"] = "downloaded"
-            except Exception as exc:
-                errors[slug] = "%s: %s" % (type(exc).__name__, exc)
-                record["status"] = "error"
-            if delay:
-                time.sleep(delay)
-        records.append(record)
+    try:
+        for plugin in selected:
+            slug = plugin["slug"]
+            normalized_slug = normalize_plugin_slug(slug)
+            version = plugin.get("version") or "unknown"
+            filename = "%s.%s.zip" % (normalized_slug, version)
+            dest = out / filename
+            record = {**plugin, "slug": normalized_slug,
+                      "plugin_id": plugin_identity(normalized_slug),
+                      "filename": filename}
+            if dest.exists() and not refresh:
+                record["status"] = "already_present"
+                record["sha256"] = _file_sha256(dest)
+            elif not plugin.get("download_link"):
+                if dest.exists():
+                    record["status"] = "already_present"
+                    record["sha256"] = _file_sha256(dest)
+                else:
+                    record["status"] = "no_download_link"
+            else:
+                temp_dest = out / (filename + "." + uuid.uuid4().hex + ".tmp")
+                try:
+                    download(plugin["download_link"], temp_dest)
+                    if not temp_dest.is_file():
+                        raise OSError("download adapter did not create an archive")
+                    os.replace(temp_dest, dest)
+                    record["sha256"] = _file_sha256(dest)
+                    record["status"] = "downloaded"
+                except Exception as exc:
+                    if temp_dest.exists():
+                        temp_dest.unlink()
+                    errors[normalized_slug] = "%s: %s" % (
+                        type(exc).__name__, exc)
+                    record["status"] = "error"
+                    record["error"] = errors[normalized_slug]
+                if delay:
+                    time.sleep(delay)
+            if record.get("sha256"):
+                record["source_sha256"] = record["sha256"]
+                record["source_version_id"] = source_version_identity(
+                    normalized_slug, version, record["sha256"])
+                if store:
+                    change = store.record_source(record)
+                    record["source_changed"] = change["changed"]
+                    record["requeue"] = change["requeue"]
+                    record["previous_source_version_id"] = \
+                        change["previous_source_version_id"]
+            elif store:
+                store.record_fetch(record)
+                conn.commit()
+            records.append(record)
+    finally:
+        if conn:
+            conn.close()
     return {"records": records, "errors": errors}
 
 
@@ -188,6 +248,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--installs", default=None,
                         help="installs.json to merge new slugs into")
     parser.add_argument("--manifest", default="scope_corpus.json")
+    parser.add_argument("--lifecycle-db", default=None,
+                        help="canonical corpus/candidate lifecycle SQLite DB")
+    parser.add_argument("--refresh-known", action="store_true",
+                        help="re-fetch known slugs and compare archive hashes")
     parser.add_argument("--delay", type=float, default=0.25)
     parser.add_argument("--dry-run", action="store_true",
                         help="scan and report, download nothing")
@@ -208,13 +272,17 @@ def main(argv: list[str] | None = None) -> int:
         lambda page: fetch_query_page(page, args.per_page,
                                       args.browse),
         min_installs=args.min_installs, limit=args.limit,
-        max_pages=args.max_pages, known=known)
+        max_pages=args.max_pages, known=known,
+        refresh_known=args.refresh_known)
     summary = result["summary"]
     records = result["selected"]
     errors: dict[str, str] = {}
     if not args.dry_run:
+        lifecycle_db = args.lifecycle_db or str(
+            Path(args.out_dir) / "echograph-lifecycle.sqlite3")
         acquired = acquire(records, args.out_dir,
-                           delay=args.delay)
+                           delay=args.delay, lifecycle_db=lifecycle_db,
+                           refresh=args.refresh_known)
         records = acquired["records"]
         errors = acquired["errors"]
     summary["downloaded"] = sum(
@@ -223,8 +291,14 @@ def main(argv: list[str] | None = None) -> int:
         1 for r in records if r.get("status") == "already_present")
     summary["errors"] = errors
     summary["dry_run"] = args.dry_run
+    summary["source_changed"] = sum(
+        1 for r in records if r.get("source_changed"))
+    summary["requeued"] = sum(1 for r in records if r.get("requeue"))
     summary["selected_slugs"] = [
         {"slug": r["slug"],
+         "plugin_id": r.get("plugin_id"),
+         "source_version_id": r.get("source_version_id"),
+         "source_sha256": r.get("source_sha256"),
          "active_installs": r.get("active_installs"),
          "version": r.get("version"),
          "last_updated": r.get("last_updated")}

@@ -1,1 +1,0 @@
-"""Versioned IPC and process supervision for the optional PHP parser bridge."""

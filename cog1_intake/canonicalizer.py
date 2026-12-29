@@ -320,7 +320,12 @@ def resolve_canonical_plugin(
     if requested_slug is not None:
         canonical_slug = validate_slug(requested_slug)
     elif chosen.header.text_domain:
-        canonical_slug = validate_slug(chosen.header.text_domain)
+        normalized_domain = _slugify_plugin_name(chosen.header.text_domain)
+        if normalized_domain:
+            canonical_slug = validate_slug(normalized_domain)
+        else:
+            derived = _slugify_plugin_name(chosen.header.plugin_name)
+            canonical_slug = validate_slug(derived)
     else:
         derived = _slugify_plugin_name(chosen.header.plugin_name)
         canonical_slug = validate_slug(derived)

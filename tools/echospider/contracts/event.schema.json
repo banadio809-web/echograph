@@ -1,0 +1,61 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "EchoSpider Event",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "event_id",
+    "event_type",
+    "plugin_slug",
+    "plugin_version",
+    "role",
+    "observed_at",
+    "provenance",
+    "data"
+  ],
+  "properties": {
+    "schema_version": { "const": "1.0.0" },
+    "event_id": { "type": "string", "minLength": 8 },
+    "event_type": {
+      "enum": [
+        "plugin.activated",
+        "surface.registered",
+        "state.observed",
+        "action.discovered",
+        "nonce.observed",
+        "endpoint.called",
+        "data.returned",
+        "setting.toggled",
+        "surface.unlocked",
+        "handler.unreachable",
+        "canary.reflected",
+        "canary.executed",
+        "obligation.proposed",
+        "coverage.updated",
+        "exploration.completed"
+      ]
+    },
+    "plugin_slug": { "type": "string", "minLength": 1 },
+    "plugin_version": { "type": "string" },
+    "role": {
+      "enum": ["anonymous", "subscriber", "contributor", "author", "editor", "administrator"]
+    },
+    "observed_at": { "type": "string", "minLength": 1 },
+    "provenance": {
+      "type": "object",
+      "required": ["source"],
+      "properties": {
+        "source": {
+          "enum": ["introspection_agent", "browser_worker", "daemon", "lab_manager"]
+        },
+        "worker": { "type": "string" },
+        "request_id": { "type": "string" },
+        "url": { "type": "string" },
+        "handler": { "type": "string" }
+      }
+    },
+    "data": { "type": "object" },
+    "fingerprint": { "type": "string" }
+  },
+  "additionalProperties": true
+}

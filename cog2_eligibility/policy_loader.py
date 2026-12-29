@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
@@ -52,7 +53,29 @@ class PolicyBundle:
         wf_ver = self.wordfence_active.get("version", "unknown")
         ps_ver = self.patchstack_standard.get("version", "unknown")
         mvdp_ver = self.patchstack_mvdp.get("version", "unknown")
-        return f"{wf_id}:{wf_ver}+ps-std:{ps_ver}+ps-mvdp:{mvdp_ver}"
+        policies = {
+            "wordfence_normal": self.wordfence_normal,
+            "wordfence_slowdown": self.wordfence_slowdown,
+            "patchstack_standard": self.patchstack_standard,
+            "patchstack_mvdp": self.patchstack_mvdp,
+            "own_bounty": self.own_bounty,
+            "automattic": self.automattic,
+            "npm_stub": self.npm_stub,
+            "mvdp_cache": {
+                "status": self.mvdp_cache.status,
+                "updated_at": (self.mvdp_cache.updated_at.isoformat()
+                               if self.mvdp_cache.updated_at else None),
+                "slugs": sorted(self.mvdp_cache.slugs),
+            },
+        }
+        snapshot = json.dumps(policies, sort_keys=True, separators=(",", ":"))
+        digest = hashlib.sha256(snapshot.encode("utf-8")).hexdigest()[:16]
+        return (f"{wf_id}:{wf_ver}+ps-std:{ps_ver}+ps-mvdp:{mvdp_ver}"
+                f"+snapshot:{digest}")
+
+    def routing_matrix(self) -> dict[str, Any]:
+        """Return the active, version-pinned routing rules for review/tools."""
+        return routing_matrix(self)
 
 
 def _read_json_object(path: Path, label: str) -> dict[str, Any]:
@@ -292,3 +315,69 @@ def load_policy_bundle(
         mvdp_cache=mvdp_cache,
         npm_stub=npm_stub,
     )
+
+
+def routing_matrix(bundle: PolicyBundle) -> dict[str, Any]:
+    """Expose policy inputs without reimplementing Cog 2 decision logic."""
+    def route(policy: dict[str, Any], decision: str) -> dict[str, Any]:
+        keys = (
+            "policy_id", "version", "program", "tier", "allowed_roles",
+            "excluded_roles", "class_tiers", "install_floors",
+            "install_rules", "accepted_classes", "rejected_classes",
+            "near_default_required", "max_attack_complexity",
+            "max_staleness_days", "active_window", "conditional_classes",
+            "own_bounty_closes_scope")
+        return {
+            key: policy[key] for key in keys if key in policy
+        } | {"decision": decision}
+
+    return {
+        "as_of": bundle.as_of.isoformat(),
+        "policy_version": bundle.policy_version,
+        "active_wordfence_window": bundle.wordfence_window_name,
+        "mvdp_cache": {
+            "status": bundle.mvdp_cache.status,
+            "updated_at": (bundle.mvdp_cache.updated_at.isoformat()
+                           if bundle.mvdp_cache.updated_at else None),
+            "age_days": bundle.mvdp_cache.age_days,
+            "warning": bundle.mvdp_cache.warning,
+        },
+        "precedence": [
+            "Automattic ownership routes to HackerOne",
+            "own-program match routes to that program",
+            "high attacker privilege and rejected classes park",
+            "fresh listed mVDP is evaluated before Wordfence/standard",
+            "Wordfence active policy is evaluated before Patchstack Standard",
+        ],
+        "route_semantics": (
+            "Each row is a conditional policy route, not a final decision; "
+            "the Cog 2 evaluator resolves all plugin, class, privilege, "
+            "install, date, and cache conditions."),
+        "routes": [
+            {**route(bundle.wordfence_active, "ROUTE_WORDFENCE"),
+             "condition": "active Wordfence window and all policy gates pass"},
+            {**route(bundle.patchstack_standard, "ROUTE_PATCHSTACK"),
+             "condition": "mVDP is not an active matching route and standard gates pass"},
+            {**route(bundle.patchstack_mvdp, "ROUTE_PATCHSTACK"),
+             "condition": "mVDP cache is fresh, valid, lists the slug, and gates pass"},
+            {
+                "policy_id": bundle.automattic.get("matcher_id"),
+                "version": bundle.automattic.get("version", "unknown"),
+                "exact_slugs": bundle.automattic.get("exact_slugs", []),
+                "prefixes": bundle.automattic.get("prefixes", []),
+                "decision": "ROUTE_HACKERONE",
+                "condition": "component ownership matcher succeeds",
+            },
+            {
+                "policy_id": bundle.own_bounty.get("registry_id"),
+                "version": bundle.own_bounty.get("version", "unknown"),
+                "programs": sorted(
+                    bundle.own_bounty.get("programs", {}).keys()),
+                "decision": "ROUTE_OWN_PROGRAM",
+                "condition": "plugin slug matches a registered own-program entry",
+            },
+            {"decision": "PARK",
+             "condition": "no active route qualifies after policy evaluation"},
+        ],
+        "routing_authority": "Cog 2 evaluator; research ranking is separate",
+    }

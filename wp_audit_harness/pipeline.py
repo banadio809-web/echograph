@@ -48,6 +48,7 @@ from cog6_export.__main__ import run_pipeline as run_cog6_pipeline
 from .stage_api import RunEvidence, execute_stage_operation, hash_path
 from .storage_ports import StorageContext, resolve_wpharness_home
 from .storage_adr import uuidv7_str
+from .observability import tracer_from_env
 
 STAGES = ("cog1", "cog2", "cog3", "cog4", "cog5", "cog6")
 
@@ -230,6 +231,24 @@ class PipelineConfig:
     focus_components: tuple[str, ...] | None = None
     # Report §5.3: wall-clock budget for Cog 3 graph construction (None = unbounded).
     cog3_timeout_seconds: int | None = None
+    # Optional fast-scanner (Go/PHP utility) bridge. Disabled by default.
+    scanner_binary: Path | None = None
+    scanner_manifest: Path | None = None
+    scanner_findings: Path | None = None
+    scanner_lab_results: Path | None = None
+    scanner_workers: int = 4
+    scanner_enable: bool = False
+    # Optional EchoSpider browser exploration streamline. Disabled by default.
+    echospider_enable: bool = False
+    echospider_base_url: str = "http://localhost:8089"
+    echospider_accounts: Path | None = None
+    echospider_daemon: Path | None = None
+    echospider_worker: Path | None = None
+    echospider_roles: tuple[str, ...] = ("anonymous", "subscriber", "administrator")
+    echospider_container: str = "eglab-wordpress-1"
+    echospider_findings: Path | None = None
+    echospider_path: str = "/"
+    echospider_budget_ms: int = 60000
 
     def __post_init__(self) -> None:
         if (
@@ -495,7 +514,6 @@ def bridge_cog4_open_paths_to_cog5_db(
                                s.start_line, s.end_line, s.confidence
                         FROM symbols s
                         LEFT JOIN files f ON f.id = s.file_id
-                        LIMIT 2000
                         """
                     ).fetchall()
                     
@@ -532,7 +550,10 @@ def bridge_cog4_open_paths_to_cog5_db(
                         ),
                     )
                 
+                seeded_symbol_ids = {str(sym[0]) for sym in sym_rows}
                 for df in df_rows:
+                    if str(df[0]) not in seeded_symbol_ids:
+                        continue
                     cog5_conn.execute(
                         """
                         INSERT OR IGNORE INTO data_flow_edges (
@@ -617,6 +638,7 @@ def adapt_survivors_for_cog6(
     """Adapt Cog 5 survivor records to Cog 6 SurvivorFinding JSONL format."""
     software_name = str(manifest.get("plugin_name") or manifest.get("slug") or "")
     adapted_list: list[dict[str, Any]] = []
+    seen_sink_keys: set[tuple[Any, ...]] = set()
 
     for rec in survivor_records:
         citations = rec.get("verified_citations") or []
@@ -638,6 +660,11 @@ def adapt_survivors_for_cog6(
         )
         path_id = str(rec.get("path_id") or rec.get("finding_id") or "finding-unknown")
         rationale = str(rec.get("reachability_rationale") or rec.get("rationale") or "")
+        sink_type = str(rec.get("sink_type") or rec.get("sink_symbol") or "unknown")
+        dedupe_key = (file_path, line_start, sink_type, vuln_class)
+        if dedupe_key in seen_sink_keys:
+            continue
+        seen_sink_keys.add(dedupe_key)
 
         adapted_list.append(
             {
@@ -648,7 +675,7 @@ def adapt_survivors_for_cog6(
                 "file_path": file_path,
                 "line_start": line_start,
                 "line_end": line_end,
-                "sink_type": str(rec.get("sink_type") or rec.get("sink_symbol") or "unknown"),
+                "sink_type": sink_type,
                 "missing_control": missing_control,
                 # Unknown stays unknown — never fabricate 'Unauthenticated' (report §3).
                 "auth_context": str(rec.get("auth_context") or "unknown"),
@@ -737,6 +764,7 @@ def run_pipeline(config: PipelineConfig) -> PipelineSummary:
             }
         )
         _write_json(effective_config.out_dir / "pipeline_summary.json", summary.to_dict())
+        _record_stage_spans(effective_config, run_manifest, summary)
         return summary
     except Exception as exc:
         _mark_running_stage_failed(effective_config, storage, exc)
@@ -803,7 +831,187 @@ def _handlers_label(records: list[dict[str, Any]]) -> list[str]:
     return sorted({str(r.get("entry_point") or r.get("path_id") or "") for r in records if (r.get("entry_point") or r.get("path_id"))})
 
 
+def _record_stage_spans(
+    config: PipelineConfig,
+    run_manifest: dict[str, Any],
+    summary: PipelineSummary,
+) -> None:
+    """Write per-stage spans when WP_AUDIT_TRACE_FILE is configured."""
+    tracer = tracer_from_env()
+    if tracer.path is None:
+        return
+    from datetime import datetime as _dt
+
+    fmt = "%Y-%m-%dT%H:%M:%SZ"
+    for stage, info in (run_manifest.get("stages") or {}).items():
+        if not isinstance(info, dict):
+            continue
+        duration_ms = 0.0
+        started = info.get("started_at")
+        finished = info.get("finished_at")
+        if started and finished:
+            try:
+                duration_ms = (
+                    _dt.strptime(finished, fmt) - _dt.strptime(started, fmt)
+                ).total_seconds() * 1000.0
+            except ValueError:
+                duration_ms = 0.0
+        tracer.record(
+            stage=str(stage),
+            name=f"{stage}.run",
+            duration_ms=duration_ms,
+            attrs={
+                "plugin_slug": summary.plugin_slug,
+                "status": info.get("status"),
+                "warnings": len(info.get("warnings") or []),
+            },
+        )
+
+
+def _run_echospider(
+    config: PipelineConfig,
+    out_dir: Path,
+    summary: "PipelineSummary",
+    plugin_slug: str,
+    plugin_version: str,
+    plugin_zip: Path | None = None,
+) -> None:
+    """Run EchoSpider streamline (activation/crawl/labels/join) into cog7."""
+    import os
+
+    enabled = config.echospider_enable or os.environ.get("WP_AUDIT_ECHOSPIDER", "").strip().lower() in {
+        "1", "true", "yes", "on"
+    }
+    if not enabled:
+        return
+    from cog7_seven.echospider_pipeline import EchoSpiderConfig, run_echospider_pipeline
+
+    cfg = EchoSpiderConfig(
+        base_url=config.echospider_base_url,
+        plugin_slug=plugin_slug,
+        plugin_version=plugin_version,
+        out_dir=out_dir / "cog7" / "echospider",
+        roles=tuple(config.echospider_roles),
+        accounts_path=config.echospider_accounts,
+        path=config.echospider_path,
+        budget_ms=config.echospider_budget_ms,
+        container=config.echospider_container,
+        plugin_zip=plugin_zip,
+        findings_path=config.echospider_findings,
+    )
+    if config.echospider_daemon is not None:
+        cfg.daemon_path = config.echospider_daemon
+    if config.echospider_worker is not None:
+        cfg.worker_path = config.echospider_worker
+    result = run_echospider_pipeline(cfg)
+    summary.stages["echospider"] = result.summary
+    s = result.summary
+    summary.counts["echospider_status"] = s.get("status", "unknown")
+    summary.counts["echospider_events"] = int(s.get("events", 0) or 0)
+    summary.counts["echospider_labels"] = int(s.get("labels", 0) or 0)
+    summary.counts["echospider_joined"] = int(s.get("static_join_matches", 0) or 0)
+    summary.counts["echospider_obligations"] = int(s.get("obligations", 0) or 0)
+    for key, value in result.artifacts.items():
+        summary.artifacts[f"echospider_{key}"] = value
+
+
+def _run_scanner_bridge(config: PipelineConfig, out_dir: Path, summary: "PipelineSummary") -> None:
+    """Run the optional fast scanner and map findings into EchoGraph candidates.
+
+    Writes cog7/scanner_findings.ndjson, cog7/scanner_candidates.jsonl,
+    cog7/obligations.jsonl, and cog7/closure.json when lab results are supplied.
+    Never promotes a scanner candidate to verified; closure requires a matching
+    isolated-lab receipt and binding.
+    """
+    import os
+
+    from cog7_seven.closure import close_from_lab_results
+    from cog7_seven.scanner_bridge import (
+        bindings_for_lab,
+        findings_to_candidates,
+        load_findings,
+        obligations_for_candidates,
+        run_scanner_binary,
+    )
+
+    enabled = config.scanner_enable or os.environ.get("WP_AUDIT_SCANNER_BRIDGE", "").strip().lower() in {
+        "1", "true", "yes", "on"
+    }
+    if not enabled:
+        return
+
+    cog7_out = out_dir / "cog7"
+    cog7_out.mkdir(parents=True, exist_ok=True)
+    findings_path = config.scanner_findings
+    if findings_path is None and config.scanner_binary is not None and config.scanner_manifest is not None:
+        findings_path = cog7_out / "scanner_findings.ndjson"
+        proc = run_scanner_binary(config.scanner_binary, config.scanner_manifest, findings_path)
+        if proc.returncode != 0:
+            summary.stages["scanner_bridge"] = {
+                "status": "FAILED",
+                "error": (proc.stderr or proc.stdout)[:500],
+            }
+            return
+    if findings_path is None or not Path(findings_path).is_file():
+        summary.stages["scanner_bridge"] = {"status": "SKIPPED", "reason": "no findings input"}
+        return
+
+    findings = load_findings(findings_path)
+    candidates, unknown = findings_to_candidates(findings)
+    candidates_path = cog7_out / "scanner_candidates.jsonl"
+    with candidates_path.open("w", encoding="utf-8") as handle:
+        for candidate in candidates:
+            handle.write(json.dumps(candidate, sort_keys=True) + "\n")
+
+    specs = obligations_for_candidates(candidates)
+    obligations_path = cog7_out / "obligations.jsonl"
+    with obligations_path.open("w", encoding="utf-8") as handle:
+        for spec in specs:
+            from cog7_seven.obligations import obligation_candidate
+            handle.write(json.dumps(obligation_candidate(spec), sort_keys=True) + "\n")
+
+    closure_path = cog7_out / "closure.json"
+    if config.scanner_lab_results is not None and Path(config.scanner_lab_results).is_file():
+        lab = json.loads(Path(config.scanner_lab_results).read_text(encoding="utf-8"))
+        if isinstance(lab, dict):
+            lab = [lab]
+        bindings = bindings_for_lab(lab, candidates)
+        graph, obligation_records, closure = close_from_lab_results(lab, specs, bindings)
+        closure_path.write_text(json.dumps(closure.to_dict(), indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        summary.counts["scanner_candidates"] = len(candidates)
+        summary.counts["scanner_obligations"] = len(specs)
+        summary.counts["scanner_verified"] = int(closure.summary.get("verified", 0))
+        summary.stages["scanner_bridge"] = {
+            "status": "OK",
+            "findings": len(findings),
+            "candidates": len(candidates),
+            "obligations": len(specs),
+            "verified": int(closure.summary.get("verified", 0)),
+            "unknown_reasons": list(closure.summary.get("unknown_reasons", [])),
+            "artifacts": [str(candidates_path), str(obligations_path), str(closure_path)],
+        }
+    else:
+        summary.counts["scanner_candidates"] = len(candidates)
+        summary.counts["scanner_obligations"] = len(specs)
+        summary.stages["scanner_bridge"] = {
+            "status": "OK",
+            "findings": len(findings),
+            "candidates": len(candidates),
+            "obligations": len(specs),
+            "verified": 0,
+            "artifacts": [str(candidates_path), str(obligations_path)],
+        }
+    if unknown:
+        summary.stages["scanner_bridge"]["unknown_reasons"] = unknown
+    summary.artifacts["scanner_candidates"] = str(candidates_path)
+    summary.artifacts["scanner_obligations"] = str(obligations_path)
+    if closure_path.is_file():
+        summary.artifacts["scanner_closure"] = str(closure_path)
+
+
 def _pipeline_config_hash(config: PipelineConfig) -> str:
+    import os
+
     excluded = {
         "out_dir", "plugin_zip", "plugin_dir", "registry_url", "skip_if_seen",
         "skip_parked", "run_id", "wpharness_home", "triage_adapter",
@@ -819,6 +1027,48 @@ def _pipeline_config_hash(config: PipelineConfig) -> str:
     adapter = config.triage_adapter
     if adapter is not None:
         config_values["triage_adapter_type"] = f"{type(adapter).__module__}.{type(adapter).__qualname__}"
+    config_values["feature_flags"] = {
+        key: os.environ.get(key, "").strip().lower() in {"1", "true", "yes", "on"}
+        for key in (
+            "WP_AUDIT_ZIP_STREAM_SIEVE_AST_CACHE",
+            "WP_AUDIT_ACTOR_LATTICE_REGISTRATION_SOLVER",
+            "WP_AUDIT_GUARD_DOMINANCE_PROVER",
+            "WP_AUDIT_ACTIVE_LEARNING_TRIAGE_SLICE",
+            "WP_AUDIT_HOOK_MEDIATED_SUMMARIES",
+            "WP_AUDIT_NONCE_EXPOSURE_GRAPH",
+            "WP_AUDIT_MASS_ASSIGNMENT_KEY_CONTROL",
+            "WP_AUDIT_SANITIZER_CONTEXT_VALUE_DOMAIN",
+            "WP_AUDIT_UPLOAD_EXECUTABILITY_PATH_MODEL",
+            "WP_AUDIT_SQL_QUERY_CONTEXT_SOLVER",
+            "WP_AUDIT_SECOND_ORDER_STATE_FLOW",
+            "WP_AUDIT_TYPE_JUGGLING_ORACLE",
+            "WP_AUDIT_CLOSURE_COMPLETENESS_SOLVER",
+            "WP_AUDIT_CHAIN_SYNTHESIZER",
+            "WP_AUDIT_SIBLING_ASYMMETRY",
+            "WP_AUDIT_PATCH_VARIANT_MINER",
+            "WP_AUDIT_SCANNER_BRIDGE",
+            "WP_AUDIT_ECHOSPIDER",
+        )
+    }
+    root = _repo_root()
+    code_files = (
+        "wp_audit_harness/pipeline.py",
+        "wp_audit_harness/evidence_wiring.py",
+        "cog3_graph/db.py",
+        "cog3_graph/indexer.py",
+        "cog3_graph/cpg_analyzer.py",
+        "cog4_gates/pipeline.py",
+        "cog4_gates/gates.py",
+        "cog4_gates/engines/builtin_scanner.py",
+        "cog4_gates/engines/cpg_scanner.py",
+        "cog5_agent/loop.py",
+        "cog5_agent/llm.py",
+        "cog6_export/__main__.py",
+    )
+    config_values["_code_fingerprints"] = {
+        rel: (hash_path(root / rel)[0] if (root / rel).exists() else "")
+        for rel in code_files
+    }
     encoded = json.dumps(config_values, sort_keys=True, separators=(",", ":"), default=str)
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
@@ -982,6 +1232,23 @@ def _run_pipeline(config: PipelineConfig, storage: StorageContext) -> PipelineSu
     summary.run_id = run_state.run_id
     summary.run_manifest_path = str(run_state.manifest_path)
     summary.artifacts["run_manifest"] = str(run_state.manifest_path)
+    from cog1_intake.sieve import feature_enabled as _sieve_feature_enabled
+    from cog3_graph.actor_lattice import feature_enabled as _actor_feature_enabled
+    from cog3_graph.summaries import feature_enabled as _summaries_feature_enabled
+    from cog4_gates.guard_prover import feature_enabled as _guard_feature_enabled
+    from cog4_gates.nonce_exposure import feature_enabled as _nonce_feature_enabled
+    from cog4_gates.mass_assignment import feature_enabled as _mass_feature_enabled
+    from cog4_gates.value_domain import feature_enabled as _value_domain_feature_enabled
+    from cog4_gates.file_model import feature_enabled as _file_model_feature_enabled
+    from cog4_gates.sql_context import feature_enabled as _sql_context_feature_enabled
+    from cog3_graph.state_flow import feature_enabled as _state_flow_feature_enabled
+    from cog4_gates.type_juggling import feature_enabled as _type_juggling_feature_enabled
+    from cog5_agent.closure import feature_enabled as _closure_feature_enabled
+    from cog5_agent.chain_synth import feature_enabled as _chain_feature_enabled
+    from cog5_agent.sibling_diff import feature_enabled as _sibling_feature_enabled
+    from .variant_miner import feature_enabled as _variant_feature_enabled
+    from .triage import feature_enabled as _triage_feature_enabled
+
     run_state.manifest["execution"].update(
         triage_mode=config.triage_mode,
         run_psalm=config.run_psalm,
@@ -989,6 +1256,22 @@ def _run_pipeline(config: PipelineConfig, storage: StorageContext) -> PipelineSu
         run_phpstan=config.run_phpstan,
         run_php_worker=config.run_php_worker,
         opengrep_full_sweep=config.opengrep_full_sweep,
+        zip_stream_sieve_ast_cache=_sieve_feature_enabled(),
+        actor_lattice_registration_solver=_actor_feature_enabled(),
+        guard_dominance_prover=_guard_feature_enabled(),
+        active_learning_triage_slice=_triage_feature_enabled(),
+        hook_mediated_summaries=_summaries_feature_enabled(),
+        nonce_exposure_graph=_nonce_feature_enabled(),
+        mass_assignment_key_control=_mass_feature_enabled(),
+        sanitizer_context_value_domain=_value_domain_feature_enabled(),
+        upload_executability_path_model=_file_model_feature_enabled(),
+        sql_query_context_solver=_sql_context_feature_enabled(),
+        second_order_state_flow=_state_flow_feature_enabled(),
+        type_juggling_oracle=_type_juggling_feature_enabled(),
+        closure_completeness_solver=_closure_feature_enabled(),
+        chain_to_compromise_synthesizer=_chain_feature_enabled(),
+        sibling_handler_asymmetry=_sibling_feature_enabled(),
+        patch_variant_miner=_variant_feature_enabled(),
     )
     root = _repo_root()
     stub_contract = json.loads(
@@ -1078,6 +1361,36 @@ def _run_pipeline(config: PipelineConfig, storage: StorageContext) -> PipelineSu
     summary.counts["vendor_hashes"] = len(manifest.get("vendor_hashes", []))
     summary.artifacts["workspace_manifest"] = str(intake_result.manifest_path)
 
+    # Optional Plan 02 zip-stream sieve (feature-flagged). It streams the ZIP
+    # without extraction and records a read-only decision summary for review.
+    if _sieve_feature_enabled():
+        if config.plugin_zip is not None:
+            from cog1_intake.sieve import sieve_plugin_zip
+
+            sieve_result, _sieve_occurrences = sieve_plugin_zip(config.plugin_zip)
+            sieve_path = out_dir / "cog1" / "sieve_result.json"
+            _write_json(sieve_path, sieve_result)
+            summary.artifacts["sieve_result"] = str(sieve_path)
+            summary.counts["sieve_decision"] = sieve_result["decision"]
+            summary.counts["sieve_php_files"] = sieve_result["php_files"]
+            summary.counts["sieve_entrypoint_hits"] = len(sieve_result["entrypoint_hits"])
+            summary.counts["sieve_sink_hits"] = len(sieve_result["sink_hits"])
+            summary.counts["sieve_guard_hits"] = len(sieve_result["guard_hits"])
+            summary.stages["cog1"]["sieve"] = {
+                "decision": sieve_result["decision"],
+                "decision_reason": sieve_result["decision_reason"],
+                "receipt": sieve_result["receipt"],
+            }
+        else:
+            summary.counts["sieve_decision"] = "skipped_no_zip"
+
+    from .evidence_wiring import wire_optional_evidence
+
+    wire_optional_evidence(
+        out_dir=out_dir,
+        workspace=intake_result.workspace_path,
+        summary=summary,
+    )
     if config.skip_if_seen:
         from .registry import RegistryStore
 
@@ -1100,6 +1413,17 @@ def _run_pipeline(config: PipelineConfig, storage: StorageContext) -> PipelineSu
             summary.stages["registry"] = {"status": "SKIPPED_ALREADY_AUDITED"}
             _finalize_summary(summary, out_dir)
             return summary
+
+    # Optional fast-scanner bridge (Go/PHP utility). Default off.
+    if config.scanner_enable:
+        _run_scanner_bridge(config, out_dir, summary)
+
+    # Optional EchoSpider browser exploration streamline. Default off.
+    if config.echospider_enable:
+        _run_echospider(
+            config, out_dir, summary, intake_result.slug, intake_result.version,
+            config.plugin_zip,
+        )
 
     if not _should_run("cog2", config.stop_after):
         _finalize_summary(summary, out_dir)
@@ -1778,6 +2102,11 @@ def _run_pipeline(config: PipelineConfig, storage: StorageContext) -> PipelineSu
     )
 
     if not _should_run("cog6", config.stop_after):
+        wire_optional_evidence(
+            out_dir=out_dir,
+            workspace=intake_result.workspace_path,
+            summary=summary,
+        )
         _finalize_summary(summary, out_dir)
         return summary
 
@@ -1888,6 +2217,11 @@ def _run_pipeline(config: PipelineConfig, storage: StorageContext) -> PipelineSu
         ),
     )
 
+    wire_optional_evidence(
+        out_dir=out_dir,
+        workspace=intake_result.workspace_path,
+        summary=summary,
+    )
     _finalize_summary(summary, out_dir)
     return summary
 

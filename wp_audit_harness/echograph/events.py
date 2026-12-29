@@ -33,6 +33,131 @@ _SECRET_PATTERN = re.compile(
     r"(\s*[:=]\s*)(?:bearer\s+)?(\S+)")
 
 
+
+
+STAGE_NAMES = (
+    "read", "tokenize", "index", "candidates",
+    "guard_dominance", "compiler", "frontier", "triage",
+    "duckdb_write",
+)
+
+
+class StageTimer:
+    """Per-plugin, per-stage wall-clock timing with p50/p95 summaries.
+
+    Recorded stages use seconds internally and report milliseconds.  The
+    timer is intentionally dependency-free so callers can wrap it around
+    ZIP reads, tokenization, index construction, candidate scanning, and
+    downstream compiler/frontier/triage stages without changing results.
+    """
+
+    def __init__(self, enabled: bool = True):
+        self.enabled = enabled
+        self._plugin: str | None = None
+        self._current: dict[str, float] = {}
+        self._current_bytes = 0.0
+        self._plugin_records: dict[str, dict[str, float]] = {}
+        self._plugin_bytes: dict[str, float] = {}
+        self._stage_totals: dict[str, float] = {}
+        self._stage_counts: dict[str, int] = {}
+        self.cache_hits = 0
+        self.cache_misses = 0
+
+    def start_plugin(self, slug: str) -> None:
+        if not self.enabled:
+            return
+        self._plugin = str(slug)
+        self._current = {}
+        self._current_bytes = 0.0
+
+    def record(self, stage: str, seconds: float, *, source_bytes: float = 0.0) -> None:
+        if not self.enabled:
+            return
+        seconds = max(0.0, float(seconds))
+        self._current[stage] = self._current.get(stage, 0.0) + seconds
+        self._stage_totals[stage] = self._stage_totals.get(stage, 0.0) + seconds
+        self._stage_counts[stage] = self._stage_counts.get(stage, 0) + 1
+        if source_bytes:
+            self._current_bytes += float(source_bytes)
+
+    def time_stage(self, stage: str, *, source_bytes: float = 0.0):
+        import contextlib
+        import time
+
+        @contextlib.contextmanager
+        def _ctx():
+            if not self.enabled:
+                yield
+                return
+            started = time.perf_counter()
+            try:
+                yield
+            finally:
+                self.record(stage, time.perf_counter() - started, source_bytes=source_bytes)
+
+        return _ctx()
+
+    def finish_plugin(self, *, source_bytes: float | None = None) -> None:
+        if not self.enabled or self._plugin is None:
+            return
+        if source_bytes is not None:
+            self._current_bytes = float(source_bytes)
+        self._plugin_records[self._plugin] = dict(self._current)
+        self._plugin_bytes[self._plugin] = self._current_bytes
+        self._plugin = None
+        self._current = {}
+        self._current_bytes = 0.0
+
+    def record_cache(self, *, hit: bool, count: int = 1) -> None:
+        if hit:
+            self.cache_hits += int(count)
+        else:
+            self.cache_misses += int(count)
+
+    @staticmethod
+    def _percentile(values: list[float], pct: float) -> float:
+        if not values:
+            return 0.0
+        ordered = sorted(values)
+        if len(ordered) == 1:
+            return ordered[0]
+        rank = (len(ordered) - 1) * pct
+        low = int(rank)
+        high = min(low + 1, len(ordered) - 1)
+        frac = rank - low
+        return ordered[low] + (ordered[high] - ordered[low]) * frac
+
+    def report(self) -> dict[str, Any]:
+        stages: dict[str, Any] = {}
+        for stage in STAGE_NAMES:
+            per_plugin_ms = [
+                round(rec.get(stage, 0.0) * 1000.0, 3)
+                for rec in self._plugin_records.values()
+            ]
+            total_seconds = self._stage_totals.get(stage, 0.0)
+            total_bytes = sum(self._plugin_bytes.values())
+            if not per_plugin_ms and total_seconds <= 0:
+                continue
+            stages[stage] = {
+                "calls": self._stage_counts.get(stage, 0),
+                "plugins": len(per_plugin_ms),
+                "total_ms": round(total_seconds * 1000.0, 3),
+                "p50_ms": round(self._percentile(per_plugin_ms, 0.50), 3) if per_plugin_ms else 0.0,
+                "p95_ms": round(self._percentile(per_plugin_ms, 0.95), 3) if per_plugin_ms else 0.0,
+                "ms_per_kb": round((total_seconds * 1000.0) / (total_bytes / 1024.0), 3)
+                if total_bytes > 0 else None,
+            }
+        total_cache = self.cache_hits + self.cache_misses
+        return {
+            "stages": stages,
+            "plugins": len(self._plugin_records),
+            "source_bytes": int(sum(self._plugin_bytes.values())),
+            "cache_hits": self.cache_hits,
+            "cache_misses": self.cache_misses,
+            "cache_hit_rate": round(self.cache_hits / total_cache, 4) if total_cache else None,
+        }
+
+
 def redact(value: Any) -> Any:
     if isinstance(value, dict):
         return {k: ("[redacted]" if str(k).lower() in SECRET_KEYS

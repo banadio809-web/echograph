@@ -516,7 +516,7 @@ def run_cog4_pipeline(
         cache_invalidated = previous_fingerprint != fingerprint
         effective_rel_files = None if cache_invalidated else rel_files
         warnings: list[str] = []
-        if cache_invalidated:
+        if cache_invalidated and previous_fingerprint is not None:
             warnings.append(
                 "Cog 4 analysis fingerprint changed; cached candidate decisions were reopened and a full scan was forced."
             )
@@ -610,8 +610,12 @@ def run_cog4_pipeline(
                 # including on incremental runs with no changed source files.
                 futures[executor.submit(run_php_worker, workspace)] = "php_worker"
 
-            for future in concurrent.futures.as_completed(futures):
-                engine = futures[future]
+            # Consume engine results in deterministic engine-name order even
+            # though execution is parallel.  Using as_completed here made the
+            # candidate insertion order (and therefore receipt-chain hashes)
+            # depend on thread scheduling, which broke repeat-run shard
+            # idempotency.
+            for future, engine in sorted(futures.items(), key=lambda pair: pair[1]):
                 try:
                     res = future.result()
                     if engine in ("psalm", "opengrep", "phpstan"):
@@ -687,7 +691,7 @@ def run_cog4_pipeline(
                         engine_statuses[engine] = "completed"
                     engines_run.append(engine)
                 except Exception as exc:
-                    warnings.append(f"Engine {engine} failed: {exc}")
+                    warnings.append(f"Engine {engine} failed: {type(exc).__name__}: {exc}")
                     engine_statuses[engine] = "failed"
 
         changed_files = {
@@ -701,8 +705,16 @@ def run_cog4_pipeline(
                 f"UPDATE candidate_paths SET status = 'OPEN' WHERE canonical_file IN ({placeholders})",
                 tuple(sorted(changed_files)),
             )
+        seen_discovered: set[tuple[object, ...]] = set()
         for cand in discovered:
             candidate_path = canonicalize_path(cand.canonical_file)
+            dedupe_key = (
+                candidate_path, int(cand.line), str(cand.class_id),
+                " ".join(str(cand.snippet or "").split()),
+            )
+            if dedupe_key in seen_discovered:
+                continue
+            seen_discovered.add(dedupe_key)
             _upsert_candidate(
                 conn,
                 cand,

@@ -6,7 +6,8 @@ Egress is denied by default. Budgets are hard caps.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from urllib.parse import urlparse
+from pathlib import PurePosixPath
+from urllib.parse import unquote, urlsplit
 
 
 class SafetyError(Exception):
@@ -19,6 +20,7 @@ class ResourceCaps:
     max_wall_seconds: int = 900
     max_resets: int = 250
     max_event_bytes: int = 8 * 1024 * 1024
+    max_response_bytes: int = 1 * 1024 * 1024
 
 
 @dataclass(frozen=True)
@@ -36,11 +38,41 @@ class SafetyGovernor:
         return host in self.allowed_hosts or host.endswith(self.allowed_suffixes)
 
     def check_target(self, url: str) -> None:
-        parsed = urlparse(url)
+        parsed = urlsplit(url)
         if parsed.scheme not in ("http", "https"):
             raise SafetyError("target scheme must be http or https: " + url)
         if not self.host_allowed(parsed.hostname):
             raise SafetyError("target is not a sandbox host: " + str(parsed.hostname))
+        if (parsed.username or parsed.password or parsed.query
+                or parsed.fragment):
+            raise SafetyError(
+                "sandbox base URL cannot contain credentials, query, or fragment")
+
+    def check_local_path(self, path: str) -> str:
+        if any(ord(char) < 0x20 or ord(char) == 0x7f for char in path):
+            raise SafetyError("request path contains control characters")
+        parsed = urlsplit(path)
+        layers = [parsed.path]
+        current = parsed.path
+        for _ in range(4):
+            current = unquote(current)
+            layers.append(current)
+            if current == layers[-2]:
+                break
+        unsafe_layer = any(
+            not layer.startswith("/") or "\\" in layer
+            or layer.startswith("//")
+            or any(ord(char) < 0x20 or ord(char) == 0x7f
+                   for char in layer)
+            or any(part in (".", "..")
+                   for part in PurePosixPath(layer).parts)
+            for layer in layers)
+        if (parsed.scheme or parsed.netloc or parsed.fragment
+                or unsafe_layer
+                or any(ord(char) < 0x20 or ord(char) == 0x7f
+                       for char in parsed.query)):
+            raise SafetyError("request path must remain inside the local sandbox")
+        return path
 
     def check_egress(self, host: str) -> None:
         if not self.host_allowed(host):

@@ -55,6 +55,38 @@ def _read_events(ledger_path: Path) -> list[dict[str, Any]]:
     return events
 
 
+def read_intake_events(ledger_path: Path) -> list[dict[str, Any]]:
+    """Return all validated intake events in append order."""
+    return _read_events(ledger_path)
+
+
+def plugin_intake_history(ledger_path: Path, slug: str) -> list[dict[str, Any]]:
+    """Return the ordered intake history for one normalized plugin slug."""
+    target = slug.strip().lower()
+    return [event for event in _read_events(ledger_path) if event.get("slug") == target]
+
+
+def intake_summary(ledger_path: Path) -> dict[str, Any]:
+    """Summarize dispositions and distinct artifacts in the intake ledger."""
+    events = _read_events(ledger_path)
+    dispositions: dict[str, int] = {}
+    slugs: set[str] = set()
+    reuploads: list[dict[str, Any]] = []
+    for event in events:
+        disposition = str(event.get("disposition") or "unknown")
+        dispositions[disposition] = dispositions.get(disposition, 0) + 1
+        if event.get("slug"):
+            slugs.add(str(event["slug"]))
+        if disposition == "same_version_reupload":
+            reuploads.append(event)
+    return {
+        "event_count": len(events),
+        "slug_count": len(slugs),
+        "dispositions": dispositions,
+        "same_version_reuploads": reuploads,
+    }
+
+
 def append_intake_event(
     ledger_path: Path,
     *,

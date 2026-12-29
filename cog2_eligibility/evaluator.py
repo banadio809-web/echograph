@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from .decision import EligibilityDecision
+from .decision import (
+    EligibilityDecision, ReportRoutingRevalidation, validate_decision_dict)
 from .policy_loader import PolicyBundle, parse_iso_date
 
 # Canonical role ordering from lowest privilege to highest.
@@ -897,3 +898,59 @@ def evaluate_finding(
         mvdp_status=mvdp_status,
         reasons=tuple(reasons),
     )
+
+
+def revalidate_report_routing(
+    previous_decision: EligibilityDecision | dict[str, Any],
+    manifest: dict[str, Any],
+    finding: dict[str, Any],
+    bundle: PolicyBundle,
+    scanned_source_sha256: str | None,
+    current_source_sha256: str | None,
+) -> ReportRoutingRevalidation:
+    """Re-evaluate Cog 2 routing and source currency before report readiness.
+
+    A current route is only one report gate; this result never marks a packet
+    ready and does not replace human review or lab evidence.
+    """
+    if isinstance(previous_decision, EligibilityDecision):
+        previous = previous_decision.to_dict()
+    else:
+        previous = dict(previous_decision)
+        validate_decision_dict(previous)
+    current = evaluate_finding(manifest, finding, bundle)
+    scanned_hash = (str(scanned_source_sha256).strip().lower()
+                    if scanned_source_sha256 else None)
+    current_hash = (str(current_source_sha256).strip().lower()
+                    if current_source_sha256 else None)
+    source_current = bool(scanned_hash and current_hash
+                          and scanned_hash == current_hash)
+    policy_current = previous["policy_version"] == current.policy_version
+    decision_fields = (
+        "phase", "decision", "eligible_classes", "max_attacker_role",
+        "install_risk_flag", "mvdp_status")
+    current_data = current.to_dict()
+    decision_unchanged = all(
+        previous[key] == current_data[key] for key in decision_fields)
+    reasons = []
+    if not scanned_hash or not current_hash:
+        reasons.append("SOURCE_HASH_UNKNOWN: both scanned and current hashes are required.")
+    elif not source_current:
+        reasons.append("SOURCE_CHANGED: report source differs from scanned source.")
+    if not policy_current:
+        reasons.append("POLICY_CHANGED: Cog 2 policy snapshot has changed.")
+    if not decision_unchanged:
+        reasons.append("ROUTE_CHANGED: current Cog 2 route differs from stored decision.")
+    if not reasons:
+        reasons.append("ROUTING_CURRENT: source, policy, and route are unchanged.")
+    return ReportRoutingRevalidation(
+        previous_decision=previous,
+        current_decision=current,
+        scanned_source_sha256=scanned_hash,
+        current_source_sha256=current_hash,
+        source_current=source_current,
+        policy_current=policy_current,
+        decision_unchanged=decision_unchanged,
+        routing_current=(source_current and policy_current
+                         and decision_unchanged),
+        reasons=tuple(reasons))

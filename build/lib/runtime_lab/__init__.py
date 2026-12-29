@@ -1,1 +1,0 @@
-"""Explicit opt-in runtime observation lab, separate from static Cog operations."""

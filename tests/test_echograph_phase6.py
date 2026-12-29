@@ -7,6 +7,7 @@ from pathlib import Path
 from wp_audit_harness.echograph.provenance import (
     classify_transformation)
 from wp_audit_harness.echograph.runner import oracle_kind
+from wp_audit_harness.echograph.safety import ResourceCaps, SafetyError
 from wp_audit_harness.echograph.stored import (
     harvest_nonce, run_stored_differential)
 from wp_audit_harness.echograph.tokens import token_set
@@ -90,6 +91,10 @@ class TestStoredDifferential(unittest.TestCase):
     def test_harvest_nonce(self):
         page = '<input name="_wpnonce" value="xyz789">'
         self.assertEqual(harvest_nonce(page), "xyz789")
+        custom = '<input value="custom&amp;nonce" name="security">'
+        self.assertEqual(harvest_nonce(custom, "security"),
+                         "custom&nonce")
+        self.assertIsNone(harvest_nonce(custom, "security\r\nX-Test"))
         self.assertIsNone(harvest_nonce("<p>none</p>"))
 
     def test_html_escaped_classification(self):
@@ -136,6 +141,20 @@ class TestStoredDifferential(unittest.TestCase):
             self.assertEqual(
                 result["obligations"]["O4"]["status"],
                 "unsupported")
+
+    def test_oversized_session_response_is_rejected(self):
+        class OversizedSession(FakeSession):
+            def get(self, _path):
+                return 200, "x" * 33
+
+        with tempfile.TemporaryDirectory() as tmp:
+            events = Path(tmp) / "events.jsonl"
+            session = OversizedSession(events)
+            with self.assertRaises(SafetyError):
+                run_stored_differential(
+                    hypothesis("eg-fixture-xss-vuln"),
+                    "http://127.0.0.1:8080", events, session=session,
+                    caps=ResourceCaps(max_response_bytes=32))
 
 
 class TestAgentEchoExcerpt(unittest.TestCase):

@@ -572,7 +572,13 @@ class PHPBridgeWorkerPool:
         self._max_files = max_files
         self._submitted_files = 0
         self._plugin_started = time.monotonic()
-        self._plugin_timeout_seconds = min(600.0, 120.0 + 2.0 * (self._plugin_file_count // 100))
+        # A full Cog 3 run also emits whole-workspace summaries and
+        # receipts after parsing. Keep a bounded but practical wall budget
+        # for large plugin trees instead of timing out immediately after the
+        # parser finished its per-file work.
+        self._plugin_timeout_seconds = min(
+            3600.0, 300.0 + 3.0 * self._plugin_file_count
+        )
 
     @classmethod
     def create(

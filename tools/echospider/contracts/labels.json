@@ -1,0 +1,14 @@
+{
+  "schema_version": "1.0.0",
+  "entrypoint_types": [
+    "form_submit", "ajax_call", "rest_request", "admin_ajax", "click",
+    "settings_toggle", "wizard_step", "upload", "cron_trigger", "shortcode", "block"
+  ],
+  "minimum_actor": [
+    "anonymous", "subscriber", "contributor", "author", "editor", "administrator"
+  ],
+  "effect_classes": ["read", "write", "delete", "upload", "money", "auth", "config"],
+  "data_sensitivity": ["public", "internal", "user", "pii", "secret", "money", "file"],
+  "capabilities": ["nonce_required", "capability_gated", "state_changing", "destructive"],
+  "coverage_stages": ["registered", "observed", "interacted", "proven"]
+}

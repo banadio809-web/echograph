@@ -9,7 +9,9 @@ import unittest
 from pathlib import Path
 
 from cog3_graph.bridge.protocol import BridgeProtocolError
-from cog3_graph.bridge.worker import BridgeCallResult, PHPBridgeWorker, PHPBridgeWorkerPool
+from cog3_graph.bridge.worker import (
+    BridgeCallResult, PHPBridgeWorker, PHPBridgeWorkerPool,
+)
 
 _PHP = shutil.which("php")
 _AUTOLOAD = Path(__file__).resolve().parents[1] / "cog3_graph" / "php_bridge" / "vendor" / "autoload.php"
@@ -17,6 +19,19 @@ _BRIDGE_AVAILABLE = _PHP is not None and _AUTOLOAD.is_file()
 
 
 class TestPHPBridgeWorker(unittest.TestCase):
+    def test_large_plugin_wall_budget_scales_past_ten_minutes(self) -> None:
+        class FakeWorker:
+            def close(self) -> None:
+                return None
+
+        pool = PHPBridgeWorkerPool(
+            [FakeWorker()], max_inflight=1, plugin_file_count=1000, max_files=10000
+        )
+        try:
+            self.assertEqual(pool._plugin_timeout_seconds, 3300.0)
+        finally:
+            pool.close()
+
     def test_worker_pool_bounds_parallelism_and_submitted_files(self) -> None:
         active = 0
         peak_active = 0

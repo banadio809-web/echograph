@@ -180,6 +180,36 @@ def build_parser() -> argparse.ArgumentParser:
         "auth bypass to admin, priv esc to admin), unauth/Subscriber/Customer, "
         "1,000+ active installs. All other classes auto-killed by Cog 4 G0.",
     )
+    # Optional fast-scanner bridge (Go/PHP utility). Disabled by default.
+    parser.add_argument("--scanner-bridge", action="store_true",
+                        help="Run the optional fast scanner and map findings into EchoGraph candidates (default off).")
+    parser.add_argument("--scanner-binary", type=Path, default=None,
+                        help="Path to the fast-scanner orchestrator binary.")
+    parser.add_argument("--scanner-manifest", type=Path, default=None,
+                        help="Manifest JSONL for the fast scanner.")
+    parser.add_argument("--scanner-findings", type=Path, default=None,
+                        help="Precomputed findings.ndjson to map instead of running the binary.")
+    parser.add_argument("--scanner-lab-results", type=Path, default=None,
+                        help="Lab result JSON/JSONL for closure binding (optional).")
+    parser.add_argument("--scanner-workers", type=int, default=4,
+                        help="Worker count for the fast scanner (default: 4).")
+    # Optional EchoSpider browser exploration streamline. Disabled by default.
+    parser.add_argument("--echospider", action="store_true",
+                        help="Run the EchoSpider activation + role crawl streamline (default off).")
+    parser.add_argument("--echospider-base-url", default="http://localhost:8089",
+                        help="Lab WordPress base URL for EchoSpider.")
+    parser.add_argument("--echospider-accounts", type=Path, default=None,
+                        help="Accounts JSON mapping role -> {username,password}.")
+    parser.add_argument("--echospider-daemon", type=Path, default=None,
+                        help="Path to the EchoSpider Go daemon binary.")
+    parser.add_argument("--echospider-worker", type=Path, default=None,
+                        help="Path to the compiled TypeScript worker.")
+    parser.add_argument("--echospider-findings", type=Path, default=None,
+                        help="Static scanner findings.ndjson to join with exposure labels.")
+    parser.add_argument("--echospider-container", default="eglab-wordpress-1",
+                        help="WordPress lab Docker container name.")
+    parser.add_argument("--echospider-roles", default="anonymous,subscriber,administrator",
+                        help="Comma-separated roles to crawl.")
     return parser
 
 
@@ -233,12 +263,26 @@ def main(argv: Sequence[str] | None = None) -> int:
         eligible_classes=scan_cfg.eligible_classes if scan_cfg else None,
         hook_types=scan_cfg.hook_types if scan_cfg else None,
         focus_components=scan_cfg.focus_components if scan_cfg else None,
+        scanner_enable=bool(args.scanner_bridge),
+        scanner_binary=args.scanner_binary,
+        scanner_manifest=args.scanner_manifest,
+        scanner_findings=args.scanner_findings,
+        scanner_lab_results=args.scanner_lab_results,
+        scanner_workers=max(1, int(args.scanner_workers)),
+        echospider_enable=bool(args.echospider),
+        echospider_base_url=args.echospider_base_url,
+        echospider_accounts=args.echospider_accounts,
+        echospider_daemon=args.echospider_daemon,
+        echospider_worker=args.echospider_worker,
+        echospider_findings=args.echospider_findings,
+        echospider_container=args.echospider_container,
+        echospider_roles=tuple(r.strip() for r in str(args.echospider_roles).split(",") if r.strip()),
     )
 
     try:
         summary = run_pipeline(config)
     except Exception as exc:
-        err = {"status": "error", "message": str(exc)}
+        err = {"status": "error", "error_type": type(exc).__name__, "message": str(exc)}
         print(json.dumps(err, indent=2), file=sys.stderr)
         return 1
 

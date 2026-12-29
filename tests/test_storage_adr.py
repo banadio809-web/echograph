@@ -30,6 +30,7 @@ from wp_audit_harness.storage_adr import (
     normalize_php_symbol,
     normalize_rel_path,
     uuidv7_str,
+    utc_now_us,
     write_staging_batch,
 )
 
@@ -138,6 +139,49 @@ class TestStorageAdr(unittest.TestCase):
                 )
                 self.assertEqual(first_outbox_id, repeated_outbox_id)
                 self.assertEqual(len(cdb.pending_outbox()), 2)
+
+    def test_start_job_recovers_expired_local_worker_lease(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            layout = init_wpharness_home(tmp)
+            with ControlDB(layout.control_db) as cdb:
+                artifact = cdb.register_artifact(
+                    slug="demo-plugin", version="1.0.0",
+                    sha256_hex=hashlib.sha256(b"zip").hexdigest(), size_bytes=3,
+                )
+                key = derive_idempotency_key("audit", artifact, "default", "1.0.0", "v1", "1", "cfg")
+                job = cdb.create_job("audit", artifact_id=artifact, idempotency_key=key)
+                with cdb._tx_immediate():
+                    cdb._conn.execute(
+                        "UPDATE jobs SET status='leased', lease_owner=?, lease_expires_at=?, attempt_count=1 WHERE job_id=?",
+                        ("wpharness:999999999:dead", utc_now_us() + 60_000_000, job),
+                    )
+                self.assertTrue(cdb.start_job(job, "wpharness:12345:retry", lease_seconds=60))
+                row = cdb._conn.execute(
+                    "SELECT lease_owner, attempt_count FROM jobs WHERE job_id=?", (job,)
+                ).fetchone()
+                self.assertEqual(row["lease_owner"], "wpharness:12345:retry")
+                self.assertEqual(row["attempt_count"], 2)
+                recovered = cdb._conn.execute(
+                    "SELECT COUNT(*) FROM job_events WHERE job_id=? AND event_type='lease_recovered'", (job,)
+                ).fetchone()[0]
+                self.assertEqual(recovered, 1)
+
+    def test_start_job_preserves_active_remote_lease(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            layout = init_wpharness_home(tmp)
+            with ControlDB(layout.control_db) as cdb:
+                artifact = cdb.register_artifact(
+                    slug="demo-plugin", version="1.0.0",
+                    sha256_hex=hashlib.sha256(b"zip").hexdigest(), size_bytes=3,
+                )
+                key = derive_idempotency_key("audit", artifact, "default", "1.0.0", "v1", "1", "cfg")
+                job = cdb.create_job("audit", artifact_id=artifact, idempotency_key=key)
+                with cdb._tx_immediate():
+                    cdb._conn.execute(
+                        "UPDATE jobs SET status='leased', lease_owner=?, lease_expires_at=?, attempt_count=1 WHERE job_id=?",
+                        ("remote-worker:node-a", utc_now_us() + 60_000_000, job),
+                    )
+                self.assertFalse(cdb.start_job(job, "wpharness:12345:retry", lease_seconds=60))
 
     def test_control_migration_checksum_is_enforced(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

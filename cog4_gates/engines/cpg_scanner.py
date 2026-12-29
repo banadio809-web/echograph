@@ -166,10 +166,16 @@ _PHP_OPEN_TAG_RE = re.compile(r"^\s*<\?(?:php|=)?\b\s*")
 _CPG_DELIM_RE = re.compile(r"['\"()\[\]{}]")
 
 
-def _split_statements(lines: list[str]) -> list[tuple[int, str]]:
-    """Split physical lines into logical statements ending with ';' or '}'."""
-    statements: list[tuple[int, str]] = []
+def _split_statements(lines: list[str]) -> list[tuple[int, str, list[tuple[int, str]]]]:
+    """Split physical lines into logical statements ending with ';' or '}'.
+
+    Each statement also carries a line map ``(line_number, text)`` for the
+    physical lines that were joined into it, so callers can recover the exact
+    source line of a sink inside multi-line function bodies.
+    """
+    statements: list[tuple[int, str, list[tuple[int, str]]]] = []
     buf: list[str] = []
+    line_map: list[tuple[int, str]] = []
     start = None
     depth = 0
     sq = dq = False
@@ -188,6 +194,7 @@ def _split_statements(lines: list[str]) -> list[tuple[int, str]]:
         buf.append(line)
         if stripped:
             last_char = stripped[-1]
+        line_map.append((i + 1, line))
         for match in _CPG_DELIM_RE.finditer(line):
             ch = match.group(0)
             if sq:
@@ -206,18 +213,55 @@ def _split_statements(lines: list[str]) -> list[tuple[int, str]]:
                 elif ch in ")]}":
                     depth = max(0, depth - 1)
         if depth == 0 and not sq and not dq and last_char in (";", "}"):
-            statements.append((start, " ".join(buf).strip()))
+            statements.append((start, " ".join(buf).strip(), line_map))
             buf = []
+            line_map = []
             start = None
             last_char = ""
     if buf:
         joined = " ".join(buf).strip()
         if joined:
-            statements.append((start, joined))
+            statements.append((start, joined, line_map))
     return statements
 
 
-def _build_functions(statements: list[tuple[int, str]]) -> list[dict]:
+def _locate_substatement_line(
+    part: str, line_map: list[tuple[int, str]], fallback: int
+) -> int:
+    """Return the physical line where a function-body sub-statement starts."""
+    normalized = " ".join(part.split())
+    if not normalized:
+        return fallback
+    joined_parts: list[tuple[int, int]] = []
+    chunks: list[str] = []
+    offset = 0
+    for lineno, text in line_map:
+        chunk = " ".join(text.split())
+        if not chunk:
+            continue
+        if chunks and offset > 0:
+            offset += 1
+        joined_parts.append((offset, lineno))
+        chunks.append(chunk)
+        offset += len(chunk)
+    haystack = " ".join(chunks)
+    idx = haystack.find(normalized)
+    if idx < 0:
+        idx = haystack.find(normalized[:48])
+    if idx < 0:
+        return fallback
+    chosen = fallback
+    for start_offset, lineno in joined_parts:
+        if start_offset <= idx:
+            chosen = lineno
+        else:
+            break
+    return chosen
+
+
+def _build_functions(
+    statements: list[tuple[int, str, list[tuple[int, str]]]]
+) -> list[dict]:
     """Group statements into functions; top-level code -> __top_level__.
 
     Mirrors the paper: an artificial top-level function holds each file's
@@ -226,7 +270,7 @@ def _build_functions(statements: list[tuple[int, str]]) -> list[dict]:
     functions: list[dict] = []
     top_stmts: list[tuple[int, str, str, _StmtInfo]] = []
     current: Optional[dict] = None
-    for idx, (line, code) in enumerate(statements):
+    for idx, (line, code, line_map) in enumerate(statements):
         m = _FUNC_DEF_RE.search(code)
         if m:
             if current is not None:
@@ -237,7 +281,7 @@ def _build_functions(statements: list[tuple[int, str]]) -> list[dict]:
                 "params": m.group(2),
                 "stmts": [],
             }
-            # Extract inline body from single-line `function f($x) { echo $x; }`.
+            # Extract body (single-line functions and multi-line functions).
             brace_pos = code.find("{", m.end())
             if brace_pos != -1:
                 close_pos = code.rfind("}")
@@ -245,7 +289,11 @@ def _build_functions(statements: list[tuple[int, str]]) -> list[dict]:
                 if body:
                     for sub_i, part in enumerate(p.strip() for p in body.split(";") if p.strip()):
                         stmt_code = part + ";"
-                        current["stmts"].append((idx * 100 + sub_i, line, stmt_code, _analyze_stmt(stmt_code, line)))
+                        stmt_line = _locate_substatement_line(part, line_map, line)
+                        current["stmts"].append(
+                            (idx * 100 + sub_i, stmt_line, stmt_code,
+                             _analyze_stmt(stmt_code, stmt_line))
+                        )
                 if close_pos > brace_pos:
                     functions.append(current)
                     current = None

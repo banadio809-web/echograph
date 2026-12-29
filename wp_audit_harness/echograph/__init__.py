@@ -11,7 +11,8 @@ from .models import Hypothesis, ACTORS, CLASSES, STATES, OBLIGATIONS
 from .receipts import make_receipt, validate_receipt, hash_input
 from .safety import SafetyGovernor, ResourceCaps, SafetyError
 from .events import EventEmitter, validate_event, EVENT_KINDS
-from .sandbox import doctor, SeedSpec, SnapshotManager, ExecutionRunner
+from .sandbox import (
+    doctor, SeedSpec, SnapshotManager, StateSnapshotAdapter, ExecutionRunner)
 from .tokens import make_token, probe_value, token_set
 from .provenance import ProvenanceLedger, classify_site
 from .oracles import sql_oracle, html_oracle, state_oracle
@@ -23,7 +24,8 @@ __all__ = [
     "make_receipt", "validate_receipt", "hash_input",
     "SafetyGovernor", "ResourceCaps", "SafetyError",
     "EventEmitter", "validate_event", "EVENT_KINDS",
-    "doctor", "SeedSpec", "SnapshotManager", "ExecutionRunner",
+    "doctor", "SeedSpec", "SnapshotManager", "StateSnapshotAdapter",
+    "ExecutionRunner",
         "compile_candidates", "load_candidates", "load_policies",
     "make_token", "probe_value", "token_set",
     "ProvenanceLedger", "classify_site",

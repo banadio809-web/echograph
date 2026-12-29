@@ -126,7 +126,8 @@ class TestScanPlugin(unittest.TestCase):
 
 class TestCorpus(unittest.TestCase):
     def test_slug_version_matching(self):
-        installs = {"contact-form-7": 5000000, "smtp": 1000}
+        installs = {"contact-form-7": 5000000, "smtp": 1000,
+                    "3d-flipbook-dflip-lite": 2000}
         self.assertEqual(
             slug_version_from_filename(
                 "contact-form-7.5.9.zip", installs),
@@ -134,6 +135,14 @@ class TestCorpus(unittest.TestCase):
         self.assertEqual(
             slug_version_from_filename("smtp.zip", installs),
             ("smtp", "unknown"))
+        self.assertEqual(
+            slug_version_from_filename(
+                "3d-flipbook-dflip-lite.2.4@37.zip", installs),
+            ("3d-flipbook-dflip-lite", "2.4@37"))
+        self.assertEqual(
+            slug_version_from_filename(
+                "unknown-plugin.2.4@37.zip", installs),
+            ("unknown-plugin.2.4@37", "unknown"))
 
     def test_scan_corpus_filters_installs_and_vendor(self):
         with tempfile.TemporaryDirectory() as tmp:

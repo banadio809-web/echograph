@@ -39,6 +39,32 @@ class MockTriageProvisionalEvidenceTests(unittest.TestCase):
         )
         self.assertIn("not a confirmed vulnerability", payload["rationale"].lower())
         self.assertIn("unverified", payload["rationale"].lower())
+        self.assertEqual(len(payload["citations"]), 1)
+        self.assertEqual(payload["citations"][0]["line"], 87)
+        self.assertIn("update_option", payload["citations"][0]["verbatim"])
+
+    def test_mock_candidate_cites_sink_not_earlier_handler_line(self) -> None:
+        decision = DeterministicMockAdapter().triage_path(
+            {
+                "path_id": "p_a1b2c4",
+                "vuln_class": "options_update",
+                "auth_context": "unknown",
+                "sink_symbol": "update_option('fixed_key', $value)",
+                "annotations": {},
+            },
+            {
+                "segments": [
+                    {"role": "entry_callback", "file": "handler.php",
+                     "code": "10| function handler() {\n11| check_ajax_referer('save');\n12| update_option('fixed_key', $value);\n13| }"},
+                    {"role": "sink", "file": "handler.php",
+                     "code": "10| function handler() {\n11| check_ajax_referer('save');\n12| update_option('fixed_key', $value);\n13| }"},
+                ]
+            },
+            "test-contracts",
+        )
+        citation = decision["payload"]["citations"][0]
+        self.assertEqual(citation["line"], 12)
+        self.assertIn("update_option", citation["verbatim"])
 
 
 if __name__ == "__main__":
