@@ -22,3 +22,6 @@ scan-50k*.jsonl
 
 # Local virtualenvs
 .venv/
+# Package managers (generated)
+node_modules/
+vendor/
