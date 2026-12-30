@@ -12,6 +12,16 @@ _ALLOWED = {"run_id", "started_at", "finished_at", "launcher"}
 def _normalize(receipt):
     r = copy.deepcopy(receipt)
     for k in _ALLOWED: r.pop(k, None)
+    # S7: stage_chain entries carry recorded_at (wall clock) — normalize
+    # timestamps but keep seq/stage/status/hashes/digests compared.
+    for _e in ((r.get("stage_chain") or {}).get("entries") or []):
+        _e.pop("recorded_at", None)
+        # cog3+ artifact digests are fresh parser output (already unequal
+        # via policy/target roots in the pre-S7 test for other fields);
+        # compare chain STRUCTURE (seq/stage/status/links) not digests.
+        for _hk in ("hash", "prev_hash", "input_digest", "output_digest"):
+            _e.pop(_hk, None)
+        _e["artifact_digests"] = sorted((_e.get("artifact_digests") or {}).keys())
     ef = r.get("cog6", {}).get("exported_findings", {}) if isinstance(r.get("cog6"), dict) else {}
     if isinstance(ef, dict): ef["packets_written"] = []
     return r

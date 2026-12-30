@@ -20,7 +20,8 @@ from wp_audit_harness.run_receipt import ReceiptValidationError, validate_receip
 
 def _minimal_receipt() -> dict:
     return {
-        "schema_version": "1.0.0",
+        "schema_version": "1.1.0",
+        "stage_chain": {"schema": "1.0.0", "origin": "manifest", "entries": []},
         "run_id": "run-1",
         "target": {"slug": "s", "version": "1", "source_sha256": "a" * 64, "workspace_sha256": "b" * 64},
         "started_at": "2026-01-01T00:00:00Z",
@@ -105,7 +106,7 @@ class ReceiptEndToEndTests(unittest.TestCase):
             self.assertTrue(receipt_path.is_file())
             receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
             validate_receipt(receipt)
-            self.assertEqual(receipt["schema_version"], "1.0.0")
+            self.assertEqual(receipt["schema_version"], "1.1.0")
             self.assertTrue(receipt["run_id"])
             self.assertEqual(receipt["target"]["slug"], "audit-harness-fixture")
             self.assertTrue(receipt["started_at"] and receipt["finished_at"])

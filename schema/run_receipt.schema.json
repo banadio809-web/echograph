@@ -22,11 +22,12 @@
     "warnings",
     "partial_failures",
     "unresolved",
-    "receipt_chain"
+    "receipt_chain",
+    "stage_chain"
   ],
   "properties": {
     "schema_version": {
-      "const": "1.0.0"
+      "const": "1.1.0"
     },
     "run_id": {
       "type": "string",
@@ -134,7 +135,8 @@
             "succeeded",
             "failed",
             "skipped",
-            "not_applicable"
+            "not_applicable",
+            "not_run"
           ]
         },
         "engine": {
@@ -288,6 +290,85 @@
     },
     "receipt_chain": {
       "type": "object"
+    },
+    "stage_chain": {
+      "type": "object",
+      "required": [
+        "schema",
+        "origin",
+        "entries"
+      ],
+      "properties": {
+        "schema": {
+          "type": "string"
+        },
+        "origin": {
+          "type": "string"
+        },
+        "entries": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "seq",
+              "stage",
+              "status",
+              "prev_hash",
+              "input_digest",
+              "output_digest",
+              "artifact_digests",
+              "degraded_reasons",
+              "recorded_at",
+              "hash"
+            ],
+            "properties": {
+              "seq": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "stage": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              },
+              "prev_hash": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              },
+              "input_digest": {
+                "type": "string"
+              },
+              "output_digest": {
+                "type": "string"
+              },
+              "artifact_digests": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "degraded_reasons": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "recorded_at": {
+                "type": "string"
+              },
+              "hash": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              },
+              "note": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      }
     }
   },
   "additionalProperties": false,
@@ -297,7 +378,8 @@
         "succeeded",
         "failed",
         "skipped",
-        "not_applicable"
+        "not_applicable",
+        "not_run"
       ]
     }
   }

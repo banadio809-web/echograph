@@ -24,12 +24,56 @@ def connect(db_path: str) -> sqlite3.Connection:
     return conn
 
 
+class MigrationChecksumError(RuntimeError):
+    """An applied eg migration's checksum does not match its file."""
+
+
+def _migration_checksum(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _ensure_ledger_columns(conn: sqlite3.Connection) -> None:
+    cols = {row[1] for row in conn.execute("PRAGMA table_info(eg_schema_migration)")}
+    if not cols:
+        return
+    if "checksum" not in cols:
+        conn.execute("ALTER TABLE eg_schema_migration ADD COLUMN checksum TEXT")
+    if "checksum_backfilled" not in cols:
+        conn.execute("ALTER TABLE eg_schema_migration ADD COLUMN checksum_backfilled INTEGER NOT NULL DEFAULT 0")
+
+
 def apply_migrations(conn: sqlite3.Connection) -> list[str]:
     applied = []
     conn.execute(
         "CREATE TABLE IF NOT EXISTS eg_schema_migration ("
-        "migration_id TEXT PRIMARY KEY, applied_at TEXT NOT NULL)")
-    for path in sorted(MIGRATIONS_DIR.glob("*.sql")):
+        "migration_id TEXT PRIMARY KEY, applied_at TEXT NOT NULL, "
+        "checksum TEXT, checksum_backfilled INTEGER NOT NULL DEFAULT 0)")
+    _ensure_ledger_columns(conn)
+    paths = sorted(MIGRATIONS_DIR.glob("*.sql"))
+    checksums = {path.name: _migration_checksum(path) for path in paths}
+    # S7: verify-before-apply. Every already-applied migration must match
+    # its current file checksum BEFORE any new migration runs. Rows from
+    # before checksums existed are honestly stamped checksum_backfilled=1
+    # (recorded as-is, labeled backfilled — never silently "verified" as
+    # if they had been checksummed at apply time). A mismatch is a hard
+    # failure: no new migration is applied on top of a tampered history.
+    for path in paths:
+        row = conn.execute(
+            "SELECT checksum, checksum_backfilled FROM eg_schema_migration "
+            "WHERE migration_id = ?", (path.name,)).fetchone()
+        if row is None:
+            continue
+        recorded, backfilled = row[0], row[1]
+        if recorded is None:
+            conn.execute(
+                "UPDATE eg_schema_migration SET checksum = ?, checksum_backfilled = 1 "
+                "WHERE migration_id = ?", (checksums[path.name], path.name))
+        elif str(recorded) != checksums[path.name]:
+            conn.commit()
+            raise MigrationChecksumError(
+                f"eg migration {path.name} checksum mismatch: recorded {recorded} "
+                f"!= current file {checksums[path.name]}; refusing to apply new migrations.")
+    for path in paths:
         exists = conn.execute(
             "SELECT 1 FROM eg_schema_migration WHERE migration_id = ?",
             (path.name,)).fetchone()
@@ -37,8 +81,8 @@ def apply_migrations(conn: sqlite3.Connection) -> list[str]:
             continue
         conn.executescript(path.read_text(encoding="utf-8"))
         conn.execute(
-            "INSERT INTO eg_schema_migration(migration_id, applied_at) "
-            "VALUES (?, ?)", (path.name, _now()))
+            "INSERT INTO eg_schema_migration(migration_id, applied_at, checksum, checksum_backfilled) "
+            "VALUES (?, ?, ?, 0)", (path.name, _now(), checksums[path.name]))
         applied.append(path.name)
     conn.commit()
     return applied

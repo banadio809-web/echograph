@@ -25,6 +25,36 @@ named in each row.
 > zip arrives; dashboard demo mode stays explicitly receipt-less.
 > Each closure is pinned in `tests/test_divergence_closure.py`.
 
+> **S2 update (orchestrator collapse):** the duplicate stage wiring
+> (`pipeline.execute_cog_stage`, ~700 lines) is deleted; `stage_api.execute_cog_stage`
+> is now a translator onto `PipelineConfig(entry_stage=..., stop_after=...)` /
+> `_run_pipeline`, so bridge flags, `triage_mode` validation, and the cog1
+> existing-manifest guard are single-sourced. `degraded_reasons`/`degraded_label`
+> and applied `stop_after` are recorded on batch records, `batch_summary.json`
+> (with `degraded_count`), `stage_api.run_batch_audits` results, and dashboard
+> summary/receipt/trove. Exit codes unified: **0** completed (degraded counts
+> as completed), **1** harness exception / any plugin failure (batch: any error
+> or nothing completed), **2** chain failure / bridge conflict / fail-closed
+> refusal (CLI; cog7 batch exits 1 on errors/zip-missing, candidate/http_probe
+> exit 1 on errors). cog7 batch (#8) and dashboard demo mode (#9) remain
+> documented divergences.
+>
+> **S7 update (receipt unification):** `run_receipt.json` (schema 1.1.0) is
+> formally the ONLY cross-stage chain of record: its `stage_chain` hash-links
+> every stage entry (prev_hash + artifact digests) on every entry point —
+> fresh, stage-API, batch per-plugin, MCP, dashboard-triggered. Per-cog
+> chains (summary/manifest `receipt_chain`, cog4 ledger, cog5 receipts) are
+> cog-local integrity only, labelled `chain_scope: "cog-local"`. Presence
+> and verification are separate fields (`run_receipt_status:
+> {present, verified, status}`) on stage payloads, batch records/summaries
+> (`receipts: {present, verified, unverified, missing}` aggregates — the
+> batch summary is an index, not a chain), stage-API batch results, and the
+> dashboard (trove rows without the field render `unknown`, never verified).
+> Resumed executions extend the chain, never rewrite it; a foreign/corrupt
+> receipt fails the append in-band (`coverage.run_receipt_append`). eg
+> migrations gained sha256 checksums with verify-before-apply + honest
+> `checksum_backfilled` stamping. See `docs/plans/S7-unify-receipts-eg-checksums.md`.
+
 ## Entry points
 
 | # | Entry point | Input format | Stage execution path | Policy-loading path | Parser / degraded reporting | Receipt / summary produced | Dedupe behaviour | Failure handling | Output location | Exit-code behaviour |

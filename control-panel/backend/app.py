@@ -8,7 +8,7 @@ SCAN_MODE env: demo (default on Render) simulates cogs; harness shells out to
 Auth: bearer token in x-token header, from env ECHOGRAPH_API_TOKEN.
 The harness never probes live sites; real mode is fail-closed by design.
 """
-import os, sys, json, time, asyncio, secrets, threading, subprocess, uuid
+import os, sys, json, time, asyncio, secrets, sqlite3, threading, subprocess, uuid
 from pathlib import Path
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect, Header
 from fastapi.staticfiles import StaticFiles
@@ -45,33 +45,237 @@ ENGINE_FLAGS = {  # only real CLI flags (verified against wp_audit_harness/__mai
 }
 TROVE_DIR = Path(os.environ.get("TROVE_DIR", REPO / "var" / "echograph-trove"))
 TROVE_INDEX = TROVE_DIR / "index.jsonl"
+TROVE_DEMO_INDEX = TROVE_DIR / "index.demo.jsonl"
+TROVE_DB = TROVE_DIR / "trove.db"
+# S10: demo scans are never history. The SQLite index carries a source column
+# (demo|harness); /api/trove defaults to harness-only so a demo deploy can
+# never seed the real trove. JSONL files remain the export/backup record.
+TROVE_SOURCES = ("harness", "demo")
+
+def receipt_status_for(out_dir, stored_status=None):
+    """S7: truthful run_receipt status for the dashboard.
+
+    Recomputes the stage_chain verification from disk (real recomputation,
+    never inferred from presence). Rows produced before S7 carry no
+    receipt_status field: they render "unknown" and are never shown as
+    verified. A stored status is used only when the run dir no longer
+    exists to recompute from; a missing/broken file on disk wins.
+    """
+    from pathlib import Path as _P
+    base = _P(out_dir) if out_dir else None
+    if base is not None and not base.is_absolute():
+        base = REPO / base
+    if base is not None and (base / "run_receipt.json").is_file():
+        try:
+            if str(REPO) not in sys.path:
+                sys.path.insert(0, str(REPO))
+            from wp_audit_harness.run_receipt import load_receipt_status as _lrs
+            manifest = None
+            mp = base / "run_manifest.json"
+            if mp.is_file():
+                try:
+                    manifest = json.loads(mp.read_text(encoding="utf-8"))
+                except Exception:
+                    manifest = None
+            return _lrs(base, manifest)
+        except Exception as exc:
+            return {"present": True, "verified": False, "status": "broken",
+                    "broken_at": None, "chain_entries": 0,
+                    "reason": "receipt verification failed: " + str(exc)}
+    if isinstance(stored_status, dict) and stored_status.get("status"):
+        return stored_status
+    if base is not None and (base / "run_receipt.json").exists():
+        return {"present": True, "verified": False, "status": "broken",
+                "broken_at": None, "chain_entries": 0,
+                "reason": "run_receipt.json unparseable or unreadable"}
+    return {"present": False, "verified": False, "status": "unknown",
+            "broken_at": None, "chain_entries": 0,
+            "reason": "no receipt_status recorded for this historical scan; verification unknown"}
+
+
+def _trove_db_conn():
+    TROVE_DIR.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(TROVE_DB))
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS scans ("
+        "id TEXT PRIMARY KEY, source TEXT NOT NULL, stored_at TEXT NOT NULL, payload_json TEXT NOT NULL)"
+    )
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_scans_source_stored ON scans(source, stored_at DESC)")
+    return conn
+
+
+def _trove_index_path(source: str) -> Path:
+    return TROVE_DEMO_INDEX if source == "demo" else TROVE_INDEX
+
+
+def _trove_record(source: str, scan: dict) -> dict:
+    rec = {k: scan.get(k) for k in ("id", "target", "target_type", "mode", "status", "out_dir",
+                                    "stop_after", "triage_mode", "engines", "command", "summary",
+                                    "run_receipt", "run_receipt_summary", "run_receipt_status", "exit_code",
+                                    "findings_paths")}
+    if "run_receipt_status" not in rec or not rec.get("run_receipt_status"):
+        rec["run_receipt_status"] = receipt_status_for(rec.get("out_dir"))
+    rec["source"] = source
+    rec["findings_list"] = scan.get("findings_list", [])
+    rec["findings"] = scan.get("findings", 0)
+    rec["stored_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    return rec
+
 
 def trove_store(scan: dict):
-    """Persist a finished scan to the trove (append-only JSONL). Survives restarts."""
+    """Persist a finished scan: JSONL export + SQLite index (dual-write).
+
+    S10: the demo/harness source is part of the record. Demo scans go to
+    index.demo.jsonl and source='demo' rows only; they never enter the
+    harness index or the default /api/trove listing.
+    """
     try:
-        TROVE_DIR.mkdir(parents=True, exist_ok=True)
-        rec = {k: scan.get(k) for k in ("id", "target", "target_type", "mode", "status", "out_dir",
-                                        "stop_after", "triage_mode", "engines", "command", "summary", "run_receipt", "run_receipt_summary", "exit_code")}
-        rec["findings_list"] = scan.get("findings_list", [])
-        rec["findings"] = scan.get("findings", 0)
-        rec["stored_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-        with open(TROVE_INDEX, "a", encoding="utf-8") as fh:
+        source = scan.get("source") if scan.get("source") in TROVE_SOURCES else SCAN_MODE
+        if source not in TROVE_SOURCES:
+            source = "harness"
+        rec = _trove_record(source, scan)
+        with open(_trove_index_path(source), "a", encoding="utf-8") as fh:
             fh.write(json.dumps(rec) + "\n")
+        conn = _trove_db_conn()
+        try:
+            conn.execute(
+                "INSERT OR REPLACE INTO scans(id, source, stored_at, payload_json) VALUES (?, ?, ?, ?)",
+                (rec["id"], source, rec["stored_at"], json.dumps(rec)),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+        return rec
+    except Exception:
+        return None
+
+
+def _trove_backfill_from_jsonl() -> None:
+    """One-time migration: index any JSONL rows not yet in SQLite.
+
+    Rows without a source field predate S10; they were harness rows (demo was
+    indistinguishable, which is exactly the S10 bug) — but a row whose
+    run_receipt_summary says demo:True is demoted to the demo source so it
+    cannot masquerade as history.
+    """
+    try:
+        conn = _trove_db_conn()
+        try:
+            have = {r[0] for r in conn.execute("SELECT id FROM scans")}
+            for path, default_source in ((TROVE_INDEX, "harness"), (TROVE_DEMO_INDEX, "demo")):
+                if not path.exists():
+                    continue
+                for line in path.read_text(encoding="utf-8").splitlines():
+                    if not line.strip():
+                        continue
+                    try:
+                        rec = json.loads(line)
+                    except Exception:
+                        continue
+                    rid = rec.get("id")
+                    if not rid or rid in have:
+                        continue
+                    src = rec.get("source") if rec.get("source") in TROVE_SOURCES else default_source
+                    if isinstance(rec.get("run_receipt_summary"), dict) and rec["run_receipt_summary"].get("demo"):
+                        src = "demo"
+                    rec.setdefault("stored_at", "")
+                    conn.execute(
+                        "INSERT OR IGNORE INTO scans(id, source, stored_at, payload_json) VALUES (?, ?, ?, ?)",
+                        (rid, src, str(rec.get("stored_at") or ""), json.dumps(rec)),
+                    )
+                    have.add(rid)
+            conn.commit()
+        finally:
+            conn.close()
     except Exception:
         pass
 
-def trove_load() -> list:
-    if not TROVE_INDEX.exists():
+
+def _trove_enrich(rec: dict) -> dict:
+    # S7/S10 normalization applied on read: receipt status + degraded fields
+    # are carried through, never invented as verified/clean.
+    if not isinstance(rec.get("run_receipt_status"), dict):
+        if rec.get("run_receipt_status") is not None:
+            rec["run_receipt_status"] = {"present": False, "verified": False, "status": "unknown",
+                                         "broken_at": None, "chain_entries": 0,
+                                         "reason": "stored receipt status malformed; verification unknown"}
+        else:
+            stored = (rec.get("run_receipt_summary") or {}).get("receipt_status") if isinstance(rec.get("run_receipt_summary"), dict) else None
+            rec["run_receipt_status"] = receipt_status_for(rec.get("out_dir"), stored)
+    if isinstance(rec.get("run_receipt_summary"), dict) and "receipt_status" not in rec["run_receipt_summary"]:
+        rec["run_receipt_summary"]["receipt_status"] = rec["run_receipt_status"]
+    summary = rec.get("summary") if isinstance(rec.get("summary"), dict) else {}
+    if "degraded" not in summary and isinstance(rec.get("run_receipt_summary"), dict):
+        summary["degraded"] = rec["run_receipt_summary"].get("degraded")
+    if "degraded_reasons" not in summary and isinstance(rec.get("run_receipt_summary"), dict):
+        summary["degraded_reasons"] = rec["run_receipt_summary"].get("degraded_reasons")
+    rec["summary"] = summary
+    return rec
+
+
+def trove_load(source: str = "harness", limit: int | None = None) -> list:
+    """Indexed trove read (S10): SQLite query instead of full JSONL parse.
+
+    Falls back to the JSONL export only when the DB is unavailable/empty of
+    rows for the source (e.g. a fresh deploy before the first store).
+    """
+    if source not in TROVE_SOURCES:
+        source = "harness"
+    try:
+        _trove_backfill_from_jsonl()
+        conn = _trove_db_conn()
+        try:
+            q = "SELECT payload_json FROM scans WHERE source = ? ORDER BY stored_at DESC, rowid DESC"
+            params: list = [source]
+            if limit is not None:
+                q += " LIMIT ?"
+                params.append(int(limit))
+            rows = conn.execute(q, params).fetchall()
+        finally:
+            conn.close()
+        if rows:
+            return [_trove_enrich(json.loads(r[0])) for r in rows]
+    except Exception:
+        pass
+    path = _trove_index_path(source)
+    if not path.exists():
         return []
     out = []
     try:
-        for line in TROVE_INDEX.read_text(encoding="utf-8").splitlines():
+        for line in path.read_text(encoding="utf-8").splitlines():
             if line.strip():
                 out.append(json.loads(line))
     except Exception:
         pass
-    return out
+    out = [_trove_enrich(r) for r in out if isinstance(r, dict)]
+    out.reverse()  # newest last in file -> newest first, matching the index
+    return out[:limit] if limit is not None else out
 
+
+def trove_get_by_id(sid: str, source: str | None = None) -> dict | None:
+    try:
+        _trove_backfill_from_jsonl()
+        conn = _trove_db_conn()
+        try:
+            if source in TROVE_SOURCES:
+                row = conn.execute(
+                    "SELECT payload_json FROM scans WHERE id = ? AND source = ?", (sid, source)
+                ).fetchone()
+            else:
+                row = conn.execute(
+                    "SELECT payload_json FROM scans WHERE id = ? ORDER BY stored_at DESC LIMIT 1", (sid,)
+                ).fetchone()
+        finally:
+            conn.close()
+        if row:
+            return _trove_enrich(json.loads(row[0]))
+    except Exception:
+        pass
+    for src in (("harness", "demo") if source not in TROVE_SOURCES else (source,)):
+        for rec in trove_load(src):
+            if rec.get("id") == sid:
+                return rec
+    return None
 app = FastAPI(title="EchoGraph Control Panel API")
 
 @app.middleware("http")
@@ -182,6 +386,30 @@ def build_command(scan: dict) -> list:
         cmd += ["--as-of", str(scan["as_of"])]
     return cmd
 
+def _open_paths_from_gates_db(gates_db) -> list:
+    """S10: per-path open findings from Cog 4's gates.db (read-only).
+
+    Returns [{class_id, sink, file, line, status}] for OPEN candidate paths so
+    the trove diff compares paths, not just counts. Best-effort: any failure
+    (no db, no table) yields [] — counts in the summary remain the record.
+    """
+    try:
+        p = Path(gates_db)
+        if not p.is_file():
+            return []
+        conn = sqlite3.connect(f"file:{p.as_posix()}?mode=ro", uri=True)
+        try:
+            rows = conn.execute(
+                "SELECT class_id, sink_node, canonical_file, line, status "
+                "FROM candidate_paths WHERE status = 'OPEN' ORDER BY class_id, canonical_file, line"
+            ).fetchall()
+        finally:
+            conn.close()
+        return [{"class_id": r[0], "sink": r[1], "file": r[2], "line": r[3], "status": r[4]} for r in rows]
+    except Exception:
+        return []
+
+
 async def run_harness(scan):
     """Run the real pipeline as a subprocess; infer stage from output artifacts + stdout."""
     cmd = build_command(scan)
@@ -222,16 +450,26 @@ async def run_harness(scan):
             if _receipt_path.exists():
                 try:
                     _r = json.loads(_receipt_path.read_text(encoding="utf-8"))
-                    scan["run_receipt_summary"] = {"launcher": _r.get("launcher"), "degraded": _r.get("degraded"), "degraded_reasons": _r.get("degraded_reasons"), "status": _r.get("status"), "stages": _r.get("stages")}
+                    scan["run_receipt_summary"] = {"launcher": _r.get("launcher"), "degraded": _r.get("degraded"), "degraded_reasons": _r.get("degraded_reasons"), "degraded_label": _r.get("degraded_label"), "status": _r.get("status"), "stages": _r.get("stages")}
                     scan["summary"]["degraded_reasons"] = _r.get("degraded_reasons") or scan["summary"].get("degraded_reasons")
+                    scan["summary"]["degraded_label"] = _r.get("degraded_label") or scan["summary"].get("degraded_label")
                     scan["summary"]["degraded"] = _r.get("degraded")
                 except Exception:
                     scan["run_receipt_summary"] = None
-            chain_ok = (summary.get("receipt_chain") or {}).get("ok", True)
-            if rc == 0 and chain_ok: status = "completed"
+            # S7: receipt verification is a real stage_chain recomputation,
+            # NOT the cog-local receipt_chain ok flag (cog-local != run).
+            scan["run_receipt_status"] = receipt_status_for(out_dir)
+            _rs = scan["run_receipt_status"]
+            if isinstance(scan.get("run_receipt_summary"), dict):
+                scan["run_receipt_summary"]["receipt_status"] = _rs
+            cog_local_ok = (summary.get("receipt_chain") or {}).get("ok")
+            scan["summary"]["receipt_chain_cog_local"] = (
+                {"ok": cog_local_ok, "scope": "cog-local (cog4/cog5), not run verification"}
+                if cog_local_ok is not None else None)
+            if rc == 0 and _rs.get("verified"): status = "completed"
             elif rc == 0: status = "completed_partial"
             counts = summary.get("counts") or {}
-            findings.append({"severity": "info", "title": f"Pipeline finished — receipt_chain ok={chain_ok}", "source": "pipeline_summary.json"})
+            findings.append({"severity": "info", "title": f"Pipeline finished — run_receipt: {_rs.get('status')} (verified={_rs.get('verified')}, cog-local chain ok={cog_local_ok})", "source": "pipeline_summary.json"})
 
             # Real Cog 4 findings: open_count + kills from cog4_summary.json.
             # (Per-path detail lives in gates.db; summary carries counts/engines.)
@@ -253,6 +491,12 @@ async def run_harness(scan):
                     pass
             for k in ("echograph_candidates", "cog4_findings", "findings"):
                 if k in counts: findings.append({"severity": "medium", "title": f"{k}: {counts[k]}", "source": "pipeline_summary.json:counts"})
+            # S10: per-path detail from gates.db (artifacts.cog4_db, else cog4/gates.db).
+            _cog4_db = (summary.get("artifacts") or {}).get("cog4_db") or str(out_dir / "cog4" / "gates.db")
+            _cdb = Path(_cog4_db)
+            if not _cdb.is_absolute():
+                _cdb = REPO / _cdb
+            scan["findings_paths"] = _open_paths_from_gates_db(_cdb)
             status = status if status != "failed" else ("completed_partial" if findings else "failed")
         except Exception as exc:
             findings.append({"severity": "high", "title": f"summary parse error: {exc}", "source": "backend"})
@@ -275,18 +519,19 @@ async def run_demo(scan):
         scan["stage"] = COGS.index(cog)
         await broadcast({"type": "event", "scan_id": scan["id"], "cog": cog, "level": cls, "message": msg, "stage": scan["stage"]})
         await asyncio.sleep(1.0)
-    scan.update(status="completed", findings=0, findings_list=[], run_receipt=None, run_receipt_summary={"demo": True, "note": "demo mode emits no canonical receipt"})
+    scan.update(status="completed", findings=0, findings_list=[], findings_paths=[], run_receipt=None, source="demo", run_receipt_summary={"demo": True, "note": "demo mode emits no canonical receipt"})
     trove_store(scan)
     await broadcast({"type": "done", "scan_id": scan["id"], "status": "completed", "findings": []})
 
 @app.get("/health")
-def health(): return {"status": "ok", "mode": SCAN_MODE, "auth": "required" if auth_required() else "loopback-open", "scans": len(scans)}
+def health(): return {"status": "ok", "mode": SCAN_MODE, "source": SCAN_MODE if SCAN_MODE in TROVE_SOURCES else "harness", "auth": "required" if auth_required() else "loopback-open", "scans": len(scans)}
 
 @app.post("/api/scans")
 async def create_scan(body: ScanIn, x_token: str = Header("")):
     require_auth(x_token)
     sid = "EG-" + uuid.uuid4().hex[:6].upper()
     scan = {"id": sid, "target": body.target, "target_type": body.target_type, "mode": body.mode,
+            "source": SCAN_MODE if SCAN_MODE in TROVE_SOURCES else "harness",
             "status": "running", "stage": 0, "findings": 0, "created": time.time(),
             "out_dir": body.out_dir, "stop_after": body.stop_after,
             "engines": [e.model_dump() for e in body.engines], "triage_mode": body.triage_mode,
@@ -335,24 +580,26 @@ def delete_scan(sid: str, x_token: str = Header("")):
     require_auth(x_token); scans.pop(sid, None); return {"deleted": sid}
 
 @app.get("/api/trove")
-def trove_list(x_token: str = Header("")):
+def trove_list(source: str = "harness", limit: int | None = None, x_token: str = Header("")):
+    # S10: demo scans never appear in the default (harness) history listing.
     require_auth(x_token)
-    return trove_load()
+    return trove_load(source, max(1, min(limit, 500)) if limit is not None else None)
 
 @app.get("/api/trove/{sid}")
-def trove_get(sid: str, x_token: str = Header("")):
+def trove_get(sid: str, source: str | None = None, x_token: str = Header("")):
     require_auth(x_token)
-    for rec in trove_load():
-        if rec.get("id") == sid:
-            return rec
-    raise HTTPException(404, "scan not in trove")
+    rec = trove_get_by_id(sid, source)
+    if rec is None:
+        raise HTTPException(404, "scan not in trove")
+    return rec
 
 @app.get("/api/trove/{sid}/diff/{other}")
 def trove_diff(sid: str, other: str, x_token: str = Header("")):
     require_auth(x_token)
-    recs = {r.get("id"): r for r in trove_load()}
-    if sid not in recs or other not in recs:
+    ra, rb = trove_get_by_id(sid), trove_get_by_id(other)
+    if ra is None or rb is None:
         raise HTTPException(404, "one or both scans not in trove")
+    recs = {sid: ra, other: rb}
     def counts(r):
         return (r.get("summary") or {}).get("counts") or {}
     def titles(r):
@@ -361,27 +608,33 @@ def trove_diff(sid: str, other: str, x_token: str = Header("")):
     ca, cb = counts(a), counts(b)
     keys = sorted(set(ca) | set(cb))
     delta = {k: {"a": ca.get(k), "b": cb.get(k), "delta": (cb.get(k) or 0) - (ca.get(k) or 0)} for k in keys if isinstance(ca.get(k), int) or isinstance(cb.get(k), int)}
+    def path_keys(r):
+        return {"%s|%s|%s:%s" % (p.get("class_id"), p.get("sink"), p.get("file"), p.get("line"))
+                for p in (r.get("findings_paths") or []) if isinstance(p, dict)}
+    pa, pb = path_keys(a), path_keys(b)
     return {"older": sid, "newer": other,
             "slug_a": (a.get("summary") or {}).get("plugin_slug"), "slug_b": (b.get("summary") or {}).get("plugin_slug"),
             "counts_delta": delta,
             "new_findings": sorted(titles(b) - titles(a)),
             "fixed_findings": sorted(titles(a) - titles(b)),
-            "shared_findings": sorted(titles(a) & titles(b))}
+            "shared_findings": sorted(titles(a) & titles(b)),
+            # S10: when per-path rows exist, the path diff is the truthful one.
+            "new_paths": sorted(pb - pa), "fixed_paths": sorted(pa - pb), "shared_paths": sorted(pa & pb)}
 
 @app.get("/api/trove/{sid}/artifacts/{name:path}")
 def trove_artifact(sid: str, name: str, x_token: str = Header("")):
     require_auth(x_token)
-    for rec in trove_load():
-        if rec.get("id") == sid:
-            base = Path(rec.get("out_dir") or "")
-            if not base.is_absolute():
-                base = REPO / base
-            target = (base / name).resolve()
-            if base.resolve() not in target.parents and target != base.resolve():
-                raise HTTPException(403, "artifact path escapes scan output dir")
-            if not target.is_file():
-                raise HTTPException(404, "artifact not found")
-            return FileResponse(target)
+    rec = trove_get_by_id(sid)
+    if rec is not None:
+        base = Path(rec.get("out_dir") or "")
+        if not base.is_absolute():
+            base = REPO / base
+        target = (base / name).resolve()
+        if base.resolve() not in target.parents and target != base.resolve():
+            raise HTTPException(403, "artifact path escapes scan output dir")
+        if not target.is_file():
+            raise HTTPException(404, "artifact not found")
+        return FileResponse(target)
     raise HTTPException(404, "scan not in trove")
 
 @app.websocket("/ws/scans")

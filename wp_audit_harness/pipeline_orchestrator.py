@@ -833,10 +833,12 @@ def _run_pipeline(config: PipelineConfig, storage: StorageContext) -> PipelineSu
         summary.counts["killed_paths"] = cog4_summary.killed_count
         summary.counts["open_paths_after_cog4"] = cog4_summary.open_count
         summary.counts["merged_duplicate_paths"] = cog4_summary.merged_duplicate_count
+        # S7: cog-local integrity only — NOT run verification. The only
+        # cross-stage chain of record is run_receipt.json stage_chain.
         summary.receipt_chain = {
-            "ok": c4_verify.ok, "status": c4_verify.status,
+            "chain_scope": "cog-local", "ok": c4_verify.ok, "status": c4_verify.status,
             "schema_version": COG4_RECEIPT_SCHEMA_VERSION,
-            "cog4_gates": {"ok": c4_verify.ok, "status": c4_verify.status, "length": c4_verify.length, "failed_seq": None, "reason": None},
+            "cog4_gates": {"chain_scope": "cog4", "ok": c4_verify.ok, "status": c4_verify.status, "length": c4_verify.length, "failed_seq": None, "reason": None},
         }
         summary.artifacts["cog4_db"] = str(cog4_db_path)
         summary.artifacts["cog4_summary"] = str(cog4_summary_path)
@@ -985,11 +987,14 @@ def _run_pipeline(config: PipelineConfig, storage: StorageContext) -> PipelineSu
         summary.counts["killed_paths"] = cog4_summary.killed_count
         summary.counts["open_paths_after_cog4"] = cog4_summary.open_count
         summary.counts["merged_duplicate_paths"] = getattr(cog4_summary, "merged_duplicate_count", 0)
+        # S7: cog-local integrity only — cog-local ok != run verified.
         summary.receipt_chain = {
+            "chain_scope": "cog-local",
             "ok": c4_verify.ok,
             "status": c4_verify.status,
             "schema_version": COG4_RECEIPT_SCHEMA_VERSION,
             "cog4_gates": {
+                "chain_scope": "cog4",
                 "ok": c4_verify.ok,
                 "status": c4_verify.status,
                 "length": c4_verify.length,
@@ -1223,11 +1228,15 @@ def _run_pipeline(config: PipelineConfig, storage: StorageContext) -> PipelineSu
             "cog4_cache_fingerprint": str(getattr(cog4_summary, "cache_fingerprint", "") or ""),
             "review_queue_count": cog5_result.review_count,
         }
+        # S7: cog-local integrity only (cog4+cog5 components) — the only
+        # cross-stage chain of record is run_receipt.json stage_chain.
         summary.receipt_chain = {
+            "chain_scope": "cog-local",
             "ok": overall_ok,
             "status": "VERIFY_OK" if overall_ok else "CHAIN_ERROR",
             "cog4_gates": summary.receipt_chain["cog4_gates"],
             "cog5_agent": {
+                "chain_scope": "cog5",
                 "ok": bool(c5_chain_ok),
                 "status": "VERIFY_OK" if c5_chain_ok else "CHAIN_ERROR",
                 "length": int(c5_chain_len),

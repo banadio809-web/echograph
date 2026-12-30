@@ -273,6 +273,37 @@ def _finalize_summary(summary: PipelineSummary, out_dir: Path) -> None:
     # pipeline_summary.json itself carries the run_receipt reference.
     if manifest_path.is_file():
         from .run_receipt import ReceiptValidationError, write_run_receipt
+        # S7: a pre-existing receipt for a DIFFERENT run must never be
+        # extended — reject before any append happens (fail-closed).
+        _existing_receipt = out_dir / "run_receipt.json"
+        if _existing_receipt.is_file():
+            try:
+                _edoc = json.loads(_existing_receipt.read_text(encoding="utf-8"))
+                if isinstance(_edoc, dict) and str(_edoc.get("run_id") or "") not in ("", str(run_state.run_id)):
+                    _err = "run_receipt.json run_id does not match the run manifest; refusing to extend a foreign receipt."
+                    run_state.update_metadata(coverage={"run_receipt_append": {"failed": True, "error": _err}})
+                    if run_state.manifest.get("status") != "failed":
+                        run_state.set_status("incomplete")
+                    summary.counts["receipt_error"] = _err
+                    summary.artifacts.pop("run_receipt", None)
+                    _write_json(summary_path, summary.to_dict())
+                    raise ReceiptValidationError(_err)
+            except ReceiptValidationError:
+                raise
+            except Exception:
+                # Corrupt existing receipt: append cannot be trusted.
+                # Surface in-band (manifest coverage + counts) and fail closed.
+                _err = "existing run_receipt.json is corrupt/unparseable; refusing to append."
+                try:
+                    run_state.update_metadata(coverage={"run_receipt_append": {"failed": True, "error": _err}})
+                except Exception:
+                    pass
+                if run_state.manifest.get("status") != "failed":
+                    run_state.set_status("incomplete")
+                summary.counts["receipt_error"] = _err
+                summary.artifacts.pop("run_receipt", None)
+                _write_json(summary_path, summary.to_dict())
+                raise ReceiptValidationError(_err)
         try:
             effective = out_dir / "cog2" / "effective_policies"
             policy_dir = effective if (effective / "manifest.json").is_file() else _repo_root() / "policies"
@@ -284,6 +315,13 @@ def _finalize_summary(summary: PipelineSummary, out_dir: Path) -> None:
             summary.counts.pop("receipt_error", None)
             _write_json(summary_path, summary.to_dict())
         except ReceiptValidationError as exc:
+            # S7: surface the append/build failure in-band in the manifest
+            # (coverage.run_receipt_append) so stage payloads report it
+            # truthfully instead of a stale "present" claim.
+            try:
+                run_state.update_metadata(coverage={"run_receipt_append": {"failed": True, "error": str(exc)}})
+            except Exception:
+                pass
             if run_state.manifest.get("status") != "failed":
                 run_state.set_status("incomplete")
             summary.counts["receipt_error"] = str(exc)
@@ -383,7 +421,24 @@ def _operation_payload(
         },
         "warnings": list(record.get("warnings", [])),
         "receipt_chain": state.manifest.get("receipt_chain", {}),
+        "run_receipt": _receipt_status_for(state),
     }
+
+
+def _receipt_status_for(state: RunEvidence) -> dict[str, Any]:
+    """S7: truthful run_receipt status for stage payloads, read fresh.
+
+    Shape: {present, verified, status, broken_at, chain_entries, ...}.
+    A corrupt existing receipt or a failed append (recorded by
+    _finalize_summary in manifest coverage) reads broken, never verified.
+    """
+    try:
+        from .run_receipt import load_receipt_status
+        return load_receipt_status(state.root, state.manifest)
+    except Exception as exc:  # noqa: BLE001 - status must never crash a payload
+        return {"present": (state.root / "run_receipt.json").is_file(),
+                "verified": False, "status": "broken", "broken_at": None,
+                "chain_entries": 0, "reason": "receipt status check failed: " + str(exc)}
 
 
 def _emit_single_stage_receipt(state: RunEvidence, run_dir: Path) -> Path:
@@ -410,6 +465,10 @@ def _emit_single_stage_receipt(state: RunEvidence, run_dir: Path) -> Path:
             launcher=str((state.manifest.get("execution") or {}).get("launcher") or "stage_api"),
         )
     except ReceiptValidationError as exc:
+        try:
+            state.update_metadata(coverage={"run_receipt_append": {"failed": True, "error": str(exc)}})
+        except Exception:
+            pass
         if state.manifest.get("status") != "failed":
             state.set_status("incomplete")
         (run_dir / "pipeline_summary.json").write_text(

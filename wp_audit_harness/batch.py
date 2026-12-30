@@ -216,6 +216,28 @@ def _export_open_candidates(db_path: Path, slug: str, cap: int) -> list[dict[str
     return [dict(r, slug=slug) for r in rows]
 
 
+def _receipt_counts(completed: list[dict[str, Any]], errors: list[dict[str, Any]]) -> dict[str, int]:
+    """S7 aggregate receipt status for batch_summary.json.
+
+    The batch summary is an index, NOT a chain of record: counts only
+    link each plugin to its own run_receipt.json present/verified state.
+    Errors never count as verified.
+    """
+    counts = {"present": 0, "verified": 0, "unverified": 0, "missing": 0}
+    for rec in completed:
+        st = rec.get("run_receipt_status") or {}
+        if st.get("present"):
+            counts["present"] += 1
+        if st.get("verified"):
+            counts["verified"] += 1
+        elif st.get("present"):
+            counts["unverified"] += 1
+        else:
+            counts["missing"] += 1
+    counts["missing"] += len(errors)
+    return counts
+
+
 def _atomic_write_json(path: Path, payload: Any) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(path.suffix + ".tmp")
@@ -329,9 +351,19 @@ def run_batch(config: BatchConfig) -> BatchResult:
             open_rows = _export_open_candidates(
                 plugin_out / "cog4" / "gates.db", slug, config.max_open_per_plugin
             )
+            # S7: truthful receipt status per plugin (present != verified).
+            # The batch summary itself is NOT a chain of record — each
+            # plugin's run_receipt.json stage_chain is.
+            try:
+                from .run_receipt import load_receipt_status as _load_rs
+                _rc_status = _load_rs(plugin_out)
+            except Exception as _exc:
+                _rc_status = {"present": False, "verified": False, "status": "missing",
+                              "broken_at": None, "chain_entries": 0, "reason": "receipt status check failed: " + str(_exc)}
             record = {
                 "slug": slug,
                 "run_receipt": summary.artifacts.get("run_receipt"),
+                "run_receipt_status": _rc_status,
                 "degraded": bool(getattr(summary, "degraded", False)),
                 "degraded_reasons": list(getattr(summary, "degraded_reasons", []) or []),
                 "degraded_label": getattr(summary, "degraded_label", "degraded" if getattr(summary, "degraded", False) else "canonical"),
@@ -420,6 +452,7 @@ def run_batch(config: BatchConfig) -> BatchResult:
             "completed": result.completed,
             "skipped": result.skipped,
             "errors": result.errors,
+            "receipts": _receipt_counts(result.completed, result.errors),
             "open_candidates": len(ranked),
             "triage_queue": str(triage_path),
         },

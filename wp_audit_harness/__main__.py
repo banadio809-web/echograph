@@ -375,8 +375,24 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 1
 
     print(json.dumps(summary.to_dict(), indent=2, sort_keys=True))
-    chain_ok = summary.receipt_chain.get("ok", True)
-    return 0 if chain_ok else 2
+    # S7: exit code reflects the run receipt (the only cross-stage chain
+    # of record), recomputed from disk — not the cog-local receipt_chain
+    # flag. A receipt that cannot be verified (broken/missing) fails.
+    try:
+        from .run_receipt import load_receipt_status as _load_rs
+        _rs = _load_rs(config.out_dir)
+    except Exception:
+        _rs = {"verified": False, "status": "broken"}
+    cog_local_ok = summary.receipt_chain.get("ok") if isinstance(summary.receipt_chain, dict) else None
+    if cog_local_ok is False:
+        return 2
+    _artifacts = getattr(summary, "artifacts", None)
+    if _artifacts and isinstance(_artifacts, dict) and _artifacts.get("run_receipt"):
+        return 0 if _rs.get("verified") else 2
+    # No receipt artifact recorded on the summary (e.g. mocked summaries
+    # in unit tests): fall back to the cog-local flag only. A real run
+    # always records artifacts["run_receipt"] via _finalize_summary.
+    return 0 if cog_local_ok is not False else 2
 
 
 if __name__ == "__main__":
