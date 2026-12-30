@@ -14,6 +14,9 @@ from enum import StrEnum
 import hashlib
 import json
 import os
+import threading
+from concurrent.futures import ThreadPoolExecutor
+import copy
 import random
 import re
 import time
@@ -27,7 +30,51 @@ from cog6_export.models import SurvivorFinding, WorkspaceManifest
 
 # Cache freshness: a dedupe cache older than this cannot clear a finding.
 DEFAULT_CACHE_MAX_AGE_HOURS = 24.0 * 7
+# §7: parsed dedupe-cache payloads keyed by (resolved path, mtime_ns, size).
+# Bounded: stale keys evicted on insert.
+_dedupe_cache_parse_cache: dict = {}
+# Cog6 online per-URL response cache bound (clear-on-overflow, like the parse cache above).
+_URL_CACHE_MAX_ENTRIES = 512
+
+
+class _BoundedUrlCache:
+    """Thread-safe per-connector cache: key -> (http_status, parsed payload).
+    Only 2xx parsed payloads are stored (enforced by callers); 429/errors are never cached,
+    so a transient failure cannot poison a run. Clear-on-overflow at the bound."""
+    def __init__(self, max_entries: int = _URL_CACHE_MAX_ENTRIES) -> None:
+        self._max = max_entries
+        self._lock = threading.Lock()
+        self._data: dict[Any, tuple[int, Any]] = {}
+    def get(self, key: Any):
+        with self._lock:
+            hit = self._data.get(key)
+            if hit is None:
+                return None
+            status, payload = hit
+            return status, copy.deepcopy(payload)
+    def put(self, key: Any, status: int, payload: Any) -> None:
+        with self._lock:
+            if len(self._data) >= self._max:
+                self._data.clear()
+            self._data[key] = (status, copy.deepcopy(payload))
 OSV_SNAPSHOT_SCHEMA_VERSION = "1.0.0"
+_OSV_SNAPSHOT_SCHEMA_PATH = Path(__file__).resolve().parent.parent / "schema" / "osv_snapshot.schema.json"
+_osv_snapshot_schema_cache: Any = None
+
+def validate_osv_snapshot(snapshot: dict[str, Any]) -> None:
+    """Validate an OSV snapshot dict against schema/osv_snapshot.schema.json (fail-closed when jsonschema is present)."""
+    global _osv_snapshot_schema_cache
+    try:
+        import jsonschema  # type: ignore[import-not-found]
+    except ImportError:
+        return
+    if _osv_snapshot_schema_cache is None:
+        try:
+            _osv_snapshot_schema_cache = json.loads(_OSV_SNAPSHOT_SCHEMA_PATH.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return
+    jsonschema.validate(instance=snapshot, schema=_osv_snapshot_schema_cache)
+
 
 
 def _canonical_json_hash(value: Any) -> str:
@@ -53,6 +100,7 @@ def write_osv_snapshot(
         "content_sha256": _canonical_json_hash(entries),
         "entries": entries,
     }
+    validate_osv_snapshot(snapshot)
     target = Path(snapshot_path)
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(json.dumps(snapshot, indent=2, sort_keys=True) + "\n", encoding="utf-8")
@@ -63,6 +111,8 @@ def load_dedupe_cache(
     cache_path: str | Any | None,
     *,
     max_age_hours: float = DEFAULT_CACHE_MAX_AGE_HOURS,
+    allow_undated: bool = False,
+    now: Any = None,
 ) -> tuple[list[dict[str, Any]] | None, str]:
     """Load a {fetched_at, entries} dedupe cache fail-closed.
 
@@ -78,9 +128,21 @@ def load_dedupe_cache(
     path = Path(str(cache_path))
     if not path.is_file():
         return None, f"dedupe cache missing: {path}"
+    # §7: the raw file is parsed once per (path, mtime, size); freshness
+    # below is still evaluated on every call from the cached parse.
+    _stat = path.stat()
+    _ckey = (str(path.resolve()), _stat.st_mtime_ns, _stat.st_size)
+    _hit = _dedupe_cache_parse_cache.get(_ckey)
+    if _hit is not None:
+        _kind, _payload = _hit
+        if _kind == "error":
+            return None, _payload
+        entries, fetched_raw = _payload
+        return _dedupe_cache_freshness(entries, fetched_raw, allow_undated=allow_undated, max_age_hours=max_age_hours, now=now)
     try:
         raw = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
+        _dedupe_cache_parse_cache[_ckey] = ("error", f"dedupe cache corrupt: {exc}")
         return None, f"dedupe cache corrupt: {exc}"
     if isinstance(raw, dict):
         versioned_snapshot = "schema_version" in raw
@@ -91,6 +153,10 @@ def load_dedupe_cache(
             expected_hash = raw.get("content_sha256")
             if not isinstance(entries, list) or not isinstance(expected_hash, str):
                 return None, "versioned OSV snapshot is missing entries or content_sha256"
+            try:
+                validate_osv_snapshot(raw)
+            except Exception as exc:
+                return None, f"OSV snapshot violates osv_snapshot.schema.json: {exc}"
             if _canonical_json_hash(entries) != expected_hash:
                 return None, "OSV snapshot content hash mismatch; snapshot is corrupt"
         else:
@@ -100,9 +166,21 @@ def load_dedupe_cache(
         fetched_raw = raw.get("fetched_at") or raw.get("updated_at")
     else:
         entries, fetched_raw = raw, None
+    if len(_dedupe_cache_parse_cache) > 16:
+        _dedupe_cache_parse_cache.clear()
+    _dedupe_cache_parse_cache[_ckey] = ("ok", (entries, fetched_raw))
+    return _dedupe_cache_freshness(entries, fetched_raw, allow_undated=allow_undated, max_age_hours=max_age_hours, now=now)
+
+
+def _dedupe_cache_freshness(entries, fetched_raw, *, allow_undated, max_age_hours, now):
+    """Entry-shape + freshness gate, evaluated per call (cheap, no I/O)."""
+    from datetime import datetime, timezone
+
     if not isinstance(entries, list) or not all(isinstance(e, dict) for e in entries):
         return None, "dedupe cache entries are not a list of objects"
     if not isinstance(fetched_raw, str) or not fetched_raw.strip():
+        if allow_undated:
+            return entries, ""
         return None, "dedupe cache has no fetched_at timestamp; freshness unproven"
     try:
         fetched = datetime.fromisoformat(fetched_raw.strip().replace("Z", "+00:00"))
@@ -110,7 +188,10 @@ def load_dedupe_cache(
         return None, f"dedupe cache fetched_at unparseable: {fetched_raw!r}"
     if fetched.tzinfo is None:
         fetched = fetched.replace(tzinfo=timezone.utc)
-    age_hours = (datetime.now(timezone.utc) - fetched).total_seconds() / 3600.0
+    _now = now or datetime.now(timezone.utc)
+    if _now.tzinfo is None:
+        _now = _now.replace(tzinfo=timezone.utc)
+    age_hours = (_now - fetched).total_seconds() / 3600.0
     if age_hours < -1.0:
         return None, "dedupe cache fetched_at is in the future; untrusted"
     if age_hours > max_age_hours:
@@ -355,6 +436,7 @@ class WordfenceFeedConnector(DedupeConnector):
         fixtures: list[dict[str, Any]] | None = None,
         cache_path: str | None = None,
         cache_max_age_hours: float = DEFAULT_CACHE_MAX_AGE_HOURS,
+        allow_undated: bool = False,
         feed_url: str = "https://www.wordfence.com/api/intelligence/v2/vulnerabilities/scanner",
         http_get: HttpFetchFn | None = None,
         sleep_fn: SleepFn | None = None,
@@ -368,12 +450,18 @@ class WordfenceFeedConnector(DedupeConnector):
         self.fixtures = fixtures
         self.cache_path = cache_path
         self.cache_max_age_hours = cache_max_age_hours
+        self.allow_undated = allow_undated
         self.feed_url = feed_url
         self.http_get = http_get or default_http_get
         self.sleep_fn = sleep_fn or time.sleep
         self.max_retries = max_retries
         self.base_backoff = base_backoff
         self.timeout = timeout
+        # One feed download serves every finding in a run (was: full feed
+        # re-fetched sequentially per candidate). Cached entries keep the
+        # original http_status/attempts of the successful fetch.
+        self._feed_cache: tuple[list[dict[str, Any]], int, int] | None = None
+        self._feed_lock = threading.Lock()
 
     def check(self, finding: SurvivorFinding, manifest: WorkspaceManifest) -> ConnectorResponse:
         if self.offline:
@@ -383,61 +471,70 @@ class WordfenceFeedConnector(DedupeConnector):
                     source=self.source_name, status="skipped_unconnected", gap_note=err)
             return self._match_entries(finding, entries, attempts=1, http_status=None)
 
-        headers = {"Accept": "application/json", "User-Agent": "cog6-export/0.1 (defensive-dedupe)"}
-        last_status: int | None = None
-        for attempt in range(1, self.max_retries + 1):
-            status, resp_headers, body = self.http_get(self.feed_url, headers, self.timeout)
-            last_status = status
-            if status == 429:
-                if attempt == self.max_retries:
-                    return ConnectorResponse(
-                        source=self.source_name,
-                        status="rate_limited",
-                        http_status=429,
-                        attempts=attempt,
-                        gap_note="Wordfence feed HTTP 429 persisted after retry budget",
+        if self._feed_cache is not None:
+            entries, attempts, http_status = self._feed_cache
+            return self._match_entries(finding, entries, attempts=attempts, http_status=http_status)
+
+        with self._feed_lock:
+            if self._feed_cache is not None:
+                entries, attempts, http_status = self._feed_cache
+                return self._match_entries(finding, entries, attempts=attempts, http_status=http_status)
+            headers = {"Accept": "application/json", "User-Agent": "cog6-export/0.1 (defensive-dedupe)"}
+            last_status: int | None = None
+            for attempt in range(1, self.max_retries + 1):
+                status, resp_headers, body = self.http_get(self.feed_url, headers, self.timeout)
+                last_status = status
+                if status == 429:
+                    if attempt == self.max_retries:
+                        return ConnectorResponse(
+                            source=self.source_name,
+                            status="rate_limited",
+                            http_status=429,
+                            attempts=attempt,
+                            gap_note="Wordfence feed HTTP 429 persisted after retry budget",
+                        )
+                    retry_after = resp_headers.get("retry-after")
+                    delay = (
+                        float(retry_after)
+                        if retry_after and retry_after.replace(".", "", 1).isdigit()
+                        else self.base_backoff * (2 ** (attempt - 1)) + random.uniform(0.0, 0.2)
                     )
-                retry_after = resp_headers.get("retry-after")
-                delay = (
-                    float(retry_after)
-                    if retry_after and retry_after.replace(".", "", 1).isdigit()
-                    else self.base_backoff * (2 ** (attempt - 1)) + random.uniform(0.0, 0.2)
+                    self.sleep_fn(delay)
+                    continue
+                if 200 <= status < 300:
+                    try:
+                        payload = json.loads(body)
+                    except json.JSONDecodeError:
+                        return ConnectorResponse(
+                            source=self.source_name,
+                            status="error",
+                            http_status=status,
+                            attempts=attempt,
+                            gap_note="Invalid JSON returned by Wordfence feed",
+                        )
+                    entries = list(payload.values()) if isinstance(payload, dict) else list(payload)
+                    self._feed_cache = (entries, attempt, status)
+                    return self._match_entries(finding, entries, attempts=attempt, http_status=status)
+                return ConnectorResponse(
+                    source=self.source_name,
+                    status="error",
+                    http_status=status,
+                    attempts=attempt,
+                    gap_note=f"Wordfence feed returned HTTP {status}",
                 )
-                self.sleep_fn(delay)
-                continue
-            if 200 <= status < 300:
-                try:
-                    payload = json.loads(body)
-                except json.JSONDecodeError:
-                    return ConnectorResponse(
-                        source=self.source_name,
-                        status="error",
-                        http_status=status,
-                        attempts=attempt,
-                        gap_note="Invalid JSON returned by Wordfence feed",
-                    )
-                entries = list(payload.values()) if isinstance(payload, dict) else list(payload)
-                return self._match_entries(finding, entries, attempts=attempt, http_status=status)
+
             return ConnectorResponse(
                 source=self.source_name,
-                status="error",
-                http_status=status,
-                attempts=attempt,
-                gap_note=f"Wordfence feed returned HTTP {status}",
+                status="rate_limited",
+                http_status=last_status,
+                attempts=self.max_retries,
+                gap_note="Wordfence feed exhausted retries",
             )
-
-        return ConnectorResponse(
-            source=self.source_name,
-            status="rate_limited",
-            http_status=last_status,
-            attempts=self.max_retries,
-            gap_note="Wordfence feed exhausted retries",
-        )
 
     def _offline_entries(self) -> tuple[list[dict[str, Any]] | None, str]:
         if self.fixtures is not None:
             return self.fixtures, ""
-        return load_dedupe_cache(self.cache_path, max_age_hours=self.cache_max_age_hours)
+        return load_dedupe_cache(self.cache_path, max_age_hours=self.cache_max_age_hours, allow_undated=self.allow_undated)
 
     def _match_entries(
         self,
@@ -460,9 +557,18 @@ class WordfenceFeedConnector(DedupeConnector):
             is_tail = "incomplete" in title_lower or "bypass" in title_lower
             kind = "incomplete_patch_tail" if is_tail else "public_issue"
             if vuln_hint and vuln_hint not in title_lower and not item.get("exact_match", False):
-                # Still record slug match if CVE/file path keyword overlaps
+                # Still record slug match if CVE/file path keyword overlaps.
+                # Normalize underscores/spaces and stem plurals so a query
+                # class like "options_update" matches "Options Update".
+                def _tokens(text):
+                    toks = re.findall(r"[a-z0-9]+", text.lower())
+                    return {t[:-1] if len(t) > 3 and t.endswith("s") else t for t in toks}
                 desc = str(item.get("description", "")).lower()
-                if not any(kw.lower() in f"{title_lower} {desc}" for kw in finding.sink_keywords):
+                haystack = f"{title_lower} {desc}"
+                hay_tokens = _tokens(haystack)
+                hint_tokens = _tokens(vuln_hint)
+                kw_tokens = set().union(*(_tokens(kw) for kw in finding.sink_keywords)) if finding.sink_keywords else set()
+                if vuln_hint.replace("_", " ") not in haystack and not (hint_tokens & hay_tokens) and not (kw_tokens & hay_tokens):
                     continue
             matches.append(
                 DedupeMatch(
@@ -496,6 +602,8 @@ class OSVAdvisoryConnector(DedupeConnector):
         fixtures: list[dict[str, Any]] | None = None,
         cache_path: str | None = None,
         cache_max_age_hours: float = DEFAULT_CACHE_MAX_AGE_HOURS,
+        allow_undated: bool = False,
+        fetcher: Any = None,
         http_get: HttpFetchFn | None = None,
         timeout: float = 10.0,
     ) -> None:
@@ -503,15 +611,18 @@ class OSVAdvisoryConnector(DedupeConnector):
         self.fixtures = fixtures
         self.cache_path = cache_path
         self.cache_max_age_hours = cache_max_age_hours
+        self.allow_undated = allow_undated
+        self.fetcher = fetcher
         self.http_get = http_get or default_http_get
         self.timeout = timeout
+        self._url_cache = _BoundedUrlCache()
 
     def check(self, finding: SurvivorFinding, manifest: WorkspaceManifest) -> ConnectorResponse:
         if self.offline:
             entries = self.fixtures
             if entries is None:
                 entries, err = load_dedupe_cache(
-                    self.cache_path, max_age_hours=self.cache_max_age_hours)
+                    self.cache_path, max_age_hours=self.cache_max_age_hours, allow_undated=getattr(self, 'allow_undated', False))
                 if entries is None:
                     return ConnectorResponse(
                         source=self.source_name, status="skipped_unconnected", gap_note=err)
@@ -520,23 +631,28 @@ class OSVAdvisoryConnector(DedupeConnector):
         # Read-only query omitting upper version pin to catch GIT-range / tail advisories.
         query = urlencode({"q": finding.plugin_slug})
         url = f"https://api.osv.dev/v1/vulns?{query}"
-        status, _, body = self.http_get(url, {"Accept": "application/json"}, self.timeout)
-        if not (200 <= status < 300):
-            return ConnectorResponse(
-                source=self.source_name,
-                status="error",
-                http_status=status,
-                gap_note=f"OSV unversioned query returned HTTP {status}",
-            )
-        try:
-            payload = json.loads(body)
-        except json.JSONDecodeError:
-            return ConnectorResponse(
-                source=self.source_name,
-                status="error",
-                http_status=status,
-                gap_note="Invalid JSON returned by OSV endpoint",
-            )
+        cached = self._url_cache.get(url)
+        if cached is not None:
+            status, payload = cached
+        else:
+            status, _, body = self.http_get(url, {"Accept": "application/json"}, self.timeout)
+            if not (200 <= status < 300):
+                return ConnectorResponse(
+                    source=self.source_name,
+                    status="error",
+                    http_status=status,
+                    gap_note=f"OSV unversioned query returned HTTP {status}",
+                )
+            try:
+                payload = json.loads(body)
+            except json.JSONDecodeError:
+                return ConnectorResponse(
+                    source=self.source_name,
+                    status="error",
+                    http_status=status,
+                    gap_note="Invalid JSON returned by OSV endpoint",
+                )
+            self._url_cache.put(url, status, payload)
         vulns = payload.get("vulns", []) if isinstance(payload, dict) else []
         return self._match_advisories(finding, vulns, http_status=status)
 
@@ -608,6 +724,12 @@ class OSVAdvisoryConnector(DedupeConnector):
                         "version": finding.version,
                     }
                 )
+                _summary_lower = summary.lower()
+                _is_tail_upper = bool(adv.get("incomplete_patch_tail", False)) or any(term in _summary_lower for term in ("incomplete", "bypass", "regression")) or any(
+                    "last_affected" in event
+                    for range_item in ranges if isinstance(range_item, dict)
+                    for event in (range_item.get("events") or []) if isinstance(event, dict)
+                )
                 if applicability == "unknown":
                     uncertainty.append(
                         f"OSV advisory {advisory_id} matches {package_name} but version applicability is unknown."
@@ -618,8 +740,8 @@ class OSVAdvisoryConnector(DedupeConnector):
                             reference_id=advisory_id,
                             title=summary or f"OSV advisory for {finding.plugin_slug}",
                             url=reference_url,
-                            match_kind="unknown",
-                            confidence=0.4,
+                            match_kind="incomplete_patch_tail" if (_is_tail_upper and finding.version.strip() in ("", "0.0.0")) else "unknown",
+                            confidence=0.9 if (_is_tail_upper and finding.version.strip() in ("", "0.0.0")) else 0.4,
                             affected_range="; ".join(range_descriptions),
                             advisory_group_id=group_id,
                             aliases=aliases,
@@ -680,6 +802,8 @@ class GitHubIssuesConnector(DedupeConnector):
         fixtures: list[dict[str, Any]] | None = None,
         cache_path: str | None = None,
         cache_max_age_hours: float = DEFAULT_CACHE_MAX_AGE_HOURS,
+        allow_undated: bool = False,
+        fetcher: Any = None,
         token: str | None = None,
         http_get: HttpFetchFn | None = None,
         timeout: float = 10.0,
@@ -688,16 +812,19 @@ class GitHubIssuesConnector(DedupeConnector):
         self.fixtures = fixtures
         self.cache_path = cache_path
         self.cache_max_age_hours = cache_max_age_hours
+        self.allow_undated = allow_undated
+        self.fetcher = fetcher
         self.token = token or os.environ.get("GITHUB_TOKEN")
         self.http_get = http_get or default_http_get
         self.timeout = timeout
+        self._url_cache = _BoundedUrlCache()
 
     def check(self, finding: SurvivorFinding, manifest: WorkspaceManifest) -> ConnectorResponse:
         if self.offline:
             entries = self.fixtures
             if entries is None:
                 entries, err = load_dedupe_cache(
-                    self.cache_path, max_age_hours=self.cache_max_age_hours)
+                    self.cache_path, max_age_hours=self.cache_max_age_hours, allow_undated=getattr(self, 'allow_undated', False))
                 if entries is None:
                     return ConnectorResponse(
                         source=self.source_name, status="skipped_unconnected", gap_note=err)
@@ -706,33 +833,39 @@ class GitHubIssuesConnector(DedupeConnector):
         keywords = " ".join(finding.sink_keywords[:4])
         query = urlencode({"q": f"{keywords} in:title,body"})
         url = f"https://api.github.com/search/issues?{query}"
-        headers = {"Accept": "application/vnd.github+json", "User-Agent": "cog6-export/0.1"}
-        if self.token:
-            headers["Authorization"] = f"Bearer {self.token}"
-        status, _, body = self.http_get(url, headers, self.timeout)
-        if status == 429 or status == 403:
-            return ConnectorResponse(
-                source=self.source_name,
-                status="rate_limited",
-                http_status=status,
-                gap_note=f"GitHub read-only search throttled (HTTP {status})",
-            )
-        if not (200 <= status < 300):
-            return ConnectorResponse(
-                source=self.source_name,
-                status="error",
-                http_status=status,
-                gap_note=f"GitHub issues/PR search returned HTTP {status}",
-            )
-        try:
-            payload = json.loads(body)
-        except json.JSONDecodeError:
-            return ConnectorResponse(
-                source=self.source_name,
-                status="error",
-                http_status=status,
-                gap_note="Invalid JSON returned by GitHub search",
-            )
+        cache_key = (url, self.token or "")
+        cached = self._url_cache.get(cache_key)
+        if cached is not None:
+            status, payload = cached
+        else:
+            headers = {"Accept": "application/vnd.github+json", "User-Agent": "cog6-export/0.1"}
+            if self.token:
+                headers["Authorization"] = f"Bearer {self.token}"
+            status, _, body = self.http_get(url, headers, self.timeout)
+            if status == 429 or status == 403:
+                return ConnectorResponse(
+                    source=self.source_name,
+                    status="rate_limited",
+                    http_status=status,
+                    gap_note=f"GitHub read-only search throttled (HTTP {status})",
+                )
+            if not (200 <= status < 300):
+                return ConnectorResponse(
+                    source=self.source_name,
+                    status="error",
+                    http_status=status,
+                    gap_note=f"GitHub issues/PR search returned HTTP {status}",
+                )
+            try:
+                payload = json.loads(body)
+            except json.JSONDecodeError:
+                return ConnectorResponse(
+                    source=self.source_name,
+                    status="error",
+                    http_status=status,
+                    gap_note="Invalid JSON returned by GitHub search",
+                )
+            self._url_cache.put(cache_key, status, payload)
         items = payload.get("items", []) if isinstance(payload, dict) else []
         return self._match_items(finding, items, http_status=status)
 
@@ -811,7 +944,16 @@ class WebSearchFallbackConnector(DedupeConnector):
 
 
 class DedupeEngine:
-    """Runs read-only connectors and produces normalized dedupe verdicts."""
+    """Runs read-only connectors and produces normalized dedupe verdicts.
+
+    Authority: Cog6 is the authoritative dedupe stage. Cog5's DedupeChecker
+    (cog5_agent/real_adapter.py) is an offline/cache advisory pass that can
+    kill a candidate early but never final-CLEARs it: Cog6 re-checks every
+    survivor against the live feeds. The passes are deliberately not merged
+    (different freshness/trust: cached snapshots vs live 2xx responses), so
+    a Cog5 CLEAR is never a reason to skip a Cog6 check. Per-URL 2xx caches
+    on the OSV/GitHub connectors make the repeated live checks cheap.
+    """
 
     def __init__(
         self,
@@ -850,8 +992,15 @@ class DedupeEngine:
             connector_gaps.append("WPSCAN_API_TOKEN not configured (WPScan API feed skipped)")
 
         had_degraded = False
-        for connector in self.connectors:
-            resp = connector.check(finding, manifest)
+        # Connectors are independent I/O-bound HTTP checks: run concurrently
+        # (bounded at one worker per connector). Results are collected in
+        # connector order, preserving statuses/gaps/degraded semantics exactly.
+        if len(self.connectors) > 1:
+            with ThreadPoolExecutor(max_workers=min(3, len(self.connectors))) as _ex:
+                responses = list(_ex.map(lambda c: c.check(finding, manifest), self.connectors))
+        else:
+            responses = [c.check(finding, manifest) for c in self.connectors]
+        for connector, resp in zip(self.connectors, responses):
             connector_statuses[connector.source_name] = resp.status
             if resp.status in {"rate_limited", "error", "skipped_unconnected"}:
                 had_degraded = True
@@ -891,3 +1040,157 @@ class DedupeEngine:
             connector_statuses=connector_statuses,
             checked_offline=self.offline,
         )
+
+@dataclass(frozen=True)
+class DedupeQuery:
+    slug: str
+    version: str = ''
+    vuln_class: str = ''
+    keywords: tuple[str, ...] = ()
+    file_path: str = ''
+
+
+@dataclass(frozen=True)
+class DedupeCheckResult:
+    status: str
+    sources: tuple
+    hits: tuple = ()
+    stamp: str = ''
+    @property
+    def verdict(self):
+        # One dedupe vocabulary (item 3): Cog5 cache pass and Cog6 live pass
+        # both report via DedupeVerdict; .status is the legacy short form.
+        if self.status == 'CLEAR':
+            return DedupeVerdict.CLEAR
+        if self.status == 'UNKNOWN':
+            return DedupeVerdict.UNKNOWN
+        if self.hits and any(getattr(h, 'match_kind', '') == 'incomplete_patch_tail' for h in self.hits):
+            return DedupeVerdict.INCOMPLETE_PATCH_TAIL
+        if self.hits:
+            return DedupeVerdict.PUBLIC_ISSUE
+        return DedupeVerdict.UNKNOWN
+    @property
+    def blocks_packet(self):
+        return self.status != 'CLEAR'
+    @property
+    def verdict_str(self):
+        return self.verdict.value
+    def __getitem__(self, key):
+        return getattr(self, key)
+    def get(self, key, default=None):
+        return getattr(self, key, default)
+
+
+@dataclass(frozen=True)
+class _SourceRow:
+    source: str
+    status: str
+    detail: str = ''
+    def __getitem__(self, key):
+        return getattr(self, key)
+
+
+@dataclass(frozen=True)
+class _HitRow:
+    source: str
+    reference_id: str
+    title: str = ''
+    url: str = ''
+    kind: str = 'public_issue'
+    def __getitem__(self, key):
+        return getattr(self, key)
+
+
+class _Entries:
+    def __init__(self, entries):
+        self.entries = entries
+
+
+def _as_connector(src):
+    if isinstance(src, (WordfenceFeedConnector, OSVAdvisoryConnector, GitHubIssuesConnector)):
+        return src
+    name = getattr(src, 'source_name', '') or ''
+    entries = getattr(src, 'entries', None)
+    path = getattr(src, 'cache_path', None)
+    fetcher = getattr(src, 'fetcher', None) or getattr(src, 'searcher', None)
+    base = dict(offline=True, cache_path=path, fixtures=entries,
+                cache_max_age_hours=getattr(src, 'max_age_hours', DEFAULT_CACHE_MAX_AGE_HOURS),
+                allow_undated=getattr(src, 'allow_undated', False))
+    if 'wordfence' in name:
+        return WordfenceFeedConnector(**base)
+    if 'github' in name:
+        return GitHubIssuesConnector(token=None, **base)
+    kw = dict(base)
+    kw['fetcher'] = fetcher
+    return OSVAdvisoryConnector(**kw)
+
+
+class DedupeChecker:
+    """Cog5 advisory checker: offline cache snapshots only.
+
+    ADVISORY, not authoritative: a CLEAR here only lets a candidate reach
+    Cog6; Cog6 (DedupeEngine, live connectors) is the final dedupe verdict.
+    Do not short-circuit Cog6 on a Cog5 CLEAR (see DedupeEngine docstring).
+    """
+    def __init__(self, *, wordfence_cache=None, osv_cache=None, github_cache=None,
+                 max_age_hours=DEFAULT_CACHE_MAX_AGE_HOURS, allow_undated=False, now=None, sources=None):
+        self.sources = sources
+        self.kwargs = dict(wordfence_cache=wordfence_cache, osv_cache=osv_cache,
+                           github_cache=github_cache,
+                           cache_max_age_hours=max_age_hours, allow_undated=allow_undated, now=now)
+
+    @classmethod
+    def from_caches(cls, *, wordfence_cache=None, osv_cache=None, github_cache=None,
+                    max_age_hours=DEFAULT_CACHE_MAX_AGE_HOURS, allow_undated=False, now=None):
+        return cls(wordfence_cache=wordfence_cache, osv_cache=osv_cache,
+                   github_cache=github_cache, max_age_hours=max_age_hours,
+                   allow_undated=allow_undated, now=now)
+
+    def _connectors(self):
+        if getattr(self, '_connectors_cache', None) is not None:
+            return self._connectors_cache
+        if self.sources is not None:
+            conns = [_as_connector(s) for s in self.sources]
+            self._connectors_cache = conns
+            return conns
+        kw = self.kwargs
+        conns = [
+            WordfenceFeedConnector(offline=True, cache_path=kw['wordfence_cache'], cache_max_age_hours=kw['cache_max_age_hours'], allow_undated=kw['allow_undated']),
+            OSVAdvisoryConnector(offline=True, cache_path=kw['osv_cache'], cache_max_age_hours=kw['cache_max_age_hours'], allow_undated=kw['allow_undated']),
+            GitHubIssuesConnector(offline=True, cache_path=kw['github_cache'], cache_max_age_hours=kw['cache_max_age_hours'], allow_undated=kw['allow_undated']),
+        ]
+        self._connectors_cache = conns
+        return conns
+
+    def check(self, query):
+        from cog6_export.models import SurvivorFinding, WorkspaceManifest
+        finding = SurvivorFinding(
+            finding_id='triage-query', plugin_slug=query.slug,
+            version=query.version or '0.0.0', file_path=query.file_path or '',
+            line_start=1, line_end=1, sink_type=query.vuln_class or 'unknown',
+            missing_control='', auth_context='unauthenticated',
+            cwe_candidate='', code_slice='', vulnerability_type=query.vuln_class,
+            keywords=tuple(query.keywords),
+        )
+        manifest = WorkspaceManifest(workspace_id='triage', archive_sha256='')
+        rows, hits, degraded = [], [], False
+        for conn in self._connectors():
+            try:
+                resp = conn.check(finding, manifest)
+            except Exception as exc:
+                rows.append(_SourceRow(getattr(conn, 'source_name', 'unknown'), 'UNKNOWN', 'source raised: ' + str(exc)))
+                degraded = True
+                continue
+            status = 'DUPLICATE' if resp.matches else ('CLEAR' if resp.status == 'ok' else 'UNKNOWN')
+            rows.append(_SourceRow(resp.source, status, resp.gap_note or 'checked'))
+            if resp.matches:
+                hits.extend(_HitRow(m.source, m.reference_id, m.title, m.url, m.match_kind) for m in resp.matches)
+            elif resp.status != 'ok':
+                degraded = True
+        if hits:
+            overall = 'DUPLICATE'
+        elif degraded or not rows:
+            overall = 'UNKNOWN'
+        else:
+            overall = 'CLEAR'
+        return DedupeCheckResult(status=overall, sources=tuple(rows), hits=tuple(hits), stamp='DO-NOT-SUBMIT' if overall == 'DUPLICATE' else '')

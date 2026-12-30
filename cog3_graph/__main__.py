@@ -37,6 +37,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="Output directory for synthetic WordPress entry stubs",
     )
     parser.add_argument(
+        "--no-php-bridge",
+        action="store_true",
+        help="Disable the nikic/php-parser PHP bridge; Cog 3 falls back to the Python parser.",
+    )
+    parser.add_argument(
         "--incremental",
         action="store_true",
         help="Enable incremental content_hash / ast_hash re-indexing",
@@ -52,6 +57,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         eligibility_path=args.eligibility,
         db_path=args.db,
         stubs_dir=args.stubs_dir,
+        prefer_php_bridge=not bool(getattr(args, "no_php_bridge", False)),
     )
     result = indexer.run(incremental=bool(args.incremental))
     print(json.dumps(asdict(result), indent=2))

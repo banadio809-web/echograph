@@ -49,7 +49,10 @@ _ACTION_RE = re.compile(r"wp_ajax(?:_nopriv)?_([A-Za-z0-9_]+)|add_action\s*\(\s*
 
 
 @dataclass
-class RequestRecipe:
+class LabRequestRecipe:
+    """Legacy lab replay recipe (see .recipes.RequestRecipe for the typed
+    candidate recipe). Renamed: both modules had a LabRequestRecipe with
+    incompatible fields, which made the type ambiguous by name."""
     method: str = "POST"
     endpoint: str = ""
     params: list[dict[str, Any]] = field(default_factory=list)
@@ -72,7 +75,7 @@ class RequestRecipe:
         return d
 
 
-def extract_recipe(finding: Any, *, hypothesis: Mapping[str, Any] | None = None) -> RequestRecipe:
+def extract_recipe(finding: Any, *, hypothesis: Mapping[str, Any] | None = None) -> LabRequestRecipe:
     """Derive a replay recipe from survivor fields + code slice + hypothesis.
 
     Static extraction: superglobal reads -> params, nonce calls -> nonce
@@ -112,7 +115,7 @@ def extract_recipe(finding: Any, *, hypothesis: Mapping[str, Any] | None = None)
             endpoint = entry
     vuln = str(_get(finding, "vulnerability_type", "") or hyp.get("vuln_class", "") or "")
     marker = "EGCANARY_" + hashlib.sha256(f"{entry}|{vuln}".encode()).hexdigest()[:10]
-    return RequestRecipe(
+    return LabRequestRecipe(
         method=method, endpoint=endpoint, params=params, nonce=nonce,
         seed_object=str(hyp.get("seed_object", "") or ""),
         roles_to_test=[r for r in ROLES if r != "administrator"] or list(ROLES),
@@ -194,7 +197,7 @@ def advance_step(completed: Iterable[str], step: str) -> list[str]:
     return done + ([] if step in done else [step])
 
 
-def build_obligations(recipe: RequestRecipe, vuln_class: str) -> list[dict[str, Any]]:
+def build_obligations(recipe: LabRequestRecipe, vuln_class: str) -> list[dict[str, Any]]:
     """Obligation evidence a CONFIRMED result must bind (closure input)."""
     per_class = {
         "state": ["canary_before", "unauthorised_replay", "canary_after", "guarded_control_after"],

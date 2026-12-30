@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Any
 
 from . import priors
-from .models import Hypothesis
+from .models import CLASSES, Hypothesis
 from .recipes import build_request_recipe
 from ..source_evidence import extract_source_evidence
 from .receipts import hash_input, make_receipt
@@ -77,21 +77,25 @@ class CompileResult:
 
 
 def load_policies(policy_dir: str | Path) -> dict[str, Any]:
-    policy_dir = Path(policy_dir)
-    policies: dict[str, Any] = {"versions": {}}
-    for name in ("sinks", "sanitizers", "payload_families"):
-        data = json.loads((policy_dir / f"{name}.json")
-                          .read_text(encoding="utf-8"))
-        policies[name] = data
-        policies["versions"][name] = data.get("version", "unknown")
-    policies["sink_by_target"] = {
-        s["target"]: s for s in policies["sinks"].get("sinks", [])}
-    policies["sanitizer_by_fn"] = {
-        s["fn"]: s for s in policies["sanitizers"].get("sanitizers", [])}
-    policies["family_by_context"] = {
-        f["context"]: f
-        for f in policies["payload_families"].get("families", [])}
-    return policies
+    """Load EchoGraph policies fail-closed via the single policy plane.
+
+    Delegates to policies.loader.load_echograph_policies, which validates
+    every file against schema/policies/*.schema.json; a typo'd key or a
+    missing required key raises PolicyValidationError instead of being
+    silently ignored. Legacy keys (versions, sink_by_target,
+    sanitizer_by_fn, family_by_context) are preserved.
+    """
+    from policies.loader import PolicyLoadError, PolicyValidationError
+    from policies.loader import load_echograph_policies
+
+    try:
+        return load_echograph_policies(policy_dir)
+    except (PolicyLoadError, PolicyValidationError):
+        raise
+    except Exception as exc:
+        raise PolicyLoadError(
+            "Failed to load EchoGraph policies from " + str(policy_dir) + ": " + str(exc)
+        ) from exc
 
 
 def validate_candidate(candidate: dict[str, Any], index: int) -> None:
@@ -298,8 +302,22 @@ def compile_one(candidate: dict[str, Any],
         if context not in sink_policy["contexts"]:
             warnings.append(
                 f"context_not_in_sink_policy:{sink.get('target')}:{context}")
-    vuln_class = (candidate.get("vuln_class_hint")
-                  or SINK_KIND_TO_CLASS.get(sink_kind, "xss"))
+    # Echograph hints name the WP state-write class directly; the
+    # hypothesis vocabulary calls it unauthorized_state_write. Any
+    # hint outside CLASSES falls back to the sink-kind mapping
+    # instead of failing validation (wire-up of the Cog4.5 feed).
+    _hint = str(candidate.get("vuln_class_hint") or "").strip().lower()
+    _hint = {
+        "arbitrary_options_update": "unauthorized_state_write",
+        "arbitrary_option_update": "unauthorized_state_write",
+        "options_update": "unauthorized_state_write",
+        "state_write": "unauthorized_state_write",
+        "sql_injection": "sqli",
+        "remote_code_execution": "command_injection",
+        "rce": "command_injection",
+    }.get(_hint, _hint)
+    vuln_class = (_hint if _hint in CLASSES
+                  else SINK_KIND_TO_CLASS.get(sink_kind, "xss"))
     actor = infer_actor(candidate)
     guard_expectation, guard_note = classify_guard(candidate)
     effect, observed_sanitizers = sanitizer_effect(

@@ -25,57 +25,20 @@ WP_OPTION = 0x0400
 REDIRECT = 0x0800
 ALL = 0xFFFF
 
-MASK_BITS = {
-    "SQL_VAL": SQL_VAL,
-    "SQL_IDENT": SQL_IDENT,
-    "XSS_HTML": XSS_HTML,
-    "XSS_ATTR": XSS_ATTR,
-    "XSS_URI": XSS_URI,
-    "XSS_JS": XSS_JS,
-    "PATH": PATH,
-    "CMD": CMD,
-    "OBJ": OBJ,
-    "SSRF": SSRF,
-    "WP_OPTION": WP_OPTION,
-    "REDIRECT": REDIRECT,
-}
+from policies.constants import MASK_BITS
 
 XSS_ALL = XSS_HTML | XSS_ATTR | XSS_URI | XSS_JS
 
+from policies.constants import SANITIZER_STRIPS as _POLICY_SANITIZER_STRIPS
+# Entries that stripped ALL bits keep the ALL sentinel (0xFFFF); the JSON
+# plane stores bit-name lists, so a full 0x0FFF mask maps back to ALL.
 SANITIZER_STRIPS = {
-    "absint": ALL,
-    "intval": ALL,
-    "intcast": ALL,
-    "sanitize_key": ALL,
-    "sanitize_text_field": XSS_HTML,
-    "esc_attr": XSS_HTML | XSS_ATTR,
-    "esc_url": XSS_HTML | XSS_ATTR | XSS_URI,
-    "esc_html": XSS_HTML,
-    "esc_html__": XSS_HTML,
-    "esc_textarea": XSS_HTML,
-    "wp_kses_post": XSS_HTML | XSS_ATTR | XSS_JS,
-    "wp_strip_all_tags": XSS_HTML,
-    "wp_sanitize_redirect": REDIRECT,
+    _k: (ALL if _v == 0x0FFF else _v) for _k, _v in _POLICY_SANITIZER_STRIPS.items()
 }
 
-SINK_MASKS = {
-    "sql": SQL_VAL | SQL_IDENT,
-    "sql_ident": SQL_IDENT,
-    "xss": XSS_ALL,
-    "echo": XSS_ALL,
-    "file": PATH,
-    "path": PATH,
-    "command": CMD,
-    "serialize": OBJ,
-    "ssrf": SSRF,
-    "option": WP_OPTION,
-    "redirect": REDIRECT,
-}
+from policies.constants import SINK_MASKS
 
-SOURCE_EXPRS = (
-    "$_GET", "$_POST", "$_REQUEST", "$_COOKIE", "$_FILES", "WP_REST_Request",
-    "extract(",
-)
+from policies.constants import SOURCE_EXPRS
 
 
 def source_mask(expr: str) -> int:

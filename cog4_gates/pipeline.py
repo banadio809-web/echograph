@@ -57,6 +57,33 @@ def _hash_tree(root: Path) -> str:
     return digest.hexdigest()
 
 
+def _guard_prover_on() -> bool:
+    try:
+        from .guard_prover import feature_enabled
+
+        return bool(feature_enabled())
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _taint_map_on() -> bool:
+    try:
+        from .taint_map import feature_enabled
+
+        return bool(feature_enabled())
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _escaping_state_on() -> bool:
+    try:
+        from .escaping_state import feature_enabled
+
+        return bool(feature_enabled())
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def _fingerprint_components(
     eligibility_path: Path,
     *,
@@ -101,6 +128,12 @@ def _fingerprint_components(
         "echograph_candidates_sha256": _hash_file(root / "wp_audit_harness" / "echograph" / "candidates.py"),
         "echograph_frontier_sha256": _hash_file(root / "wp_audit_harness" / "echograph" / "frontier.py"),
         "echograph_scope_sha256": _hash_file(root / "wp_audit_harness" / "echograph" / "scope.py"),
+        "guard_prover_tree_sha256": _hash_tree(gate_root / "guard_prover"),
+        "guard_prover_enabled": "1" if _guard_prover_on() else "0",
+        "taint_map_enabled": "1" if _taint_map_on() else "0",
+        "escaping_state_enabled": "1" if _escaping_state_on() else "0",
+        "pattern_policies_sha256": _hash_file(root / "policies" / "echograph" / "pattern_policies.json"),
+        "taint_lattice_policy_sha256": _hash_file(root / "policies" / "echograph" / "taint_lattice.json"),
         "php_worker_source_sha256": _hash_file(root / "php_worker" / "worker.php"),
         "php_worker_manifest_sha256": _hash_file(root / "php_worker" / "manifest.json"),
         "php_worker_composer_sha256": _hash_file(root / "php_worker" / "composer.json"),
@@ -442,6 +475,10 @@ def run_cog4_pipeline(
     echograph_slug: str = "",
     echograph_version: str = "",
     echograph_installs: int | None = None,
+    echograph_lab_base_url: str | None = None,
+    echograph_lab_events_path: Path | str | None = None,
+    echograph_lab_ledger_path: Path | str | None = None,
+    php_texts: dict[str, str] | None = None,
     use_builtin: bool = True,
     use_cpg: bool = True,
     rel_files: list[str] | None = None,
@@ -502,7 +539,7 @@ def run_cog4_pipeline(
             use_builtin=use_builtin,
             use_cpg=use_cpg,
             use_echograph=use_echograph,
-            upstream_fingerprint=upstream_fingerprint,
+            upstream_fingerprint=(str(upstream_fingerprint or "") + "|lab=" + str(bool(echograph_lab_base_url and echograph_lab_events_path))),
             wordfence_decjan_mode=wordfence_decjan_mode,
             tool_versions=tool_versions,
         )
@@ -591,9 +628,9 @@ def run_cog4_pipeline(
                     )
                 ] = "phpstan"
             if use_builtin and not skip_engines:
-                futures[executor.submit(scan_workspace_builtin, workspace, eligible_classes=eligible_set, rel_files=effective_rel_files, wordfence_decjan_mode=wordfence_decjan_mode)] = "builtin"
+                futures[executor.submit(scan_workspace_builtin, workspace, eligible_classes=eligible_set, rel_files=effective_rel_files, wordfence_decjan_mode=wordfence_decjan_mode, php_texts=php_texts)] = "builtin"
             if use_cpg and not skip_engines:
-                futures[executor.submit(scan_workspace_cpg, workspace, eligible_classes=eligible_set, rel_files=effective_rel_files)] = "cpg"
+                futures[executor.submit(scan_workspace_cpg, workspace, eligible_classes=eligible_set, rel_files=effective_rel_files, php_texts=php_texts)] = "cpg"
             if use_echograph and not skip_engines:
                 futures[executor.submit(
                     run_echograph,
@@ -604,6 +641,10 @@ def run_cog4_pipeline(
                     eligible_classes=eligible_set,
                     rel_files=effective_rel_files,
                     out_dir=Path(db_path).parent,
+                    lab_base_url=echograph_lab_base_url,
+                    lab_events_path=echograph_lab_events_path,
+                    lab_ledger_path=echograph_lab_ledger_path,
+                    php_texts=php_texts,
                 )] = "echograph"
             if use_php_worker:
                 # Hook, filter, and storage relations need a whole-plugin sweep,
@@ -740,6 +781,140 @@ def run_cog4_pipeline(
         killed_count = 0
         surviving_candidates: list[CandidatePath] = []
 
+        # Wire-or-quarantine (2026-12-29): guard_prover was writing proof
+        # artifacts *after* Cog4 ran (evidence_wiring, post-hoc), while the
+        # G2/G3 kill checks read candidate.metadata["guard_proof"] -- which
+        # nothing in the kill path ever populated, so those checks were dead.
+        # Attach proofs here, before evaluate_all_gates, behind the prover's
+        # own feature flag (default off; fingerprint below includes the flag
+        # so toggling reopens cached decisions).
+        guard_proof_count = 0
+        guard_proof_dominating = 0
+        try:
+            from .guard_prover import feature_enabled as _gp_enabled
+            from .guard_prover import prove_guard_dominance as _prove_guard
+        except Exception:  # noqa: BLE001 - prover is optional evidence
+            _gp_enabled = lambda: False  # type: ignore[assignment]
+        if _gp_enabled():
+            for cand in open_candidates:
+                # candidate.context is the scanner window around the sink
+                # (context_start_line metadata anchors it); candidate.line
+                # is the sink line in file coordinates. Rebuild the source
+                # the prover expects: context text + offset mapping.
+                text = cand.context or cand.snippet or ""
+                if not text:
+                    continue
+                start = cand.metadata.get("context_start_line")
+                if isinstance(start, int) and start > 0:
+                    local_line = cand.line - start + 1
+                else:
+                    local_line = text.count("\n") + 1
+                if local_line < 1 or local_line > text.count("\n") + 1:
+                    continue
+                try:
+                    proof = _prove_guard(
+                        text,
+                        candidate_id=cand.id,
+                        sink_line=local_line,
+                        source_file=cand.canonical_file,
+                    )
+                except Exception:  # noqa: BLE001 - never break the kill path
+                    continue
+                cand.metadata["guard_proof"] = proof
+                guard_proof_count += 1
+                if proof.get("verdict") == "dominating_guard":
+                    guard_proof_dominating += 1
+            if guard_proof_count:
+                for cand in open_candidates:
+                    if "guard_proof" in cand.metadata:
+                        conn.execute(
+                            "UPDATE candidate_paths SET metadata_json = ? WHERE id = ?",
+                            (json.dumps(cand.metadata, sort_keys=True, separators=(",", ":")), cand.id),
+                        )
+                conn.commit()
+
+        # Taint-map trie + escaping-state kill path (item 2 policy plane):
+        # both planes are default-on (env vars are explicit opt-outs).
+        # Attach positive safe proofs to metadata BEFORE evaluate_all_gates;
+        # G3T kills only on a proven-safe proof -- unknown state never clears
+        # taint. Metadata is persisted so the kill is receipted/replayable.
+        taint_attach_count = 0
+        escaping_attach_count = 0
+        try:
+            from .taint_map import feature_enabled as _tm_enabled
+            from .taint_map import detect_key_injection as _tm_detect
+        except Exception:  # noqa: BLE001 - taint plane is optional evidence
+            _tm_enabled = lambda: False  # type: ignore[assignment]
+            _tm_detect = None  # type: ignore[assignment]
+        try:
+            from .escaping_state import feature_enabled as _es_enabled
+            from .escaping_state import detect_wp_unslash_preservation as _es_detect
+        except Exception:  # noqa: BLE001 - escaping plane is optional evidence
+            _es_enabled = lambda: False  # type: ignore[assignment]
+            _es_detect = None  # type: ignore[assignment]
+        _tm_on = bool(_tm_enabled()) if _tm_detect is not None else False
+        _es_on = bool(_es_enabled()) if _es_detect is not None else False
+        if _tm_on or _es_on:
+            import re as _re
+            _OPT_SINK_RE = _re.compile(r"\b(update_(?:site_)?option|update_(?:post_|user_|term_)?meta|add_(?:site_)?option|set_(?:site_)?transient)\s*\(")
+            _REQ_RE = _re.compile(r"\$_(?:GET|POST|REQUEST|COOKIE|FILES)|php://input")
+            _UNSLASH_RE = _re.compile(r"\b(?:wp_unslash|stripslashes)\s*\(")
+            _CALL_RE = _re.compile(r"\b(wp_unslash|stripslashes|esc_sql|absint|intval|sanitize_\w+)\s*\(")
+            for cand in open_candidates:
+                try:
+                    _text = cand.context or cand.snippet or ""
+                    _line = cand.snippet or cand.sink_node or ""
+                    if _tm_on:
+                        _m = _OPT_SINK_RE.search(_line) or _OPT_SINK_RE.search(_text)
+                        if _m:
+                            _args = _line[_line.find("(") + 1:] if "(" in _line else _text[_m.end():]
+                            _first = _args.split(",", 1)[0] if "," in _args else _args
+                            _req_line = bool(_REQ_RE.search(_line))
+                            _key_tainted = bool(_REQ_RE.search(_first)) or (_req_line and bool(_re.search(r"\$\w+", _first)))
+                            _val_tainted = _req_line
+                            _rec = _tm_detect(cand.id, _m.group(1), 0x400 if _key_tainted else 0, 0x400 if _val_tainted else 0)
+                            if _rec.get("verdict") == "killed":
+                                cand.metadata["taint_map_proof"] = {
+                                    "candidate_id": cand.id,
+                                    "option_sink": _m.group(1),
+                                    "key_taint_mask": 0,
+                                    "value_taint_mask": 0,
+                                    "key_vulnerable": False,
+                                    "value_vulnerable": False,
+                                    "verdict": "proven_untainted",
+                                    "provenance": "cog4_taint_map",
+                                    "receipt": _rec.get("receipt", ""),
+                                }
+                                taint_attach_count += 1
+                    if _es_on:
+                        _window = (_text + "\n" + _line) if _text else _line
+                        if _UNSLASH_RE.search(_window):
+                            _calls = _CALL_RE.findall(_window)
+                            _var_m = _re.search(r"\$(\w+)", _line) or _re.search(r"wp_unslash\s*\(\s*\$(\w+)", _window)
+                            _variable = "$" + _var_m.group(1) if _var_m else "$input"
+                            _mask = 0xFFFF if _REQ_RE.search(_window) else 0
+                            _erec = _es_detect(cand.id, _variable, _mask, _calls, sink=(_line.strip()[:120] or cand.sink_node))
+                            if _erec.get("verdict") == "killed":
+                                cand.metadata["escaping_state_proof"] = {
+                                    "candidate_id": cand.id,
+                                    "variable": _variable,
+                                    "effective_mask": 0,
+                                    "verdict": "proven_safe",
+                                    "provenance": "cog4_escaping_state",
+                                    "receipt": _erec.get("receipt", ""),
+                                }
+                                escaping_attach_count += 1
+                except Exception:  # noqa: BLE001 - never break the kill path
+                    continue
+            if taint_attach_count or escaping_attach_count:
+                for cand in open_candidates:
+                    if "taint_map_proof" in cand.metadata or "escaping_state_proof" in cand.metadata:
+                        conn.execute(
+                            "UPDATE candidate_paths SET metadata_json = ? WHERE id = ?",
+                            (json.dumps(cand.metadata, sort_keys=True, separators=(",", ":")), cand.id),
+                        )
+                conn.commit()
+
         for cand in open_candidates:
             decision = evaluate_all_gates(cand, wordfence_decjan_mode=wordfence_decjan_mode)
             if not decision.killed:
@@ -868,6 +1043,8 @@ def run_cog4_pipeline(
             witness_evidence=witness_evidence,
             merged_duplicates=merged_records,
             graph_facts_count=graph_facts_count,
+            guard_proof_count=guard_proof_count,
+            guard_proof_dominating_count=guard_proof_dominating,
             external_tool_versions=tool_versions,
             raw_analyzer_reports=raw_analyzer_reports,
             receipt_schema_version=RECEIPT_SCHEMA_VERSION,

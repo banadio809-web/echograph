@@ -13,7 +13,8 @@ queue. It records a 5-second soft timeout, kills at 10 seconds per file, and
 caps total plugin analysis at `min(600, 120 + 2s per 100 PHP files)` seconds.
 `E_WORKER_EXITED` is retried once; fatal, timeout, memory, or budget failures
 are not retried. Repeated failures quarantine the same source hash across
-incremental runs. Workers recycle after 200 requests or a 256 MiB reported PHP
+incremental runs. Workers recycle after 250 requests (single ceiling, shared by the Python
+supervisor and the PHP loop) or a 256 MiB reported PHP
 heap threshold. Parser errors return `partial`; eligible failures may use the
 Python fallback while preserving incomplete bridge coverage.
 

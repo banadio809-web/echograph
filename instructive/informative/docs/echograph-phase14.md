@@ -1,4 +1,4 @@
-# EchoGraph Phase 14: selection taint and cap resolution
+﻿# EchoGraph Phase 14: selection taint and cap resolution
 
 ## The last in-scope candidate was three false positives
 
@@ -46,8 +46,8 @@ lib/facts/ask/lower noise).
 py -m unittest tests.test_echograph_phase14 -v
 py -m wp_audit_harness.echograph.candidates --plugins-dir ..\..\plugins --installs installs.json --out candidates.jsonl
 py -m wp_audit_harness.echograph.scope candidates.jsonl
-py -m wp_audit_harness.echograph.triage --plugins-dir ..\..\plugins --candidates candidates.jsonl --slug advanced-iframe
-py -m wp_audit_harness.echograph.triage --plugins-dir ..\..\plugins --candidates candidates.jsonl --slug funnelkit-stripe-woo-payment-gateway
+py -m wp_audit_harness.echograph.candidate_extractor --plugins-dir ..\..\plugins --candidates candidates.jsonl --slug advanced-iframe
+py -m wp_audit_harness.echograph.candidate_extractor --plugins-dir ..\..\plugins --candidates candidates.jsonl --slug funnelkit-stripe-woo-payment-gateway
 ```
 
 Note scope takes the records file positionally; there is

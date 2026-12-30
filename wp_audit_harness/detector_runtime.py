@@ -281,6 +281,152 @@ def _sibling_variant_evidence(candidate_id: str, source: str, sink_line: int) ->
     return siblings, variants
 
 
+def _taint_map(candidate_id: str, source: str, line_text: str, sink_line: int) -> list[dict[str, Any]]:
+    """Per-leaf taint check for option/meta key+value control.
+
+    Only fires on the update_option-shaped sinks where the trie adds signal
+    beyond the flat lattice: attacker control of the *key* leaf. Builds a
+    3-leaf map (key, value, wildcard) from the line itself -- no inter-
+    procedural claim. A 'proven_untainted' verdict here means neither
+    leaf is request-tainted on this line; that positive proof feeds the
+    Cog4 G3T kill path (taint_map_proof) via the pipeline attach block.
+    """
+    from cog4_gates.taint_map import TaintMap, detect_key_injection
+
+    m = re.search(r"\b(update_(?:site_)?option|update_(?:post_|user_|term_)?meta|set_(?:site_)?transient)\s*\(", line_text)
+    if not m:
+        return []
+    # Sink-line taint: request-derived if a superglobal appears on this line
+    # or in the enclosing snippet window the caller supplied.
+    request_driven = bool(re.search(r"\$_(?:GET|POST|REQUEST|COOKIE|FILES)|php://input", line_text))
+    # Key leaf: first-arg expression tainted if it is a variable/superglobal.
+    args = line_text[m.end():]
+    first_arg = args.split(",", 1)[0] if "," in args else args
+    # Key leaf tainted iff the key expression itself is request-derived:
+    # a superglobal in the key arg, or (request-driven line + variable key).
+    key_tainted = bool(re.search(r"\$_(?:GET|POST|REQUEST|COOKIE)", first_arg)) or (
+        request_driven and bool(re.search(r"\$\w+", first_arg)) and "$_POST" not in first_arg and "$_GET" not in first_arg
+    )
+    # Value leaf: request superglobal anywhere on the line.
+    value_tainted = request_driven
+    # No fallback: a literal/variable key on a non-request line is not
+    # tainted evidence -- record stays unknown with both masks 0.
+    tmap = TaintMap()
+    WP_OPT = 0x0400
+    tmap.set("wp_options", "key", mask=WP_OPT if key_tainted else 0, source="request" if key_tainted else "")
+    tmap.set("wp_options", "value", mask=WP_OPT if value_tainted else 0, source="request" if value_tainted else "")
+    lookup = tmap.get("wp_options", "key")
+    record = detect_key_injection(
+        candidate_id,
+        option_sink=m.group(1),
+        key_source_mask=WP_OPT if key_tainted else 0,
+        value_source_mask=WP_OPT if value_tainted else 0,
+    )
+    record["tint_map_path"] = "wp_options"
+    record["key_leaf_mask"] = (lookup or {}).get("mask", 0)
+    record["sink_line"] = sink_line
+    if record.get("verdict") == "killed":
+        # Positive proof: neither key nor value is request-tainted.
+        record["verdict"] = "proven_untainted"
+        record["provenance"] = "cog4_taint_map"
+    elif record.get("verdict") in {"confirmed", "high_risk", "medium_risk"}:
+        record["verdict"] = "candidate"
+    else:
+        record["verdict"] = "unknown"
+        record["unknown_reason"] = "taint_map_line_local_no_request_key_or_value"
+    return [record]
+
+
+def _escaping_state(candidate_id: str, source: str, line_text: str) -> list[dict[str, Any]]:
+    """Slash-state tracking: wp_unslash preserves taint.
+
+    Fires only when the sink line (or the trailing window we were given)
+    actually calls wp_unslash/stripslashes. Emits 'vulnerable'->candidate;
+    a proven-safe sanitizer strip feeds the Cog4 G3T kill path
+    (escaping_state_proof). Unknown slash state never clears taint.
+    """
+    from cog4_gates.escaping_state import detect_wp_unslash_preservation
+
+    window = f"{source[-2000:]}\n{line_text}"
+    if not re.search(r"\b(?:wp_unslash|stripslashes)\s*\(", window):
+        return []
+    calls = re.findall(r"\b(wp_unslash|stripslashes|esc_sql|absint|intval|sanitize_\w+)\s*\(", window)
+    # Variable: first $var on the sink line, else the unslash argument.
+    var_m = re.search(r"\$(\w+)", line_text) or re.search(r"wp_unslash\s*\(\s*\$(\w+)", window)
+    variable = "$" + var_m.group(1) if var_m else "$input"
+    # Source mask: request superglobal in window => all-contexts taint.
+    mask = 0xFFFF if re.search(r"\$_(?:GET|POST|REQUEST|COOKIE)", window) else 0
+    record = detect_wp_unslash_preservation(
+        candidate_id, variable, mask, calls, sink=line_text.strip()[:120],
+    )
+    if record.get("verdict") == "vulnerable":
+        record["verdict"] = "candidate"
+    elif record.get("verdict") == "killed":
+        record["verdict"] = "unknown"
+        record["verdict"] = "proven_safe"
+        record["provenance"] = "cog4_escaping_state"
+        record["effective_mask"] = 0
+    else:
+        record["verdict"] = "unknown"
+        record["unknown_reason"] = "escaping_state_unclear"
+    return [record]
+
+
+def _template_engine(candidate_id: str, line_text: str) -> list[dict[str, Any]]:
+    """Mixed-context / double-escape evidence (evidence only, never kills).
+
+    Detects nested-escaper misuse on the sink line: esc_html(esc_attr(...))
+    redundancy and cross-context nesting. The record carries the module's
+    own redundant/misuse verdicts mapped to candidate/unknown -- a
+    double-escape is a quality signal, not a vulnerability proof.
+    """
+    from cog4_gates.template_engine import analyze_template_mixed_context
+
+    if not re.search(r"\b(?:esc_html|esc_attr|esc_js|esc_url|esc_sql|wp_kses_post|wp_kses)\s*\(", line_text):
+        return []
+    record = analyze_template_mixed_context(candidate_id, line_text)
+    summary = record.get("summary") or {}
+    if summary.get("cross_context_misuses") or summary.get("redundant_escapes"):
+        record["verdict"] = "candidate"
+    else:
+        record["verdict"] = "unknown"
+        record["unknown_reason"] = "template_engine_no_misuse_on_line"
+    record["record_type"] = "template_mixed_context_analysis"
+    return [record]
+
+
+def _ssrf_gate(candidate_id: str, file_path: str, line_text: str, sink_line: int) -> list[dict[str, Any]]:
+    """SSRF sink evidence (evidence only -- Cog4 G-gates own kills).
+
+    The module's own 'killed' verdicts (safe variant / fixed URL) are
+    downgraded to unknown here: wp_safe_remote_* without an allowlist is
+    still redirect-followable, and 'fixed URL' from line-local text cannot
+    prove the URL is not built from request data two assignments up.
+    'vulnerable' -> candidate; medium_risk -> candidate.
+    """
+    from cog4_gates.ssrf_gate import analyze_ssrf_expression
+
+    m = re.search(r"\b(wp_remote_get|wp_remote_post|wp_remote_request|wp_remote_head|wp_safe_remote_get|wp_safe_remote_post|wp_safe_remote_request|wp_safe_remote_head|curl_exec|file_get_contents)\s*\(", line_text)
+    if not m:
+        return []
+    fn = m.group(1)
+    # URL expression: first argument text (best-effort, line-local).
+    arg_text = line_text[m.end():]
+    url_expr = arg_text.split(",", 1)[0].rstrip(")").strip()
+    is_user = bool(re.search(r"\$_(?:GET|POST|REQUEST|COOKIE)|\$\w+", url_expr))
+    record = analyze_ssrf_expression(
+        candidate_id, file_path, sink_line, fn, url_expr,
+        is_user_input=is_user,
+    )
+    if record.get("verdict") in {"vulnerable", "medium_risk"}:
+        record["verdict"] = "candidate"
+    else:
+        record["verdict"] = "unknown"
+        record["unknown_reason"] = f"ssrf_gate_{record.get('reason') or 'not_killing_evidence_only'}"
+    record["record_type"] = "ssrf_sink_analysis"
+    return [record]
+
+
 def extract_candidate_evidence(
     candidate_id: str,
     *,
@@ -297,6 +443,10 @@ def extract_candidate_evidence(
         "file_model": [],
         "sql_context": [],
         "state_flow": [],
+        "taint_map": [],
+        "escaping_state": [],
+        "template_engine": [],
+        "ssrf_gate": [],
         "type_juggling": [],
         "closure": [],
         "chain_synth": [],
@@ -310,6 +460,10 @@ def extract_candidate_evidence(
     out["file_model"] = _file_model(candidate_id, source_text, line_text)
     out["sql_context"] = _sql_context(candidate_id, source_text, line_text, san)
     out["state_flow"] = _state_flow(candidate_id, line_text, sink_line)
+    out["taint_map"] = _taint_map(candidate_id, source_text, line_text, sink_line)
+    out["escaping_state"] = _escaping_state(candidate_id, source_text, line_text)
+    out["template_engine"] = _template_engine(candidate_id, line_text)
+    out["ssrf_gate"] = _ssrf_gate(candidate_id, "", line_text, sink_line)
     out["type_juggling"] = _type_juggling(candidate_id, line_text)
     out["closure"] = _closure(candidate_id, source_text, line_text)
     out["chain_synth"] = _chain_synth(candidate_id, source_text, line_text)

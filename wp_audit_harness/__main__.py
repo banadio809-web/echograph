@@ -11,7 +11,7 @@ from typing import Sequence
 from cog5_agent.contracts import DEFAULT_PLUGIN_TOKEN_BUDGET, MAX_PLUGIN_TOKEN_BUDGET
 
 from .pipeline import STAGES, PipelineConfig, run_pipeline
-from .scan_modes import ScanModeConfig, get_scan_mode, list_scan_modes, scan_mode_choices
+from .scan_modes import ALL_ENV_FLAGS, KNOWN_ENV_FLAGS, ScanModeConfig, apply_env_flags, get_scan_mode, list_scan_modes, scan_mode_choices
 
 
 def _parse_token_budget(value: str) -> int:
@@ -74,7 +74,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--triage-mode",
         choices=["mock", "real"],
-        default="mock",
+        default="real",
         help="Cog 5 triage: mock (pattern hints) or real (reachability + "
         "dedupe caches + eligibility merge, fail-closed).",
     )
@@ -155,6 +155,12 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Enable the EchoGraph options-update scanner (Cog4.5 feed into Cog 4/Cog5).",
     )
+    parser.add_argument("--echograph-lab-base-url", default=None,
+        help="Local lab base URL for the Echograph differential (both lab flags required).")
+    parser.add_argument("--echograph-lab-events", type=Path, default=None,
+        help="Lab events JSONL path for the Echograph differential.")
+    parser.add_argument("--echograph-lab-ledger", type=Path, default=None,
+        help="Provenance ledger path for the Echograph differential.")
     parser.add_argument(
         "--run-php-worker",
         action="store_true",
@@ -214,6 +220,11 @@ def build_parser() -> argparse.ArgumentParser:
                         help="Static scanner findings.ndjson to join with exposure labels.")
     parser.add_argument("--echospider-container", default="eglab-wordpress-1",
                         help="WordPress lab Docker container name.")
+    parser.add_argument("--enable-env-flag", action="append", default=[], metavar="WP_AUDIT_*",
+                        help="Enable a WP_AUDIT_* feature flag without raw env (repeatable). "
+                             "See --list-env-flags. Analysis is silently weaker with flags off.")
+    parser.add_argument("--list-env-flags", action="store_true", default=False,
+                        help="List all WP_AUDIT_* feature flags grouped by cog and exit.")
     parser.add_argument("--echospider-roles", default="anonymous,subscriber,administrator",
                         help="Comma-separated roles to crawl.")
     return parser
@@ -228,6 +239,24 @@ def main(argv: Sequence[str] | None = None) -> int:
             desc = list_scan_modes()[name]
             print(f"  {name}: {desc}")
         return 0
+
+    if getattr(args, "list_env_flags", False):
+        for cog, flags in KNOWN_ENV_FLAGS.items():
+            print(f"[{cog}]")
+            for flag in flags:
+                print(f"  {flag}")
+        return 0
+
+    # Apply scan-mode env flags + explicit --enable-env-flag (before pipeline).
+    _env_flags: list[str] = []
+    if args.scan_mode:
+        _env_flags.extend(get_scan_mode(args.scan_mode).env_flags)
+    _env_flags.extend(getattr(args, "enable_env_flag", []) or [])
+    if _env_flags:
+        unknown_flags = [f for f in _env_flags if f not in ALL_ENV_FLAGS]
+        if unknown_flags:
+            parser.error(f"unknown WP_AUDIT_* env flag(s): {', '.join(sorted(set(unknown_flags)))}")
+        apply_env_flags(_env_flags)
 
     if not args.plugin_zip and not args.plugin_dir:
         parser.error("one of the arguments --plugin-zip --plugin-dir is required")
@@ -257,6 +286,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         run_phpstan=scan_cfg.run_phpstan if scan_cfg else bool(args.run_phpstan),
         run_php_worker=scan_cfg.run_php_worker if scan_cfg else bool(args.run_php_worker),
         run_echograph=scan_cfg.run_echograph if scan_cfg else bool(args.run_echograph),
+        echograph_lab_base_url=getattr(args, "echograph_lab_base_url", None),
+        echograph_lab_events_path=getattr(args, "echograph_lab_events", None),
+        echograph_lab_ledger_path=getattr(args, "echograph_lab_ledger", None),
         opengrep_full_sweep=bool(args.opengrep_full_sweep),
         incremental=bool(args.incremental),
         wordfence_cache=args.wordfence_cache,
@@ -284,6 +316,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         echospider_findings=args.echospider_findings,
         echospider_container=args.echospider_container,
         echospider_roles=tuple(r.strip() for r in str(args.echospider_roles).split(",") if r.strip()),
+        env_flags=tuple(dict.fromkeys(_env_flags)),
     )
 
     if args.triage_mode == "mock":

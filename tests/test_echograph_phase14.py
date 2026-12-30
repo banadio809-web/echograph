@@ -4,7 +4,7 @@ import unittest
 
 from wp_audit_harness.echograph.candidates import scan_plugin
 from wp_audit_harness.echograph.scope import scope_record
-from wp_audit_harness.echograph.triage import allowlist_sites
+from wp_audit_harness.echograph.candidate_extractor import allowlist_sites
 
 MAIN = """<?php
 add_action('admin_post_ai_use', array('AI', 'handle_use'));

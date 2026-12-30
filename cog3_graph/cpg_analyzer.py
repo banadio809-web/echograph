@@ -34,106 +34,22 @@ from typing import Any
 # Sources, Sinks, and Sanitizers (Section 3.3)
 # ---------------------------------------------------------------------------
 
-SERVER_LOW_SOURCES = frozenset({"_GET", "_POST", "_REQUEST", "_FILES", "_COOKIE"})
-CLIENT_LOW_SOURCES = frozenset({"_GET", "_POST", "_REQUEST"})
-
 # WordPress security invariants:
 # - is_admin() only checks request context (/wp-admin/), never auth/authz.
 # - intval()/absint() clear injection taint, never IDOR resource-selection taint.
-NON_AUTH_GATE_FUNCTIONS = frozenset({"is_admin", "is_network_admin", "is_user_admin"})
-IDOR_CLASSES = frozenset({"idor", "broken_access_control", "arbitrary_file_deletion"})
+# Single policy plane: source/sink/sanitizer patterns live in
+# policies/echograph/pattern_policies.json (schema-validated at load).
+from policies.constants import SERVER_LOW_SOURCES, CLIENT_LOW_SOURCES
+from policies.constants import NON_AUTH_GATE_FUNCTIONS, IDOR_CLASSES
 
 _SUPERGLOBAL_RE = re.compile(
     r"\$(_GET|_POST|_REQUEST|_FILES|_COOKIE|_SERVER)(?:\s*\[\s*['\"]([^'\"]+)['\"]\s*\])?"
 )
 
-_SINK_PATTERNS: dict[str, re.Pattern[str]] = {
-    "sql_injection": re.compile(
-        r"(?:\$wpdb\s*->\s*(?:query|get_results|get_var|get_row)|\b(?:mysql_query|pg_query|sqlite_query))\s*\(",
-        re.IGNORECASE,
-    ),
-    "command_injection": re.compile(
-        r"\b(?:exec|shell_exec|system|passthru|popen)\s*\(",
-        re.IGNORECASE,
-    ),
-    "code_injection": re.compile(r"\beval\s*\(", re.IGNORECASE),
-    "local_file_inclusion": re.compile(
-        r"(?<![\$a-zA-Z0-9_>])\b(?:include|include_once|require|require_once)\b",
-        re.IGNORECASE,
-    ),
-    "file_io": re.compile(r"\bfopen\s*\(", re.IGNORECASE),
-    "arbitrary_file_read": re.compile(
-        r"\b(?:readfile|file_get_contents|fopen)\s*\(", re.IGNORECASE
-    ),
-    "arbitrary_file_deletion": re.compile(
-        r"\b(?:unlink|wp_delete_file)\s*\(", re.IGNORECASE
-    ),
-    "arbitrary_file_upload": re.compile(
-        r"\b(?:move_uploaded_file|wp_handle_upload|wp_upload_bits|media_handle_upload)\s*\(",
-        re.IGNORECASE,
-    ),
-    "rce": re.compile(
-        r"\b(?:eval|assert|exec|shell_exec|system|passthru|proc_open|popen)\s*\(",
-        re.IGNORECASE,
-    ),
-    "auth_bypass": re.compile(
-        r"\b(?:wp_set_auth_cookie|wp_set_current_user)\s*\(", re.IGNORECASE
-    ),
-    "priv_esc": re.compile(
-        r"\b(?:wp_insert_user|wp_update_user|wp_create_user|add_cap|set_role)\s*\(",
-        re.IGNORECASE,
-    ),
-    "xss": re.compile(r"\b(?:echo|print|printf|vprintf)\b", re.IGNORECASE),
-    "session_fixation": re.compile(r"\bsetcookie\s*\(", re.IGNORECASE),
-    "unserialize": re.compile(r"\bunserialize\s*\(", re.IGNORECASE),
-    "arbitrary_options_update": re.compile(r"\bupdate_(?:site_)?option\s*\(", re.IGNORECASE),
-    "ssrf": re.compile(
-        r"\b(?:wp_remote_get|wp_remote_post|wp_remote_head|wp_remote_request|file_get_contents|fopen|curl_init)\s*\(",
-        re.IGNORECASE,
-    ),
-    "open_redirect": re.compile(
-        r"\b(?:wp_redirect|header)\s*\(",
-        re.IGNORECASE,
-    ),
-    "broken_access_control": re.compile(
-        r"\b(?:get_post|get_user_by|get_userdata|get_option|get_user_meta)\s*\(",
-        re.IGNORECASE,
-    ),
-    "privilege_escalation": re.compile(
-        r"\b(?:wp_insert_user|wp_update_user|wp_create_user|set_role|add_role)\s*\(",
-        re.IGNORECASE,
-    ),
-    "file_upload": re.compile(
-        r"\b(?:move_uploaded_file|wp_handle_upload|wp_upload_bits)\s*\(",
-        re.IGNORECASE,
-    ),
-    "header_injection": re.compile(
-        r"\b(?:wp_mail|mail|header)\s*\(",
-        re.IGNORECASE,
-    ),
-    "weak_crypto": re.compile(
-        r"\b(?:md5|sha1|uniqid|rand|mt_rand)\s*\(",
-        re.IGNORECASE,
-    ),
-    "csv_injection": re.compile(
-        r"\bfputcsv\s*\(",
-        re.IGNORECASE,
-    ),
-}
+from policies.constants import CPG_ANALYZER_SINK_PATTERNS as _SINK_PATTERNS
 
-_SANITIZERS_BY_CLASS = {
-    "sql_injection": re.compile(r"\b(esc_sql|prepare|wpdb->prepare|sanitize_sql_orderby|PDO::quote|mysqli_real_escape_string|addslashes|wpdb->esc_like|intval|absint)\b", re.I),
-    "xss": re.compile(r"\b(esc_html|esc_html__|esc_html_e|esc_attr|esc_attr__|esc_attr_e|esc_url|esc_url_raw|esc_js|wp_kses|wp_kses_post|wp_kses_allowed_html|sanitize_text_field|sanitize_textarea_field|sanitize_title)\b", re.I),
-    "path_traversal": re.compile(r"\b(realpath|basename|sanitize_file_name|wp_normalize_path|pathinfo)\b", re.I),
-    "command_injection": re.compile(r"\b(escapeshellarg|escapeshellcmd)\b", re.I),
-    "unserialize": re.compile(r"\ballowed_classes\s*=>\s*(false|\[\])\b", re.I),
-    "file_upload": re.compile(r"\b(wp_check_filetype|sanitize_file_name|get_allowed_mime_types|wp_handle_upload)\b", re.I),
-    "ssrf": re.compile(r"\b(wp_safe_remote_get|wp_safe_remote_post|filter_var.*FILTER_VALIDATE_URL|esc_url_raw)\b", re.I),
-    "template_injection": re.compile(r"\b(htmlspecialchars|htmlentities|strip_tags)\b", re.I),
-    "auth_bypass": re.compile(r"\b(current_user_can|is_user_logged_in|check_ajax_referer|wp_verify_nonce)\b", re.I),
-    "open_redirect": re.compile(r"\b(wp_safe_redirect|wp_validate_redirect)\b", re.I),
-    "csv_injection": re.compile(r"\b(fputcsv|str_getcsv)\b", re.I),
-}
+from policies.constants import CPG_ANALYZER_SANITIZERS as _SANITIZERS_BY_CLASS
+
 
 
 _VAR_RE = re.compile(r"\$([A-Za-z_][A-Za-z0-9_]*)")
@@ -539,9 +455,19 @@ def scan_workspace_cpg(
     *,
     rel_files: list[str] | None = None,
     vuln_classes: tuple[str, ...] | None = None,
+    php_texts: dict[str, str] | None = None,
 ) -> list[FlowPath]:
     """Run two-phase CPG backward taint traversal over PHP files in a workspace directory."""
     files: dict[str, str] = {}
+    if php_texts is not None:
+        for rel, text in php_texts.items():
+            parts = rel.replace("\\", "/").split("/")
+            if any(part in _EXCLUDED_DIRS for part in parts[:-1]):
+                continue
+            if rel_files is not None and rel not in rel_files:
+                continue
+            files[rel] = text
+        return trace_backward_flows(files, vuln_classes=vuln_classes)
     if rel_files is not None:
         paths = [(rel, workspace / rel) for rel in rel_files]
     else:

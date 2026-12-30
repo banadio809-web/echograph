@@ -101,7 +101,8 @@ def test_pipeline_records_flags_and_actor_lattice(tmp_path: Path, monkeypatch) -
     assert summary.counts.get("actor_lattice_entries") == 1
     manifest = json.loads(Path(summary.run_manifest_path).read_text(encoding="utf-8"))
     assert manifest["execution"]["actor_lattice_registration_solver"] is True
-    assert manifest["execution"]["guard_dominance_prover"] is False
+    # Item 2: the guard prover is default-on (opt out via env); the manifest records it.
+    assert manifest["execution"]["guard_dominance_prover"] is True
     assert manifest["execution"]["active_learning_triage_slice"] is False
 
 

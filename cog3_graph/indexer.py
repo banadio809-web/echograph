@@ -25,6 +25,17 @@ from .stub_generator import generate_entry_stubs
 from .tree_sitter_fallback import parse_tree_sitter_fallback, tree_sitter_php_version
 
 CONTRACT_PATH = Path(__file__).with_name("wp_stubs_contract.json")
+
+
+def _ast_cache_enabled() -> bool:
+    # Same flag that gates the sieve: zip_stream_sieve_ast_cache.
+    return os.environ.get("WP_AUDIT_ZIP_STREAM_SIEVE_AST_CACHE", "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _ast_parser_version(bridge_result: Any) -> str:
+    if bridge_result is not None and getattr(bridge_result, "parser", None):
+        return str(bridge_result.parser)
+    return "python-fallback-v1"
 PHP_BRIDGE_SCRIPT = Path(__file__).with_name("php_bridge") / "parse_plugin.php"
 PHP_BRIDGE_AUTOLOAD = Path(__file__).with_name("php_bridge") / "vendor" / "autoload.php"
 
@@ -643,6 +654,28 @@ class Cog3Indexer:
     ) -> Dict[str, Any]:
         source = source_bytes if source_bytes is not None else abs_path.read_bytes()
         code = source.decode("utf-8", errors="replace")
+        # WIRED 2026-12-29: AstCache consult (flagged, advisory only).
+        # Only a hash+parser-version-matched JSON hit short-circuits the
+        # live parse; any cache error falls through to the normal path.
+        _cache = None
+        if _ast_cache_enabled():
+            try:
+                from wp_audit_harness.cache.ast_cache import AstCache
+
+                _cache_root = os.environ.get("WP_AUDIT_AST_CACHE_DIR") or str(self.db_path.parent / "ast_cache")
+                _cache = AstCache(_cache_root)
+                _hit, _is_hit = _cache.lookup(
+                    hashlib.sha256(source).hexdigest(),
+                    parser_version=_ast_parser_version(bridge_result),
+                    stub_version="v1",
+                )
+                if _is_hit and isinstance(_hit, dict) and _hit.get("file") == rel_path and not (self.prefer_php_bridge and bridge_result is not None):
+                    _hit = dict(_hit)
+                    _hit["bridge_parser"] = str(_hit.get("bridge_parser") or "ast-cache")
+                    _hit["ast_cache_hit"] = True
+                    return _hit
+            except Exception:  # noqa: BLE001 - cache is advisory
+                _cache = None
         if worker is not None and bridge_result is None:
             bridge_result = worker.parse_file(
                 plugin_slug=plugin_slug,
@@ -675,7 +708,7 @@ class Cog3Indexer:
                     )
                     fallback, tree_sitter_status, tree_sitter_error = parse_tree_sitter_fallback(rel_path, source)
                     if fallback is None:
-                        fallback = parse_php_file_fallback(rel_path, code)
+                        fallback = parse_php_file_fallback(rel_path, code, source_bytes=source)
                         fallback["bridge_parser"] = "python-fallback-ast"
                     else:
                         fallback["bridge_parser"] = "tree-sitter-php+python-fallback-ast"
@@ -714,7 +747,7 @@ class Cog3Indexer:
             else:
                 fallback, tree_sitter_status, tree_sitter_error = None, "not_requested", None
             if fallback is None:
-                fallback = parse_php_file_fallback(rel_path, code)
+                fallback = parse_php_file_fallback(rel_path, code, source_bytes=source)
                 fallback["bridge_parser"] = "python-fallback-ast"
             else:
                 fallback["bridge_parser"] = "tree-sitter-php+python-fallback-ast"
@@ -740,7 +773,7 @@ class Cog3Indexer:
                 else []
             )
             return fallback
-        return parse_php_file_fallback(rel_path, code)
+        return parse_php_file_fallback(rel_path, code, source_bytes=source)
 
     def _record_bridge_file_error(self, path: str, code: str, message: str, stderr: str = "") -> None:
         with self._bridge_error_lock:
@@ -1006,6 +1039,21 @@ class Cog3Indexer:
                     plugin_slug=slug,
                     plugin_version=version,
                 )
+                if _ast_cache_enabled() and isinstance(parsed, dict) and not parsed.get("ast_cache_hit"):
+                    try:
+                        from wp_audit_harness.cache.ast_cache import AstCache
+
+                        _src = task["source_bytes"]
+                        _croot = os.environ.get("WP_AUDIT_AST_CACHE_DIR") or str(self.db_path.parent / "ast_cache")
+                        with AstCache(_croot) as _cache:
+                            _cache.get_or_parse(
+                                _src,
+                                lambda _b, _p=parsed: _p,
+                                parser_version=_ast_parser_version(bridge_result),
+                                stub_version="v1",
+                            )
+                    except Exception:  # noqa: BLE001 - cache is advisory
+                        pass
                 if parsed.get("bridge_status") == "partial":
                     result.bridge_partial_files += 1
                 if parsed.get("bridge_parser") == "tree-sitter-php+python-fallback-ast":

@@ -67,7 +67,7 @@ def test_fingerprint_change_forces_full_sweep_and_reopens_killed_candidates(tmp_
     monkeypatch.setattr(cog4_pipeline, "_fingerprint_components", changed_components)
     scan_scopes = []
 
-    def no_candidates(workspace, *, eligible_classes, rel_files, wordfence_decjan_mode):
+    def no_candidates(workspace, *, eligible_classes, rel_files, wordfence_decjan_mode, php_texts=None):
         scan_scopes.append(rel_files)
         return []
 

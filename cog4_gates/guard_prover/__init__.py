@@ -40,7 +40,10 @@ _SINK_FUNCS = (
 
 
 def feature_enabled() -> bool:
-    return os.environ.get(FLAG_ENV, "").strip().lower() in {"1", "true", "yes", "on"}
+    # Default ON: the prover is on the Cog4 kill path (attached before
+    # evaluate_all_gates in cog4_gates.pipeline). Set
+    # WP_AUDIT_GUARD_DOMINANCE_PROVER=0 to opt out explicitly.
+    return os.environ.get(FLAG_ENV, "1").strip().lower() not in {"0", "false", "no", "off"}
 
 
 def _sha256(text: str) -> str:

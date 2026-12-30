@@ -33,14 +33,28 @@ from .obligations import (
     obligation_status,
 )
 from .closure import ClosureResult, close_from_lab_results
-from .patchstack_scope import evaluate_scope, patchstack_xp
-from .patchstack_submission import PatchstackSubmission, build_patchstack_submission, make_evidence_zip
-from .wordfence_scope import (
-    evaluate_wordfence,
+from .lab_receipts import (
+    ALG_ED25519,
+    ALG_HMAC,
+    ReceiptVerifier,
+    keyring_from_env,
+    sign_result_receipt,
+)
+from .batch import run_batch as run_echospider_batch
+from .http_probe import probe_plugin, run_fast_batch
+# Scope/policy/submission builders moved to canonical Cog6 scope engine; re-exported for compatibility.
+from cog6_export.scope_engine import (
+    PatchstackSubmission,
+    WordfenceSubmission,
+    build_patchstack_submission,
+    build_wordfence_submission,
+    evaluate_patchstack_policy as evaluate_scope,
+    evaluate_wordfence_policy as evaluate_wordfence,
     evaluate_wordfence_researcher,
     in_wordfence_slowdown,
+    make_evidence_zip,
+    patchstack_xp,
 )
-from .wordfence_submission import WordfenceSubmission, build_wordfence_submission
 
 __all__ = [
     "NODE_KINDS",
@@ -62,6 +76,11 @@ __all__ = [
     "obligation_status",
     "ClosureResult",
     "close_from_lab_results",
+    "ALG_ED25519",
+    "ALG_HMAC",
+    "ReceiptVerifier",
+    "keyring_from_env",
+    "sign_result_receipt",
     "evaluate_scope",
     "patchstack_xp",
     "PatchstackSubmission",
@@ -72,4 +91,7 @@ __all__ = [
     "in_wordfence_slowdown",
     "WordfenceSubmission",
     "build_wordfence_submission",
+    "probe_plugin",
+    "run_fast_batch",
+    "run_echospider_batch",
 ]

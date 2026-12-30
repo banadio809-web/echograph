@@ -55,6 +55,16 @@ class EchoSpiderConfig:
     container: str = "eglab-wordpress-1"
     plugin_zip: Path | None = None
     findings_path: Path | None = None
+    # Optional isolated-lab results (JSON list or {"results": [...]}) used for
+    # closure. When supplied, obligations are passed through
+    # close_from_lab_results and closure.json is written; promotion to
+    # verified still requires a receipt + explicit subject match.
+    lab_results_path: Path | None = None
+    lab_bindings: tuple[Mapping[str, str], ...] = ()
+    # Trusted lab receipt keyring {key_id: material}; None -> ECHOLAB_KEY_* env.
+    # Without trusted keys, closure fails closed (no verified promotions).
+    lab_trusted_keys: Mapping[str, str] | None = None
+    lab_max_receipt_age_seconds: int | None = None
     node_bin: str = "node"
 
 
@@ -112,21 +122,40 @@ def classify_lab_failure(stage: str, output: str) -> dict[str, Any]:
 
 
 def candidate_matches_label(candidate: Mapping[str, Any], label: Mapping[str, Any]) -> bool:
+    """Exact-token handler match between a static candidate and a label.
+
+    The candidate's entrypoint id/callback must equal the label's ajax
+    action (optionally wp_ajax_-prefixed) as a whole token. The previous
+    substring test ("save" in any id) joined unrelated candidates.
+    """
     entry = candidate.get("entrypoint") or {}
-    tokens = []
-    tokens.append(str(entry.get("id") or ""))
-    tokens.append(str(entry.get("callback") or ""))
-    action = str(label.get("ajax_action") or "")
-    handler = str(label.get("handler") or "")
-    target = action
-    if handler.startswith("wp_ajax_"):
-        target = handler[len("wp_ajax_"):]
+    action = str(label.get("ajax_action") or "").strip()
+    handler = str(label.get("handler") or "").strip()
+    targets = {action} if action else set()
+    if handler:
+        targets.add(handler)
+        if handler.startswith("wp_ajax_nopriv_"):
+            targets.add(handler[len("wp_ajax_nopriv_"):])
+            targets.add("wp_ajax_" + handler[len("wp_ajax_nopriv_"):])
+        elif handler.startswith("wp_ajax_"):
+            targets.add(handler[len("wp_ajax_"):])
+    if not targets:
+        return False
+    tokens = {
+        str(entry.get("id") or "").strip(),
+        str(entry.get("callback") or "").strip(),
+    }
+    tokens.discard("")
     for token in tokens:
-        if not token:
-            continue
-        if action and action in token:
+        if token in targets:
             return True
-        if target and target in token:
+        # id may itself be the full hook name or a bare action
+        bare = token
+        for prefix in ("wp_ajax_nopriv_", "wp_ajax_"):
+            if bare.startswith(prefix):
+                bare = bare[len(prefix):]
+                break
+        if bare in targets:
             return True
     return False
 
@@ -235,6 +264,39 @@ def _write_jsonl(path: Path, records: Iterable[Mapping[str, Any]]) -> None:
     with path.open("w", encoding="utf-8") as fh:
         for record in records:
             fh.write(json.dumps(record, sort_keys=True) + "\n")
+
+
+def _specs_for_labels(labels, static_candidates) -> list[ObligationSpec]:
+    """Rebuild the ObligationSpecs join_labels_with_static would emit."""
+    specs: list[ObligationSpec] = []
+    for label in labels:
+        matches = [c for c in static_candidates
+                   if candidate_matches_label(c, label)]
+        specs.append(_obligation_for_label(
+            str(label.get("plugin_slug") or ""),
+            str(label.get("plugin_version") or ""),
+            label, matches[0] if matches else None))
+    return specs
+
+
+def _bindings_for_lab(lab_results, specs, explicit_bindings=()):
+    """Explicit bindings win; otherwise bind by subject fingerprint match."""
+    from .closure import _lab_subject_fingerprint, _spec_fingerprint
+    bindings = [dict(b) for b in explicit_bindings]
+    bound = {str(b.get("lab_id") or "") for b in bindings}
+    spec_by_fp = {}
+    for spec in specs:
+        spec_by_fp.setdefault(_spec_fingerprint(spec), spec)
+    for index, result in enumerate(lab_results):
+        lab_id = str(result.get("lab_id") or f"result[{index}]")
+        if lab_id in bound:
+            continue
+        spec = spec_by_fp.get(_lab_subject_fingerprint(result))
+        if spec is not None:
+            bindings.append({"lab_id": lab_id,
+                             "obligation_id": spec.obligation_id})
+            bound.add(lab_id)
+    return bindings
 
 
 def run_echospider_pipeline(config: EchoSpiderConfig) -> EchoSpiderResult:
@@ -433,6 +495,30 @@ def run_echospider_pipeline(config: EchoSpiderConfig) -> EchoSpiderResult:
 
     static_candidates, unknown = _load_static_candidates(config.findings_path)
     joined, obligations = join_labels_with_static(labels, static_candidates)
+    # Optional closure: bind supplied isolated-lab results to the obligations
+    # above. Only runs when lab results are explicitly provided; obligations
+    # written WITHOUT closure remain candidate signals.
+    closure_summary: dict[str, Any] | None = None
+    if config.lab_results_path is not None and Path(config.lab_results_path).is_file():
+        try:
+            from .closure import close_from_lab_results
+            raw_lab = json.loads(Path(config.lab_results_path).read_text(encoding="utf-8"))
+            lab_list = raw_lab.get("results") if isinstance(raw_lab, dict) else raw_lab
+            if isinstance(lab_list, list) and lab_list:
+                specs = _specs_for_labels(labels, static_candidates)
+                bindings = _bindings_for_lab(lab_list, specs, config.lab_bindings)
+                _graph, _records, closure = close_from_lab_results(
+                    lab_list, specs, bindings,
+                    trusted_keys=config.lab_trusted_keys,
+                    max_receipt_age_seconds=config.lab_max_receipt_age_seconds)
+                closure_summary = dict(closure.summary)
+                closure_path = out_dir / "closure.json"
+                closure_path.write_text(
+                    json.dumps(closure.to_dict(), indent=2, sort_keys=True) + "\n",
+                    encoding="utf-8")
+                artifacts["closure"] = str(closure_path)
+        except Exception as exc:  # closure failure must not lose artifacts
+            closure_summary = {"error": "%s: %s" % (type(exc).__name__, exc)}
     joined_path = out_dir / "joined_candidates.jsonl"
     obligations_path = out_dir / "obligations.jsonl"
     _write_jsonl(joined_path, joined)
@@ -453,6 +539,8 @@ def run_echospider_pipeline(config: EchoSpiderConfig) -> EchoSpiderResult:
         "static_candidates": len(static_candidates),
         "static_join_matches": sum(1 for j in joined if j.get("static_candidate_id")),
         "obligations": len(obligations),
+        "closure_verified": (closure_summary or {}).get("verified", 0),
+        "closure_refuted": (closure_summary or {}).get("refuted", 0),
         "unknown_static": unknown[:10],
     })
     summary_path = out_dir / "summary.json"
@@ -487,6 +575,10 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--container", default="eglab-wordpress-1")
     p.add_argument("--plugin-zip", default=None)
     p.add_argument("--findings", default=None)
+    p.add_argument("--lab-results", default=None,
+                   help="isolated-lab results JSON for closure (optional)")
+    p.add_argument("--lab-max-age-seconds", type=int, default=None,
+                   help="max lab receipt age in seconds (default 30 days)")
     return p
 
 
@@ -506,6 +598,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         container=args.container,
         plugin_zip=Path(args.plugin_zip) if args.plugin_zip else None,
         findings_path=Path(args.findings) if args.findings else None,
+        lab_results_path=Path(args.lab_results) if args.lab_results else None,
+        lab_max_receipt_age_seconds=args.lab_max_age_seconds,
         accounts_path=Path(args.accounts) if args.accounts else None,
     )
     if args.daemon:

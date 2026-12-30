@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wp-audit-harness.invalid/schemas/policy_manifest.schema.json",
+  "title": "Policy manifest (registry of policy files, schemas, and loaders)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "policies"],
+  "properties": {
+    "schema_version": {"type": "string", "const": "1.0.0"},
+    "policies": {"type": "object", "minProperties": 1, "additionalProperties": {
+      "type": "object", "additionalProperties": false,
+      "required": ["file", "schema", "loader"],
+      "properties": {
+        "file": {"type": "string", "minLength": 1},
+        "schema": {"type": "string", "minLength": 1},
+        "loader": {"type": "string", "minLength": 1}
+      }}}
+  }
+}

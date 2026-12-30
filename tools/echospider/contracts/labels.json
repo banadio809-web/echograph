@@ -1,14 +1,64 @@
 {
   "schema_version": "1.0.0",
+  "$comment": "Label taxonomy mirrored from cog7_seven.echospider label kinds + obligations. enforced minimum_actor/roles parity by tests/test_echospider_contracts.py.",
+  "label_kinds": [
+    "subscriber_visible_nonce_on_admin_action"
+  ],
+  "signal_levels": [
+    "candidate"
+  ],
   "entrypoint_types": [
-    "form_submit", "ajax_call", "rest_request", "admin_ajax", "click",
-    "settings_toggle", "wizard_step", "upload", "cron_trigger", "shortcode", "block"
+    "form_submit",
+    "ajax_call",
+    "rest_request",
+    "admin_ajax",
+    "click",
+    "settings_toggle",
+    "wizard_step",
+    "upload",
+    "cron_trigger",
+    "shortcode",
+    "block"
   ],
   "minimum_actor": [
-    "anonymous", "subscriber", "contributor", "author", "editor", "administrator"
+    "anonymous",
+    "subscriber",
+    "contributor",
+    "author",
+    "editor",
+    "administrator",
+    "customer",
+    "shop_manager"
   ],
-  "effect_classes": ["read", "write", "delete", "upload", "money", "auth", "config"],
-  "data_sensitivity": ["public", "internal", "user", "pii", "secret", "money", "file"],
-  "capabilities": ["nonce_required", "capability_gated", "state_changing", "destructive"],
-  "coverage_stages": ["registered", "observed", "interacted", "proven"]
+  "custom_role_pattern": "^custom:[a-z0-9][a-z0-9_-]{0,62}$",
+  "effect_classes": [
+    "read",
+    "write",
+    "delete",
+    "upload",
+    "money",
+    "auth",
+    "config"
+  ],
+  "data_sensitivity": [
+    "public",
+    "internal",
+    "user",
+    "pii",
+    "secret",
+    "money",
+    "file"
+  ],
+  "capabilities": [
+    "nonce_required",
+    "capability_gated",
+    "state_changing",
+    "destructive"
+  ],
+  "coverage_stages": [
+    "registered",
+    "observed",
+    "interacted",
+    "proven"
+  ]
 }

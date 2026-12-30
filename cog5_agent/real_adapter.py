@@ -28,7 +28,7 @@ import threading
 from typing import Any
 
 from .contracts import DISPROOF_CHECKS
-from .dedupe import DedupeChecker, DedupeQuery
+from cog6_export.dedupe import DedupeChecker, DedupeQuery
 from .eligibility_merge import MergedEligibility, merge_eligibility
 from .pattern_adapter import _iter_slice_lines, _sink_citation
 from .primitives import Cog5Primitives
@@ -228,7 +228,10 @@ class RealTriageAdapter:
                     str(k) for k in (path_summary.get("annotations") or {}).get("keywords", [])
                 ) + (str(path_summary.get("sink_symbol", "")),),
             ))
-            dedupe_status = verdict.status
+            # One dedupe vocabulary (item 3): Cog5 and Cog6 both key on the
+            # canonical DedupeVerdict values; short status kept for reports.
+            _canonical = getattr(verdict, "verdict", None)
+            dedupe_status = (getattr(_canonical, "value", None) or verdict.status)
             dedupe_detail = "; ".join(
                 f"{s.source}={s.status}" + (f" ({s.detail})" if s.detail else "")
                 for s in verdict.sources
@@ -258,6 +261,18 @@ class RealTriageAdapter:
                 reasons.append(f"dedupe: {dedupe_detail}")
             raise self._park(path_id, merged.disposition, reasons, reach)
 
+        # Item 6: dynamic verdicts feed static. A refuted lab differential
+        # (or Cog7 closure refutation carried in annotations) parks the
+        # survivor with citation; a confirmed one boosts confidence and is
+        # cited in the rationale. Unknown/inconclusive changes nothing.
+        _ann = path_summary.get("annotations") or {}
+        _dyn = str(_ann.get("echograph_dynamic_verdict") or _ann.get("dynamic_verdict") or "").lower()
+        _hyp = str(_ann.get("hypothesis_id") or "")
+        _receipt = _ann.get("echograph_lab_receipt")
+        if _dyn == "refuted":
+            raise self._park(path_id, "REVIEW",
+                             ["dynamic refutation: lab differential refuted_candidate"
+                              + ((" for hypothesis " + _hyp) if _hyp else "")], reach)
         citations = self._citations(path_summary, slice_result, lines)
         if not citations:
             raise self._park(path_id, "REVIEW", ["no citable entry/sink line in slice"], reach)
@@ -283,15 +298,34 @@ class RealTriageAdapter:
             f"Gates: {gate_summary}. Programs: {programs}. "
             f"Dedupe: {dedupe_status or 'not checked'}"
             + (f" ({dedupe_detail})" if dedupe_detail else "")
-            + ". Static-only; local lab confirmation still required before any filing."
+            + ((". Lab differential CONFIRMED"
+                + ((" for hypothesis " + _hyp) if _hyp else "")
+                + "; local lab receipt attached.")
+               if _dyn == "confirmed"
+               else ". Static-only; local lab confirmation still required before any filing.")
         )
+        _poc_text = ""
+        _poc_env = ""
+        if isinstance(_receipt, dict):
+            _poc_text = str(_receipt.get("poc_text") or "")
+            _poc_env = str(_receipt.get("poc_environment") or "")
+            if not _poc_text and _receipt.get("runs"):
+                _poc_text = "\n".join(str(r.get("variant","")) + " " + str(r.get("parameter","")) + " status=" + str(r.get("status","")) + " token=" + str(r.get("token","")) for r in _receipt.get("runs") or [] if isinstance(r, dict))
+            if not _poc_env and _receipt.get("template"):
+                _poc_env = "lab template=" + str((_receipt.get("template") or {}).get("path","")) + " method=" + str((_receipt.get("template") or {}).get("method",""))
         return {"tool": "emit_finding", "payload": {
             "path_id": path_id,
             "verdict": "SURVIVOR",
             "vuln_class": vuln_class,
             "auth_context": reach.min_role,
-            "confidence": 0.85 if dedupe_status == "CLEAR" and merged.programs else 0.7,
+            "confidence": (0.95 if _dyn == "confirmed"
+                         else 0.85 if dedupe_status == "DEDUPE_CLEAR" and merged.programs else 0.7),
             "disproof_checks": disproof,
+            "hypothesis_id": _hyp,
+            "dynamic_verdict": _dyn or "unknown",
+            "lab_receipt": _receipt,
+            "poc_text": _poc_text,
+            "poc_environment": _poc_env,
             "citations": citations,
             "rationale": rationale,
         }}

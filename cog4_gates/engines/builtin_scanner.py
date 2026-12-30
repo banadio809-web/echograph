@@ -387,6 +387,7 @@ def scan_workspace_builtin(
     eligible_classes: set[str] | None = None,
     rel_files: list[str] | None = None,
     wordfence_decjan_mode: bool = False,
+    php_texts: dict[str, str] | None = None,
 ) -> list[CandidatePath]:
     """Scan PHP source files and emit deterministic candidate paths.
 
@@ -413,10 +414,17 @@ def scan_workspace_builtin(
     found: list[CandidatePath] = []
     for path in files:
         rel = canonicalize_path(path.relative_to(root).as_posix())
-        try:
-            source = path.read_text(encoding="utf-8", errors="replace")
-        except OSError:
-            continue
+        # Item 7: shared in-memory text when supplied (keyed by raw rel).
+        _raw_rel = path.relative_to(root).as_posix()
+        if php_texts is not None and _raw_rel in php_texts:
+            source = php_texts[_raw_rel]
+        elif php_texts is not None and rel in php_texts:
+            source = php_texts[rel]
+        else:
+            try:
+                source = path.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                continue
         found.extend(
             _scan_file(source, rel, eligible_classes, wordfence_decjan_mode)
         )

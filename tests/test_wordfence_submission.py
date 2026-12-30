@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from cog7_seven.wordfence_submission import build_wordfence_submission
+from cog6_export.scope_engine.wordfence_submission import build_wordfence_submission
 
 
 def _valid_candidate(**overrides):

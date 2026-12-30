@@ -25,9 +25,8 @@ from typing import Any
 from .events import StageTimer
 from .models import normalize_plugin_slug
 
-OPTION_SINKS = ("update_option", "add_option",
-                "update_site_option", "add_site_option",
-                "update_network_option", "add_network_option")
+from policies.constants import OPTION_SINKS
+from policies.constants import CANDIDATES_SANITIZERS as SANITIZERS
 SOURCE_RE = re.compile(
     r"\$_(POST|GET|REQUEST|COOKIE|FILES)\s*"
     r"(?:\[\s*['\"]([^'\"]+)['\"]\s*\])?")
@@ -35,10 +34,6 @@ REST_SOURCE_RE = re.compile(
     r"->\s*(get_param|get_json_params|get_body_params|"
     r"get_params)\s*\(\s*(?:['\"]([^'\"]+)['\"])?")
 INPUT_RE = re.compile(r"php://input")
-SANITIZERS = ("sanitize_text_field", "sanitize_key",
-              "sanitize_title", "sanitize_email", "absint",
-              "intval", "floatval", "esc_html", "esc_attr",
-              "esc_url_raw", "wp_kses_post", "sanitize_textarea_field")
 SKIP_DIRS = ("/vendor/", "/node_modules/", "/tests/",
              "/test/", "/languages/")
 MAX_PHP_BYTES = 2_000_000

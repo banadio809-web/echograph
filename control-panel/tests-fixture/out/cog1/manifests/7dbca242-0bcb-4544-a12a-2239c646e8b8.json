@@ -1,0 +1,22 @@
+{
+  "active_installs_live": null,
+  "excluded_paths": [],
+  "included_php_files": [
+    {
+      "path": "demo-plugin.php",
+      "sha256": "aaa25c885e067adc288f8ff11091cfe6708832b55efb85047a8754389d7f52f5",
+      "size_bytes": 419
+    }
+  ],
+  "last_updated": null,
+  "main_plugin_file": "demo-plugin.php",
+  "plugin_name": "EchoGraph Demo Fixture",
+  "schema_version": "1.0.0",
+  "slug": "echograph-demo-fixture",
+  "vendor_hashes": [],
+  "version": "1.0.0",
+  "warnings": [],
+  "workspace_path": "C:\\Users\\ACER\\Downloads\\wp-audit-harness-complete-2026-12-20\\wp-audit-harness-v2\\EchoGraph\\control-panel\\tests-fixture\\out\\cog1\\workspaces\\echograph-demo-fixture-1.0.0-9e7ec421e359ceb8",
+  "wp_org_listed": false,
+  "zip_sha256": null
+}

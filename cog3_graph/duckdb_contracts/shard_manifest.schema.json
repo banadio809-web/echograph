@@ -73,7 +73,7 @@
         "properties": {
           "table": {
             "type": "string",
-            "pattern": "^(meta|corpus|graph|analysis|runtime|intel|feedback|serving)\\\\.[a-z_]+$"
+            "pattern": "^(meta|corpus|graph|analysis|runtime|intel|feedback|serving)\\.[a-z_]+$"
           },
           "path": {
             "type": "string",

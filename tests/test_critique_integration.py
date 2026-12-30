@@ -8,7 +8,7 @@ from wp_audit_harness.echograph.decision import (
     InMemoryKnownIndex, collapse_root_causes, known_check, route_group,
     ScopeRule, score_group, correlate_components,
 )
-from wp_audit_harness.echograph.prover import (
+from wp_audit_harness.echograph.recipe import (
     extract_recipe, judge, advance_step, oracle_for_class,
 )
 from wp_audit_harness.echograph.lifecycle import (
@@ -16,8 +16,9 @@ from wp_audit_harness.echograph.lifecycle import (
 )
 from wp_audit_harness.echograph.coverage import attribute_events, classify_failure
 from wp_audit_harness.echograph.feedback import TriageLabel, precision_by, calibration
-from wp_audit_harness.echograph.variant_miner import (
-    extract_patch_pattern, variant_groups_for_guards, evidence_merge,
+from wp_audit_harness.variant_miner import (
+    extract_patch_pattern, variant_groups_for_guards,
+    echograph_evidence_merge as evidence_merge,
 )
 
 
@@ -123,9 +124,11 @@ class CoverageFeedbackVariantTests(unittest.TestCase):
         self.assertEqual(attribute_events(base, tgt), [{"kind": "ajax", "path": "/b"}])
 
     def test_failure_taxonomy(self):
-        self.assertEqual(classify_failure(crashed=True), "launch_crash")
-        self.assertEqual(classify_failure(timed_out=True), "cog3_timeout")
-        self.assertEqual(classify_failure("Fatal error: Class 'X' not found"), "missing_dependency")
+        # Canonical EchoSpider/pipeline taxonomy (see coverage.py docstring);
+        # legacy names remain available via canonical_failure().
+        self.assertEqual(classify_failure(crashed=True), "worker_failed")
+        self.assertEqual(classify_failure(timed_out=True), "resource_limit")
+        self.assertEqual(classify_failure("Fatal error: Class 'X' not found"), "activation_fatal")
 
     def test_precision_and_calibration(self):
         labels = [TriageLabel("c1", "real", detector="d1", vuln_class="sqli"),

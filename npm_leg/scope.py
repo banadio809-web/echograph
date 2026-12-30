@@ -12,6 +12,7 @@ the form shows them.
 from __future__ import annotations
 
 import json
+from functools import lru_cache
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -69,7 +70,23 @@ class NpmScope:
         return None
 
 
+@lru_cache(maxsize=8)
+def _load_npm_scope_cached(path_str: str) -> NpmScope:
+    return _load_npm_scope_uncached(Path(path_str))
+
+
 def load_npm_scope(policy_path: Path | str | None = None) -> NpmScope:
+    # Default path (99% of calls, incl. per-candidate gate) is cached;
+    # explicit paths are cached too keyed by resolved absolute path.
+    _p = Path(policy_path) if policy_path is not None else _DEFAULT_POLICY
+    try:
+        _key = str(_p.resolve())
+    except OSError:
+        _key = str(_p)
+    return _load_npm_scope_cached(_key)
+
+
+def _load_npm_scope_uncached(policy_path: Path | str | None = None) -> NpmScope:
     """Load and strictly validate the exact-110 npm scope policy.
 
     Fail-closed: any count/duplication/family inconsistency raises
@@ -84,6 +101,16 @@ def load_npm_scope(policy_path: Path | str | None = None) -> NpmScope:
         raise NpmScopeError(f"npm scope policy corrupt: {path}: {exc}") from exc
     if not isinstance(raw, dict):
         raise NpmScopeError("npm scope policy root is not an object")
+    try:
+        from policies.loader import load_json_object as _plane_load_json_object
+        from policies.loader import validate_against_schema as _plane_validate
+        from policies.loader import default_schema_dir as _plane_schema_dir
+        _schema = _plane_load_json_object(
+            _plane_schema_dir() / "policies" / "npm_packages.schema.json",
+            "npm packages schema")
+        _plane_validate(raw, _schema, label="patchstack-npm-packages")
+    except Exception as exc:  # fail closed: typo'd key must not silently gate
+        raise NpmScopeError(f"npm scope policy failed schema validation: {exc}") from exc
     packages = raw.get("packages")
     if not isinstance(packages, list) or not all(
         isinstance(p, str) and p.strip() == p and p for p in packages

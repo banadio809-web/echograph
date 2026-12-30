@@ -14,7 +14,6 @@ interface Args {
   out: string;
   path: string;
   budgetMs: number;
-  interact: boolean;
   frontierFile?: string;
 }
 
@@ -66,7 +65,6 @@ function parseArgs(): Args {
     out: map["out"] || "events.jsonl",
     path: map["path"] || "/",
     budgetMs: Number(map["budget-ms"] || "60000"),
-    interact: map["interact"] === "1" || map["interact"] === "true",
     frontierFile: map["frontier-file"],
   };
 }
@@ -125,6 +123,81 @@ function sha256(value: string): string {
   return crypto.createHash("sha256").update(value).digest("hex");
 }
 
+function canonicalJSON(value: unknown): string {
+  if (value === null || value === undefined) return "null";
+  if (Array.isArray(value)) return "[" + value.map(canonicalJSON).join(",") + "]";
+  if (typeof value === "object") {
+    const keys = Object.keys(value as Record<string, unknown>).sort();
+    return "{" + keys.map((k) =>
+      JSON.stringify(k) + ":" +
+      canonicalJSON((value as Record<string, unknown>)[k])).join(",") + "}";
+  }
+  return JSON.stringify(value) ?? "null";
+}
+
+function eventSource(provenance: Record<string, unknown>): string {
+  return typeof provenance.source === "string" ? provenance.source : "";
+}
+
+function eventIdentityKey(event: EventRecord): string {
+  return [
+    event.plugin_slug, event.plugin_version, event.role, event.event_type,
+    event.fingerprint || "", sha256(canonicalJSON(event.data)),
+    eventSource(event.provenance),
+  ].join("\x00");
+}
+
+function mintEventID(
+  event: Pick<EventRecord, "plugin_slug" | "plugin_version" | "role" |
+    "event_type" | "data" | "provenance" | "fingerprint">,
+  occurrence: number
+): string {
+  return sha256(canonicalJSON({
+    plugin_slug: event.plugin_slug,
+    plugin_version: event.plugin_version,
+    role: event.role,
+    event_type: event.event_type,
+    fingerprint: event.fingerprint || "",
+    payload_hash: sha256(canonicalJSON(event.data)),
+    source: eventSource(event.provenance),
+    occurrence,
+  })).slice(0, 24);
+}
+
+// finalizeEventIDs assigns reproducible ids to a completed event slice by
+// sorting on the identity key (mirrors Python assign_event_ids / Go
+// finalizeEventIDs). seed carries counts from a prior stream file so
+// restarts/appends continue the occurrence sequence.
+function finalizeEventIDs(events: EventRecord[], seed = new Map<string, number>()): EventRecord[] {
+  const counts = new Map(seed);
+  const order = events.map((e, i) => ({ e, i }))
+    .sort((a, b) => {
+      const ka = eventIdentityKey(a.e), kb = eventIdentityKey(b.e);
+      return ka < kb ? -1 : ka > kb ? 1 : a.i - b.i;
+    });
+  for (const { e } of order) {
+    const key = eventIdentityKey(e);
+    const occurrence = counts.get(key) || 0;
+    e.event_id = mintEventID(e, occurrence);
+    counts.set(key, occurrence + 1);
+  }
+  return events;
+}
+
+function seedFromFile(path: string): Map<string, number> {
+  const counts = new Map<string, number>();
+  if (!fs.existsSync(path)) return counts;
+  for (const line of fs.readFileSync(path, "utf8").split("\n")) {
+    if (!line.trim()) continue;
+    try {
+      const e = JSON.parse(line) as EventRecord;
+      const k = eventIdentityKey(e);
+      counts.set(k, (counts.get(k) || 0) + 1);
+    } catch { /* skip malformed prior lines */ }
+  }
+  return counts;
+}
+
 function makeEvent(
   args: Args,
   eventType: string,
@@ -132,17 +205,11 @@ function makeEvent(
   provenance: Record<string, unknown>,
   fingerprint?: string
 ): EventRecord {
-  const stable = JSON.stringify({
-    plugin: args.plugin,
-    version: args.version,
-    role: args.role,
-    eventType,
-    data,
-    fingerprint: fingerprint || "",
-  });
+  // event_id is assigned at finalization (finalizeEventIDs) from the
+  // completed stream -- never from a process-local counter.
   return {
     schema_version: "1.0.0",
-    event_id: sha256(stable).slice(0, 24),
+    event_id: "",
     event_type: eventType,
     plugin_slug: args.plugin,
     plugin_version: args.version,
@@ -296,12 +363,59 @@ function emitPageObservations(
   return stateFingerprint;
 }
 
-async function main(): Promise<void> {
-  const args = parseArgs();
-  if (args.interact) {
-    throw new Error(
-      "interactive canaries require a per-attempt reset provider; standalone mode is disabled");
+
+function runSelfTest(): void {
+  const assert = (cond: boolean, msg: string) => {
+    if (!cond) throw new Error("self-test failed: " + msg);
+  };
+  assert(validRole("subscriber") && validRole("custom:manager"), "roles");
+  assert(!validRole("root") && !validRole("custom:bad role"), "bad roles");
+  assert(validateLocalBaseUrl("http://localhost:8089").hostname === "localhost", "sandbox ok");
+  for (const bad of ["https://example.com", "http://user:pass@localhost:8089", "http://localhost:8089/?x=1"]) {
+    let threw = false;
+    try { validateLocalBaseUrl(bad); } catch { threw = true; }
+    assert(threw, "reject " + bad);
   }
+  assert(localPath("/wp-admin/profile.php") === "/wp-admin/profile.php", "local path");
+  assert(localPath("/%252e%252e/admin") === null, "encoded traversal rejected");
+  assert(localPath("//evil.test/x") === null, "protocol-relative rejected");
+  assert(localPath("/a/../b") === null, "dotdot rejected");
+  const ev = makeEvent(
+    { baseUrl: "http://localhost:8089", role: "subscriber", plugin: "p",
+      version: "1", out: "x.jsonl", path: "/", budgetMs: 60000,
+   } as Args,
+    "state.observed", { path: "/" }, { source: "browser_worker" });
+  assert(ev.event_id === "" && ev.schema_version === "1.0.0", "ids assigned at finalization");
+  assert(ev.fingerprint === undefined, "no fingerprint when unset");
+  const ev2 = makeEvent(
+    { baseUrl: "http://localhost:8089", role: "subscriber", plugin: "p",
+      version: "1", out: "x.jsonl", path: "/", budgetMs: 60000 } as Args,
+    "state.observed", { path: "/" }, { source: "browser_worker" });
+  finalizeEventIDs([ev, ev2]);
+  assert(ev.event_id.length === 24 && ev.event_id !== ev2.event_id,
+    "duplicate observations get distinct occurrence ids after finalization");
+  assert(ev.event_id === mintEventID(ev, 0), "occurrence 0 mint matches");
+  console.log(JSON.stringify({ selfTest: "pass" }));
+}
+
+function runGolden(path: string): void {
+  const fx = JSON.parse(fs.readFileSync(path, "utf8"));
+  const events = fx.events as EventRecord[];
+  finalizeEventIDs(events);
+  const got = events.map((e) => e.event_id);
+  if (JSON.stringify(got) !== JSON.stringify(fx.expected_ids)) {
+    throw new Error("golden event ids mismatch: " + JSON.stringify(got));
+  }
+  process.stdout.write(JSON.stringify({ golden: "pass" }) + "\n");
+}
+
+async function main(): Promise<void> {
+  if (process.argv.includes("--self-test")) { runSelfTest(); return; }
+  const goldenIdx = process.argv.indexOf("--golden");
+  if (goldenIdx >= 0) { runGolden(process.argv[goldenIdx + 1]); return; }
+  const args = parseArgs();
+  // Interactive canary mode was removed: it required a per-attempt reset
+  // provider that does not exist; standalone interaction is not supported.
   const base = validateLocalBaseUrl(args.baseUrl);
   if (!validRole(args.role)) throw new Error("unsupported role identifier");
   if (!Number.isFinite(args.budgetMs) || args.budgetMs < 1000 ||
@@ -310,11 +424,16 @@ async function main(): Promise<void> {
   if (!startPath) throw new Error("start path must be a local relative path");
   const started = Date.now();
   const events: EventRecord[] = [];
+  const seed = seedFromFile(args.out);
   fs.writeFileSync(args.out, "", "utf8");
   const emit = (event: EventRecord): void => {
     if (events.length >= 2000) throw new Error("event count budget exceeded");
     events.push(event);
-    fs.appendFileSync(args.out, JSON.stringify(event) + "\n", "utf8");
+  };
+  const flushEvents = (): void => {
+    finalizeEventIDs(events, seed);
+    fs.writeFileSync(args.out, events.map((e) => JSON.stringify(e)).join("\n") +
+      (events.length ? "\n" : ""), "utf8");
   };
 
   const browser: Browser = await chromium.launch({ channel: "chrome", headless: true });
@@ -399,98 +518,6 @@ async function main(): Promise<void> {
         Math.min(args.budgetMs - (Date.now() - started), 10000)),
     });
     const extracted: any = await extractPage(page);
-    const stateFingerprint = firstPage.fingerprint;
-
-    if (args.interact) {
-      const formCount = (extracted.forms || []).length;
-      for (let fi = 0; fi < formCount; fi++) {
-        const form = extracted.forms[fi];
-        const fields = form.fields || [];
-        const actionValue = fields.find((f: any) => f.name === "action");
-        if (!actionValue) continue;
-        const formText = JSON.stringify(form).toLowerCase();
-        if (/delete|remove|reset|drop|truncate|destroy|uninstall/.test(formText)) {
-          emit(makeEvent(args, "state.observed", {
-            destructive_skipped: true,
-            form_id: form.id,
-            ajax_action: actionValue.value,
-          }, { source: "browser_worker", worker: `ts-playwright:${args.role}` }, stateFingerprint));
-          continue;
-        }
-        const canary = "ES_CANARY_" + crypto.randomBytes(3).toString("hex");
-        let interaction: any = { ok: false, status: 0, text: "" };
-        try {
-          interaction = await page.evaluate(
-            async ({ formIndex, canaryValue }) => {
-              const f = document.forms[formIndex] as HTMLFormElement;
-              if (!f) return { ok: false, status: 0, text: "" };
-              const textInputs = Array.from(
-                f.querySelectorAll("input[type=text], input:not([type]), textarea")
-              ) as Array<HTMLInputElement | HTMLTextAreaElement>;
-              for (const inp of textInputs) {
-                inp.value = canaryValue;
-              }
-              const fd = new FormData(f);
-              const resp = await fetch(f.action || window.location.href, {
-                method: (f.method || "post").toUpperCase(),
-                body: fd,
-                credentials: "same-origin",
-              });
-              let text = "";
-              if (resp.body) {
-                const reader = resp.body.getReader();
-                const decoder = new TextDecoder();
-                let bytes = 0;
-                while (true) {
-                  const chunk = await reader.read();
-                  if (chunk.done) break;
-                  bytes += chunk.value.byteLength;
-                  if (bytes > 65536) {
-                    await reader.cancel();
-                    break;
-                  }
-                  text += decoder.decode(chunk.value, {stream: true});
-                }
-                text = (text + decoder.decode()).slice(0, 800);
-              }
-              return { ok: true, status: resp.status, text };
-            },
-            { formIndex: fi, canaryValue: canary }
-          );
-        } catch (err) {
-          interaction = { ok: false, status: 0, text: String(err) };
-        }
-        emit(
-          makeEvent(
-            args,
-            "endpoint.called",
-            {
-              interaction: true,
-              form_id: form.id,
-              ajax_action: actionValue.value,
-              action: form.action,
-              status: interaction.status,
-              canary,
-              response_excerpt: interaction.text || "",
-            },
-            { source: "browser_worker", worker: `ts-playwright:${args.role}`, url: extracted.url },
-            stateFingerprint
-          )
-        );
-        if (interaction.text && String(interaction.text).includes(canary)) {
-          emit(
-            makeEvent(
-              args,
-              "canary.reflected",
-              { form_id: form.id, ajax_action: actionValue.value, canary },
-              { source: "browser_worker", worker: `ts-playwright:${args.role}`, url: extracted.url },
-              stateFingerprint
-            )
-          );
-        }
-      }
-    }
-
     for (const req of requests) {
       emit(
         makeEvent(
@@ -523,7 +550,7 @@ async function main(): Promise<void> {
       )
     );
 
-    fs.writeFileSync(args.out, events.map((e) => JSON.stringify(e)).join("\n") + "\n", "utf8");
+    flushEvents();
     process.stdout.write(
       JSON.stringify({
         ok: true,
@@ -539,6 +566,13 @@ async function main(): Promise<void> {
     await browser.close();
   }
 }
+
+// Exported for unit tests (ping --self-test); harmless in normal runs.
+export const __test = {
+  parseArgs, validRole, validateLocalBaseUrl, localPath, readFrontier,
+  sha256, makeEvent, canonicalJSON, mintEventID, finalizeEventIDs,
+  eventIdentityKey,
+};
 
 main().catch((err) => {
   process.stderr.write(String(err && err.stack ? err.stack : err) + "\n");

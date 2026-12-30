@@ -186,7 +186,8 @@ class TestCog2Engine(unittest.TestCase):
         bundle_missing = load_policy_bundle(self.policy_dir, as_of=as_of)
         dec_missing = evaluate_finding(manifest, finding, bundle_missing)
         self.assertEqual(dec_missing.mvdp_status, "MISSING")
-        self.assertEqual(dec_missing.decision, "PARK")
+        # Unknown routing evidence -> REVIEW, never default PARK.
+        self.assertEqual(dec_missing.decision, "REVIEW")
         self.assertTrue(any("FAIL_CLOSED" in r for r in dec_missing.reasons))
 
         # Corrupt cache.
@@ -195,7 +196,7 @@ class TestCog2Engine(unittest.TestCase):
         bundle_corrupt = load_policy_bundle(self.policy_dir, as_of=as_of)
         dec_corrupt = evaluate_finding(manifest, finding, bundle_corrupt)
         self.assertEqual(dec_corrupt.mvdp_status, "CORRUPT")
-        self.assertEqual(dec_corrupt.decision, "PARK")
+        self.assertEqual(dec_corrupt.decision, "REVIEW")
 
         # Stale cache (> 7 days old).
         self._write_mvdp_cache(
@@ -203,8 +204,9 @@ class TestCog2Engine(unittest.TestCase):
         )
         bundle_stale = load_policy_bundle(self.policy_dir, as_of=as_of)
         dec_stale = evaluate_finding(manifest, finding, bundle_stale)
-        self.assertEqual(dec_stale.mvdp_status, "STALE")
-        self.assertEqual(dec_stale.decision, "PARK")
+        self.assertEqual(dec_stale.mvdp_status, "STALE_LISTED")
+        self.assertTrue(any("MVDP_CACHE_STALE" in r for r in dec_stale.reasons))
+        self.assertEqual(dec_stale.decision, "REVIEW")
 
     def test_valid_mvdp_contributor_and_rejected_class(self) -> None:
         as_of = date(2026, 12, 19)

@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wp-audit-harness.invalid/schemas/policies/scope_sinks.schema.json",
+  "title": "EchoGraph scope sinks policy",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["policy", "window", "min_active_installs", "actors", "category_weight", "sensitive_options", "sinks"],
+  "properties": {
+    "policy": {"type": "string", "minLength": 1},
+    "window": {"type": "array", "items": {"type": "string", "minLength": 1}, "minItems": 2, "maxItems": 2},
+    "min_active_installs": {"type": "integer", "minimum": 0},
+    "actors": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}},
+    "category_weight": {"type": "object", "additionalProperties": {"type": "number"}},
+    "sensitive_options": {"type": "array", "items": {"type": "string", "minLength": 1}},
+    "sinks": {"type": "array", "minItems": 1, "items": {
+      "type": "object", "additionalProperties": false, "required": ["target", "category", "strength"],
+      "properties": {
+        "target": {"type": "string", "minLength": 1},
+        "category": {"type": "string", "minLength": 1},
+        "strength": {"type": "string", "minLength": 1}
+      }
+    }}
+  }
+}

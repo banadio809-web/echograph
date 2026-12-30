@@ -1,6 +1,6 @@
 """Advisory dual-program scope routing for Cog 6 packet drafts.
 
-Wires the standalone ``scope`` package (Wordfence / Patchstack evaluation,
+Wires the canonical ``cog6_export.scope_engine`` (Wordfence / Patchstack evaluation,
 exclusivity router, submission ledger) into Cog 6 without changing packet
 generation defaults: both drafts are still written when Cog 2 marks both
 programs eligible, and the routing decision is recorded in the summary so a
@@ -116,7 +116,7 @@ def evaluate_scope_routing(
     to a different program.
     """
     try:
-        from scope import (
+        from cog6_export.scope_engine import (
             Finding as ScopeFinding,
             Ledger,
             Plugin,
@@ -127,10 +127,10 @@ def evaluate_scope_routing(
             fingerprint,
             route,
         )
-    except Exception as exc:  # scope package not installed alongside cog6
+    except Exception as exc:  # scope engine not importable alongside cog6
         return {
             "status": "unavailable",
-            "reason": f"scope package not importable: {exc}",
+            "reason": f"scope engine not importable: {exc}",
             "blocked_programs": [],
         }
 

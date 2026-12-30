@@ -1,0 +1,14 @@
+{
+  "stub_count": 1,
+  "stubs": [
+    {
+      "entry_id": 1,
+      "stub_file": "entry_0001_ajax_nopriv_wp_ajax_nopriv_demo_update.php",
+      "hook_type": "ajax_nopriv",
+      "hook_name": "wp_ajax_nopriv_demo_update",
+      "auth_context": "unauthenticated",
+      "permission_callback": null,
+      "callback_fqname": "demo_update"
+    }
+  ]
+}

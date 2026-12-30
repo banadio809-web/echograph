@@ -10,10 +10,8 @@ from .contracts import (
     load_wp_helper_contracts,
 )
 from .db import GENESIS_HASH, connect_db, init_db, verify_receipt_chain
+from cog6_export.dedupe import DedupeChecker, DedupeCheckResult, DedupeQuery
 from .dedupe import (
-    DedupeChecker,
-    DedupeQuery,
-    DedupeVerdict,
     GitHubIssuesSource,
     OSVSource,
     WordfenceFeedCacheSource,
@@ -34,7 +32,7 @@ __all__ = [
     "Cog5Loop",
     "DedupeChecker",
     "DedupeQuery",
-    "DedupeVerdict",
+    "DedupeCheckResult",
     "GitHubIssuesSource",
     "MergedEligibility",
     "OSVSource",

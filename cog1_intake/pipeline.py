@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from .artifact_ledger import append_intake_event, tree_sha256
+from .artifact_ledger import append_intake_event, scan_tree, tree_sha256, tree_sha256_and_size
 from .canonicalizer import normalize_version, resolve_canonical_plugin
 from .errors import Cog1Error, FetchError
 from .fetcher import (
@@ -119,20 +119,30 @@ def run_intake(req: IntakeRequest) -> IntakeResult:
             source_kind = "zip"
             extracted_root = safe_extract_zip(staged_zip, staging_dir / "extract")
 
-        content_sha256 = zip_sha256 or tree_sha256(extracted_root)
+        extracted_size_bytes = 0
+        extracted_tree_sha: str | None = None
+        # One scan: tree digest + size, per-file manifest hashes, header heads.
+        _scan = scan_tree(extracted_root)
+        extracted_tree_sha = _scan.tree_sha256
+        extracted_size_bytes = _scan.total_size
+        if zip_sha256:
+            content_sha256 = zip_sha256
+        else:
+            content_sha256 = _scan.tree_sha256
 
         # Resolve canonical slug & main plugin header with strict version-lock.
         canonical_slug, chosen, canon_warnings = resolve_canonical_plugin(
             extracted_root,
             requested_slug=metadata.slug if metadata else req.slug,
             expected_version=expected_version,
+            scan=_scan,
         )
         warnings.extend(canon_warnings)
 
         resolved_version = normalize_version(chosen.header.version or expected_version or "")
 
         # Run deterministic noise/vendor/SDK/test exclusion filter.
-        filt = filter_workspace(extracted_root)
+        filt = filter_workspace(extracted_root, scan=_scan)
         warnings.extend(filt.warnings)
 
         # Materialize a content-addressed, read-only workspace under out_dir/workspaces/.
@@ -145,7 +155,11 @@ def run_intake(req: IntakeRequest) -> IntakeResult:
         final_manifest_path = out_root / "manifests" / f"{run_id}.json"
 
         if final_workspace.exists():
-            if tree_sha256(final_workspace) != tree_sha256(extracted_root):
+            # Reuse the extracted-tree hash computed above for directory
+            # sources; zip sources were not tree-hashed yet (content id is
+            # the zip hash), so hash extracted_root only in that case, and
+            # always verify the on-disk final workspace once.
+            if tree_sha256(final_workspace) != extracted_tree_sha:
                 raise Cog1Error(
                     f"Existing artifact workspace failed integrity verification: {final_workspace}",
                     code="ERR_ARTIFACT_INTEGRITY",
@@ -221,8 +235,11 @@ def run_intake(req: IntakeRequest) -> IntakeResult:
             if source_root is not None and source_root.is_file():
                 artifact_size_bytes = source_root.stat().st_size
             else:
-                tree_root = req.source_dir if req.source_dir is not None else extracted_root
-                artifact_size_bytes = sum(item.stat().st_size for item in tree_root.rglob("*") if item.is_file())
+                if extracted_tree_sha is not None:
+                    artifact_size_bytes = extracted_size_bytes
+                else:
+                    tree_root = req.source_dir if req.source_dir is not None else extracted_root
+                    _h, artifact_size_bytes = tree_sha256_and_size(tree_root)
     finally:
         if owns_storage_context and storage_context is not None:
             storage_context.close()

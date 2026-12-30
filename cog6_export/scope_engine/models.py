@@ -9,7 +9,7 @@ class Plugin:
     active_installs: Optional[int] = None
     last_updated_at: Optional[str] = None  # ISO date
     latest_version: Optional[str] = None
-    tested_version_is_latest: Optional[bool] = True
+    tested_version_is_latest: Optional[bool] = None  # fail-closed: unknown until evidenced
     distribution: str = "wordpress_org"  # wordpress_org|premium|github|other_public|private
     is_automattic: bool = False
     is_core: bool = False
@@ -27,16 +27,16 @@ class Finding:
     custom_role_admin_granted: bool = False
     impact_tags: list = field(default_factory=list)
     prerequisites: list = field(default_factory=list)
-    default_config: Optional[bool] = True
+    default_config: Optional[bool] = None  # fail-closed: unknown until evidenced
     ui_required: str = "none"  # none|click|hover|keypress
     attack_complexity: str = "low"  # low|high
     ac_h_realistic: Optional[bool] = None
-    identifier_guessable: Optional[bool] = True
+    identifier_guessable: Optional[bool] = None  # fail-closed: unknown until evidenced
     file_path_control: str = "full"
     file_extension_control: str = "full"
     option_significance: str = "unknown"  # significant|minor|unknown
     data_sensitivity: Optional[str] = None
-    demonstrated_impact: Optional[bool] = True
+    demonstrated_impact: Optional[bool] = None  # fail-closed: unknown until evidenced
     meaningful_confidentiality_impact: Optional[bool] = None
     xss_kind: Optional[str] = None
     xss_auto_execute: Optional[bool] = None
@@ -52,7 +52,7 @@ class Finding:
     cvss_single_low_impact: bool = False
     leverage_to_higher_impact: bool = False
     full_site_compromise: bool = False
-    working_exploit: bool = True
+    working_exploit: Optional[bool] = None  # fail-closed: unknown until evidenced (was True!)
     known_duplicate: str = "no"  # no|yes|unknown
     submitted_elsewhere: Optional[str] = None
     privileges_required: str = "none"  # none|low|high

@@ -107,8 +107,8 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
                 "triage_mode": {
                     "type": "string",
                     "enum": ["mock", "real"],
-                    "default": "mock",
-                    "description": "Cog 5 triage adapter mode.",
+                    "default": "real",
+                    "description": "Cog 5 triage adapter mode (real = reachability-backed, default; mock = loud pattern-only, MOCK_UNVERIFIED).",
                 },
                 "slug": {"type": "string", "description": "Optional plugin slug override."},
                 "as_of": {"type": "string", "description": "Optional ISO date (YYYY-MM-DD) for Cog 2."},
@@ -326,7 +326,7 @@ TOOL_DEFINITIONS.extend(
             {
                 "run_dir": _RUN_DIR,
                 "run_id": _RUN_ID,
-                "triage_mode": {"type": "string", "enum": ["mock", "real"], "default": "mock"},
+                "triage_mode": {"type": "string", "enum": ["mock", "real"], "default": "real"},
                 "max_tokens": {"type": "integer", "minimum": 1, "maximum": MAX_PLUGIN_TOKEN_BUDGET},
                 "context_lines": {"type": "integer", "minimum": 0, "maximum": MAX_CONTEXT_LINES},
                 "wordfence_cache": {"type": "string"},
@@ -513,7 +513,7 @@ def _handle_run_audit(args: dict[str, Any]) -> dict[str, Any]:
         plugin_zip=plugin_zip,
         slug=args.get("slug"),
         offline=True,
-        triage_mode=str(args.get("triage_mode", "mock")),
+        triage_mode=str(args.get("triage_mode", "real")),
         stop_after=scan_cfg.stop_after if scan_cfg else str(args.get("stop_after", "cog6")),
         max_tokens=scan_cfg.max_tokens if scan_cfg else DEFAULT_PLUGIN_TOKEN_BUDGET,
         as_of=args.get("as_of"),

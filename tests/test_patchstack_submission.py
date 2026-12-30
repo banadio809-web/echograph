@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import zipfile
 
-from cog7_seven.patchstack_submission import (
+from cog6_export.scope_engine.patchstack_submission import (
     PatchstackSubmission,
     build_patchstack_submission,
     make_evidence_zip,

@@ -8,7 +8,7 @@ minting code. A nonce only minted behind manage_options
 menus is not subscriber-reachable; a nonce localized on a
 frontend or profile screen is.
 
-    py -m wp_audit_harness.echograph.triage \
+    py -m wp_audit_harness.echograph.candidate_extractor \
         --plugins-dir ..\\..\\plugins \
         --candidates candidates.jsonl \
         --candidate-id cand-39869398caeb0f5f

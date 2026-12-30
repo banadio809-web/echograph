@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import date
-from cog7_seven.wordfence_scope import evaluate_wordfence
+from cog6_export.scope_engine.wordfence_policy import evaluate_wordfence
 
 NORMAL_DATE = date(2026, 6, 1)
 
@@ -99,7 +99,7 @@ def test_low_cvss_without_higher_impact_is_out():
 
 
 def test_researcher_pending_limits():
-    from cog7_seven.wordfence_scope import evaluate_wordfence_researcher
+    from cog6_export.scope_engine.wordfence_policy import evaluate_wordfence_researcher
     state = {
         "researcher_tier": "standard",
         "pending_total": 10,
@@ -115,7 +115,7 @@ def test_researcher_pending_limits():
 
 
 def test_researcher_throttle_and_ai_bans():
-    from cog7_seven.wordfence_scope import evaluate_wordfence_researcher
+    from cog6_export.scope_engine.wordfence_policy import evaluate_wordfence_researcher
     r = evaluate_wordfence_researcher({"researcher_tier": "standard", "false_positives_7d": 5})
     assert r["throttle_days"] == 7
     r = evaluate_wordfence_researcher({"researcher_tier": "standard", "false_positives_14d": 10})
@@ -128,13 +128,13 @@ def test_researcher_throttle_and_ai_bans():
 
 
 def test_researcher_self_submission_and_exclusivity_blocked():
-    from cog7_seven.wordfence_scope import evaluate_wordfence_researcher
+    from cog6_export.scope_engine.wordfence_policy import evaluate_wordfence_researcher
     assert evaluate_wordfence_researcher({"self_submission": True})["can_submit"] is False
     assert evaluate_wordfence_researcher({"already_submitted_elsewhere": True})["can_submit"] is False
 
 
 def test_submission_release_attestations():
-    from cog7_seven.wordfence_scope import evaluate_wordfence_researcher
+    from cog6_export.scope_engine.wordfence_policy import evaluate_wordfence_researcher
     assert evaluate_wordfence_researcher({"registered_authenticated": False})["can_submit"] is False
     assert evaluate_wordfence_researcher({"company_conducts_disclosure": False})["can_submit"] is False
     assert evaluate_wordfence_researcher({"sole_author": False})["can_submit"] is False

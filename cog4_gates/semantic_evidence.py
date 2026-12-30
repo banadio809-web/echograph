@@ -100,14 +100,9 @@ TYPE_EVIDENCE = {
     "argument_constrained": "argument is constrained by a declared type",
     "callback_known": "callback target is statically known",
 }
-ENHANCED_SANITIZERS_BY_CLASS = {
-    "sql": {"absint": "clears", "intval": "clears", "sanitize_text_field": "does_not_clear"},
-    "xss": {"esc_html": "clears", "esc_attr": "clears", "sanitize_text_field": "does_not_clear"},
-    "shortcode": {"esc_html": "does_not_clear", "sanitize_text_field": "does_not_clear"},
-    "path": {"basename": "basename_partial_evidence", "sanitize_text_field": "does_not_clear"},
-    "open_redirect_host": {"esc_url": "does_not_clear", "wp_safe_redirect": "clears"},
-    "option_key": {"sanitize_key": "option_key_evidence"},
-}
+# Single policy plane: evidence map lives in
+# policies/echograph/pattern_policies.json (schema-validated at load).
+from policies.constants import ENHANCED_SANITIZERS_BY_CLASS
 
 SLASH_STATE_EVIDENCE = {
     "slashed": "request value is slashed by WordPress core",
@@ -137,7 +132,15 @@ SINK_CLASS_PROFILES = {
     "stored_xss": {"baseline_fp_rate": 0.20, "type_improvement": 0.08},
     "arbitrary_options_update": {"baseline_fp_rate": 0.25, "type_improvement": 0.12},
     "shortcode_execution": {"baseline_fp_rate": 0.10, "type_improvement": 0.05},
+    # Default SSRF sink class (G10 / ssrf_gate): remote-fetch sinks are
+    # high-FP -- most wp_remote_* calls use fixed/internal URLs or wp_safe_remote_*.
+    "ssrf": {"baseline_fp_rate": 0.35, "type_improvement": 0.15},
+    "blind_ssrf": {"baseline_fp_rate": 0.35, "type_improvement": 0.15},
 }
+
+# Default profile for sink classes with no explicit entry, so a new sink
+# class never silently gets precision 0 / no FP prior.
+DEFAULT_SINK_CLASS_PROFILE = {"baseline_fp_rate": 0.20, "type_improvement": 0.05}
 AGENT_KILL_REQUIREMENTS = (
     "guard_cites_program_relation",
     "branch_makes_source_unreachable",
@@ -256,7 +259,15 @@ def get_sink_class_precision(sink_class: str) -> dict[str, float | int]:
     with _STATS_LOCK:
         if sink_class in _SINK_CLASS_STATS:
             return dict(_SINK_CLASS_STATS[sink_class])
-        return {"total_checks": 0, "fp_decisions": 0, "tp_decisions": 0, "fp_rate": 0.0}
+        # No observed stats yet: fall back to the sink-class profile prior
+        # (explicit profile if present, else the default sink class) instead
+        # of a misleading fp_rate=0.0 with no baseline.
+        profile = SINK_CLASS_PROFILES.get(sink_class, DEFAULT_SINK_CLASS_PROFILE)
+        return {"total_checks": 0, "fp_decisions": 0, "tp_decisions": 0,
+                "fp_rate": float(profile.get("baseline_fp_rate", 0.0)),
+                "baseline_fp_rate": float(profile.get("baseline_fp_rate", 0.0)),
+                "type_improvement": float(profile.get("type_improvement", 0.0)),
+                "profile_source": "sink_class_profile" if sink_class in SINK_CLASS_PROFILES else "default_sink_class"}
 
 
 def fingerprint_evidence_summary(candidate: Any) -> dict[str, str]:

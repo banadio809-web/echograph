@@ -29,7 +29,7 @@ class TestGateReceiptSchema(unittest.TestCase):
         runtime_codes = {code for codes in GATE_REASON_CODES.values() for code in codes}
 
         self.assertEqual(schema_codes, runtime_codes)
-        self.assertEqual(set(schema_gate["id"]["enum"]), {"G0", "G1", "G2", "G2a", "G3", "G4", "G5", "G6", "G7", "G8", "G9"})
+        self.assertEqual(set(schema_gate["id"]["enum"]), {"G0", "G1", "G2", "G2a", "G3", "G3T", "G4", "G5", "G6", "G7", "G8", "G9", "G10"})
 
     def setUp(self) -> None:
         self.connection = sqlite3.connect(":memory:")

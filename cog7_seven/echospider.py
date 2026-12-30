@@ -92,6 +92,124 @@ def validate_events(events: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
     return {"valid": len(errors) == 0, "count": count, "errors": errors}
 
 
+# --- Reproducible event identity -------------------------------------------
+# event_id = sha256(canonical_json({plugin_slug, plugin_version, role,
+# event_type, fingerprint, payload_hash, source, occurrence}))[:24]
+# Occurrence indexes are derived by sorting the completed stream, so ids do
+# not depend on emission order, process restarts, or which worker ran.
+# See tools/echospider/contracts/event-id.md; Go and TS mirror this exactly.
+
+def _event_payload_hash(event: Mapping[str, Any]) -> str:
+    return _sha256(canonical_json(event.get("data") or {}))
+
+
+def _event_identity_key(event: Mapping[str, Any]) -> tuple[str, ...]:
+    provenance = event.get("provenance") or {}
+    return (
+        str(event.get("plugin_slug") or ""),
+        str(event.get("plugin_version") or ""),
+        str(event.get("role") or ""),
+        str(event.get("event_type") or ""),
+        str(event.get("fingerprint") or ""),
+        _event_payload_hash(event),
+        str(provenance.get("source") or ""),
+    )
+
+
+def mint_event_id(event: Mapping[str, Any], occurrence: int) -> str:
+    """Deterministic event id for one event at one occurrence index."""
+    key = _event_identity_key(event)
+    body = {
+        "plugin_slug": key[0],
+        "plugin_version": key[1],
+        "role": key[2],
+        "event_type": key[3],
+        "fingerprint": key[4],
+        "payload_hash": key[5],
+        "source": key[6],
+        "occurrence": int(occurrence),
+    }
+    return _sha256(canonical_json(body))[:24]
+
+
+def assign_event_ids(
+    events: Iterable[Mapping[str, Any]],
+    *,
+    prior_events: Iterable[Mapping[str, Any]] = (),
+) -> list[dict[str, Any]]:
+    """Return copies of events with reproducible ids assigned.
+
+    Occurrence indexes come from sorting the completed stream by identity
+    key; events identical to ones in prior_events (an existing stream file)
+    continue after them. Input order never affects the assigned ids.
+    """
+    prior_counts: dict[tuple[str, ...], int] = {}
+    for prior in prior_events:
+        k = _event_identity_key(prior)
+        prior_counts[k] = prior_counts.get(k, 0) + 1
+
+    materialized = [dict(e) for e in events]
+    order = sorted(
+        range(len(materialized)),
+        key=lambda i: _event_identity_key(materialized[i]),
+    )
+    counts = dict(prior_counts)
+    for index in order:
+        key = _event_identity_key(materialized[index])
+        occurrence = counts.get(key, 0)
+        materialized[index]["event_id"] = mint_event_id(materialized[index], occurrence)
+        materialized[index]["occurrence"] = occurrence
+        counts[key] = occurrence + 1
+    return materialized
+
+
+def verify_event_ids(
+    events: Iterable[Mapping[str, Any]],
+    *,
+    prior_events: Iterable[Mapping[str, Any]] = (),
+) -> list[str]:
+    """Errors for events whose ids do not match the reproducible derivation."""
+    materialized = [dict(e) for e in events]
+    expected = assign_event_ids(materialized, prior_events=prior_events)
+    errors: list[str] = []
+    for index, (actual, want) in enumerate(zip(materialized, expected)):
+        if str(actual.get("event_id") or "") != want["event_id"]:
+            errors.append(f"event[{index}]: event_id mismatch")
+    return errors
+
+
+def sequence_state_from_events(
+    events: Iterable[Mapping[str, Any]],
+) -> dict[str, int]:
+    """Persistable occurrence counts keyed by canonical identity key."""
+    state: dict[str, int] = {}
+    for event in events:
+        key = "\x00".join(_event_identity_key(event))
+        state[key] = state.get(key, 0) + 1
+    return state
+
+
+def save_sequence_state(state: Mapping[str, int], path: str | Path) -> Path:
+    target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(json.dumps(state, sort_keys=True, indent=1) + "\n",
+                      encoding="utf-8")
+    return target
+
+
+def load_sequence_state(path: str | Path) -> dict[str, int]:
+    target = Path(path)
+    if not target.is_file():
+        return {}
+    try:
+        raw = json.loads(target.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    if not isinstance(raw, dict):
+        return {}
+    return {str(k): int(v) for k, v in raw.items() if isinstance(v, (int, float))}
+
+
 def _event_baseline_signature(event: Mapping[str, Any]) -> str | None:
     event_type = event.get("event_type")
     if event_type not in {
@@ -197,6 +315,21 @@ def label_events(events: Iterable[Mapping[str, Any]],
         if role == "administrator":
             continue
         role_nonces = nonces_by_role.get(role, [])
+        # Index this role's observed nonces by page URL. A nonce only counts
+        # toward an action when (a) it was observed on the SAME page as the
+        # form (state_url == page_url) and (b) its observed name matches one
+        # of the form's nonce_fields. The previous any-nonce-anywhere fallback
+        # let a page-level REST nonce (wpApiSettings.nonce) label every admin
+        # form on the page; that is exactly the flood this removes.
+        # http_probe script-global nonces are named "<action>_nonce"-style or
+        # plain "nonce"; accept an exact name match, or a name that contains
+        # the field name (e.g. field "_wpnonce" observed as "my_wpnonce").
+        def _nonce_matches(nonce_event: Mapping[str, Any]) -> bool:
+            name = str((nonce_event.get("data") or {}).get("name") or "")
+            return bool(name) and any(
+                field and (name == field or field in name)
+                for field in nonce_fields)
+
         for action in actions:
             data = action.get("data") or {}
             ajax_action = str(data.get("ajax_action") or "")
@@ -205,17 +338,18 @@ def label_events(events: Iterable[Mapping[str, Any]],
                 continue
             if ajax_action in priv_actions:
                 label_kind = "subscriber_visible_nonce_on_admin_action"
-                # Requires the same role to have observed a nonce on the page.
-                matching_nonces = [
+                state_url = str(data.get("state_url") or "")
+                same_page = [
                     n for n in role_nonces
                     if str((n.get("data") or {}).get("value") or "")
-                    and str((n.get("data") or {}).get("page_url") or "") ==
-                    str(data.get("state_url") or "")
+                    and str((n.get("data") or {}).get("page_url") or "") == state_url
                 ]
-                if not matching_nonces:
-                    matching_nonces = [n for n in role_nonces
-                                       if str((n.get("data") or {}).get("value") or "")]
-                if nonce_fields and matching_nonces:
+                strong = [n for n in same_page if _nonce_matches(n)]
+                # Weaker tier: same page, some other nonce field name. Still a
+                # candidate (the page demonstrably leaks nonces to this role),
+                # but lower confidence and explicitly marked.
+                matching_nonces = strong or same_page
+                if matching_nonces:
                     record = {
                         "schema_version": "1.0.0",
                         "record_type": "echospider_label",
@@ -228,7 +362,8 @@ def label_events(events: Iterable[Mapping[str, Any]],
                         "nonce_fields": nonce_fields,
                         "state_url": data.get("state_url", ""),
                         "signal_level": "candidate",
-                        "confidence": 0.8,
+                        "confidence": 0.85 if strong else 0.5,
+                        "match_strength": "field_and_page" if strong else "page_only",
                         "evidence_event_ids": sorted({
                             str(action.get("event_id") or ""),
                             *[str(n.get("event_id") or "") for n in matching_nonces[:3]],

@@ -1,5 +1,7 @@
 """EchoGraph local-first DuckDB core.
 
+QUARANTINED (wire-or-quarantine 2026-12-29) -- see experimental/README.md. MergeDaemon has no daemon caller yet; not a second live DuckDB authority.
+
 Authority model (attached reference):
 - The LOCAL DuckDB file is the system of record. Exactly one process (the
   merge daemon) ever opens it read-write; workers emit immutable Parquet
@@ -68,6 +70,56 @@ def node_key(version_id: int, kind: str, fqname: str, file_path: str, signature_
     ).encode()).hexdigest()
 
 
+_CONTRACT_CACHE: dict[str, Any] = {}
+
+def _load_contract(name: str) -> dict:
+    if name not in _CONTRACT_CACHE:
+        _CONTRACT_CACHE[name] = json.loads((CONTRACTS / name).read_text(encoding="utf-8"))
+    return _CONTRACT_CACHE[name]
+
+def fingerprint_spec() -> dict:
+    """Load duckdb_contracts/fingerprint_spec.json -- the fingerprint contract candidate_fingerprint must match."""
+    return _load_contract("fingerprint_spec.json")
+
+def replication_classes() -> dict:
+    """Load duckdb_contracts/classification.json -- per-table MotherDuck replication classes."""
+    return _load_contract("classification.json")
+
+def load_shard_manifest_schema() -> dict:
+    return _load_contract("shard_manifest.schema.json")
+
+def validate_shard_manifest(manifest: dict) -> None:
+    """Validate a shard manifest against duckdb_contracts/shard_manifest.schema.json (fail-closed when jsonschema is present)."""
+    try:
+        import jsonschema  # type: ignore[import-not-found]
+    except ImportError:
+        return
+    jsonschema.validate(instance=manifest, schema=load_shard_manifest_schema())
+
+def cloud_replication_class(table: str) -> str:
+    """Replication class for a table per classification.json; unknown tables are local-only (fail-closed)."""
+    classes = replication_classes().get("classes", {})
+    for cls, tables in classes.items():
+        for t in tables:
+            base = str(t).split(" (")[0].strip()
+            if base == table or (base.endswith(".*") and table.startswith(base[:-1])):
+                return cls
+    return "local_only"
+
+def assert_fingerprint_spec_consistent() -> None:
+    """Fail if fingerprint_spec.json drifts from candidate_fingerprint's field order/excluded set."""
+    spec = fingerprint_spec()
+    if spec.get("spec") != "candidate_fingerprint/v1":
+        raise ValueError(f"Unsupported fingerprint spec: {spec.get('spec')!r}")
+    expected_hash = spec.get("hash", "")
+    for field in ("slug", "bug_class", "entry_kind", "normalized_action", "sink_kind", "sink_symbol"):
+        if field not in expected_hash:
+            raise ValueError(f"fingerprint_spec hash description missing field: {field}")
+    probe = candidate_fingerprint("s", "c", "e", "a", "k", "sym")
+    import hashlib as _h
+    if probe != _h.sha256("\x1f".join(["s", "c", "e", "a", "k", "sym"]).encode()).hexdigest():
+        raise ValueError("candidate_fingerprint diverges from fingerprint_spec v1")
+
 def candidate_fingerprint(slug: str, bug_class: str, entry_kind: str,
                           normalized_action: str, sink_kind: str, sink_symbol: str) -> str:
     """fingerprint_spec v1: excludes version, line, node key, guard mask, auth level."""
@@ -122,6 +174,10 @@ class MergeDaemon:
     def validate_manifest(self, manifest: dict, base_dir: Path) -> list[str]:
         """Return failure reasons; empty list means the batch may merge."""
         failures: list[str] = []
+        try:
+            validate_shard_manifest(manifest)
+        except Exception as exc:
+            failures.append(f"shard manifest violates shard_manifest.schema.json: {exc}")
         if int(manifest.get("schema_version", -1)) != SCHEMA_VERSION:
             failures.append(f"schema_version mismatch: {manifest.get('schema_version')} != {SCHEMA_VERSION}")
         if int(manifest.get("guard_registry_version", -1)) != self.guard_registry_version():
@@ -390,6 +446,18 @@ class MergeDaemon:
         return fresh
 
     # -- MotherDuck attachment (analytics only; never a write-back path) -------
+    def replicate_to_cloud(self, intel_db: str = "md:echograph_intel") -> list[str]:
+        """One-way replication of only cloud-allowed primary tables (classification.json). Local-only tables never replicate."""
+        classes = replication_classes().get("classes", {})
+        allowed = [str(t).split(" (")[0].strip() for t in classes.get("cloud_allowed_primary", [])]
+        replicated: list[str] = []
+        for table in allowed:
+            schema, name = table.split(".", 1)
+            # Cloud column list mirrors the local table exactly; one-way only.
+            self.conn.execute(f"INSERT INTO intel_cloud.{schema}.{name} SELECT * FROM {table} ON CONFLICT DO NOTHING")
+            replicated.append(table)
+        return replicated
+
     def attach_cloud(self, intel_db: str = "md:echograph_intel") -> None:
         """Attach MotherDuck intel beside the local DB for dual-execution reads.
 

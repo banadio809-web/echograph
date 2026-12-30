@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wp-audit-harness.invalid/schemas/policies/taint_lattice.schema.json",
+  "title": "Taint lattice policy (bit names, sanitizer strips, sink masks, source expressions)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "mask_bits", "sanitizer_strips", "sink_masks", "source_expressions"],
+  "properties": {
+    "schema_version": {"type": "string", "const": "1.0.0"},
+    "mask_bits": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "integer", "minimum": 0}},
+    "sanitizer_strips": {"type": "object", "additionalProperties": {"type": "array", "items": {"type": "string", "minLength": 1}}},
+    "sink_masks": {"type": "object", "additionalProperties": {"type": "array", "items": {"type": "string", "minLength": 1}}},
+    "source_expressions": {"type": "array", "items": {"type": "string", "minLength": 1}}
+  }
+}

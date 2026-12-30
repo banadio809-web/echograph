@@ -114,7 +114,9 @@ def echograph_candidate_to_path(cand, scoped):
 
 
 def run_echograph(workspace, slug="", version="", installs=None,
-                  eligible_classes=None, rel_files=None, out_dir=None):
+                  eligible_classes=None, rel_files=None, out_dir=None,
+                  lab_base_url=None, lab_events_path=None,
+                  lab_ledger_path=None, php_texts=None):
     warnings = []
     summary = {"status": "ok", "candidates": 0}
     if not _eligible(_ECHOGRAPH_CLASS, eligible_classes):
@@ -155,6 +157,13 @@ def run_echograph(workspace, slug="", version="", installs=None,
                 continue
             parts = rel.lower().split("/")
             if any(seg.startswith("vendor") for seg in parts[:-1]):
+                continue
+            # Item 7: prefer the shared in-memory PHP texts when the caller
+            # supplied them (single tree read for every analyser).
+            if php_texts is not None and rel in php_texts:
+                if len(php_texts[rel].encode("utf-8", errors="replace")) > MAX_PHP_BYTES:
+                    continue
+                files[rel] = php_texts[rel]
                 continue
             try:
                 if path.stat().st_size > MAX_PHP_BYTES:
@@ -223,6 +232,116 @@ def run_echograph(workspace, slug="", version="", installs=None,
                 category_counts[str(category)] = category_counts.get(str(category), 0) + 1
             rows.append({"candidate": cand, "echograph_scope": scoped})
             paths_out.append(path)
+        # ---- Item 5: Echograph is one stage, not four manual CLIs ----
+        # frontier -> compile -> optional lab differential, in-process.
+        # Every candidate gets a stamped hypothesis_id + dynamic verdict
+        # in CandidatePath.metadata so Cog5/Cog6 consume verdicts instead
+        # of re-running anything. Non-fatal: failures degrade to a warning.
+        dynamic_rows = []
+        frontier_info = {"status": "skipped", "weak": 0, "unique": 0, "capped": 0}
+        compile_stats = {}
+        hyp_by_candidate = {}
+        try:
+            from wp_audit_harness.echograph.frontier import build_frontier
+            _norm, _weak, _unique, _capped = build_frontier([r["candidate"] for r in rows])
+            frontier_info = {"status": "ok", "weak": len(_weak),
+                             "unique": len(_unique), "capped": len(_capped)}
+            # Frontier verdict/score keyed by candidate_id from the
+            # normalized/capped records (build_frontier preserves ids).
+            _front_by_id = {}
+            for _rec in list(_capped) + list(_norm):
+                _cid = _rec.get("candidate_id")
+                if _cid and _cid not in _front_by_id:
+                    _front_by_id[_cid] = {
+                        "verdict": _rec.get("verdict"),
+                        "frontier_score": _rec.get("frontier_score"),
+                        "guard_state": _rec.get("guard_state"),
+                        "in_frontier": _rec in _capped,
+                    }
+        except Exception as exc:  # noqa: BLE001 - stage must not fail the scan
+            warnings.append("EchoGraph frontier failed: " + str(exc))
+            _front_by_id = {}
+        try:
+            from wp_audit_harness.echograph.compiler import compile_candidates, load_policies
+            _pol_dir = Path(__file__).resolve().parents[2] / "policies" / "echograph"
+            if _pol_dir.is_dir():
+                _policies = load_policies(_pol_dir)
+                _only = [r["candidate"] for r in rows]
+                _compiled = compile_candidates(_only, _policies)
+                compile_stats = dict(_compiled.stats or {})
+                # Map hypothesis -> source candidate ids via evidence_refs
+                # plus (entrypoint_id, sink_site) fallback.
+                _by_site = {}
+                for _r in rows:
+                    _c = _r["candidate"]
+                    _s = _c.get("sink") or {}
+                    _ep = _c.get("entrypoint") or {}
+                    _by_site.setdefault((_ep.get("id"), _s.get("site")), []).append(_c.get("candidate_id"))
+                for _h in _compiled.hypotheses:
+                    _hd = _h.to_dict()
+                    _cands = list(_by_site.get((_hd.get("entrypoint_id"), _hd.get("sink_site")), []))
+                    for _cid in _cands:
+                        hyp_by_candidate[_cid] = _hd
+        except Exception as exc:  # noqa: BLE001
+            warnings.append("EchoGraph compile failed: " + str(exc))
+        # Optional lab differential: only when a lab base_url AND events
+        # file were explicitly configured. Never default-live.
+        diff_by_hyp = {}
+        if lab_base_url and lab_events_path:
+            try:
+                from wp_audit_harness.echograph.runner import run_differential
+                for _hd in {id(v): v for v in hyp_by_candidate.values()}.values():
+                    try:
+                        _res = run_differential(_hd, lab_base_url, lab_events_path,
+                                                ledger_path=lab_ledger_path)
+                        diff_by_hyp[_hd["hypothesis_id"]] = _res
+                    except Exception as exc:  # noqa: BLE001
+                        warnings.append("EchoGraph differential failed for "
+                                        + str(_hd.get("hypothesis_id")) + ": " + str(exc))
+            except Exception as exc:  # noqa: BLE001
+                warnings.append("EchoGraph differential unavailable: " + str(exc))
+        # Stamp hypothesis/frontier/dynamic verdicts onto each path and
+        # build the machine-readable verdict file Cog5/Cog6 consume.
+        _DIFF_MAP = {"confirmed_candidate": "confirmed",
+                     "refuted_candidate": "refuted",
+                     "inconclusive": "inconclusive"}
+        for _row, _path in zip(rows, paths_out):
+            _cand = _row["candidate"]
+            _cid = _cand.get("candidate_id")
+            _hd = hyp_by_candidate.get(_cid) or {}
+            _hid = _hd.get("hypothesis_id")
+            _diff = diff_by_hyp.get(_hid) if _hid else None
+            _dverdict = (_diff or {}).get("verdict")
+            _front = _front_by_id.get(_cid) or {}
+            _poc_text = ""
+            if _diff:
+                _lines = []
+                for _run in (_diff.get("runs") or []):
+                    _lines.append("{} {} status={} token={}".format(
+                        _run.get("variant", ""), _run.get("parameter", ""),
+                        _run.get("status", ""), _run.get("token", "")))
+                _poc_text = "\n".join(_lines)
+            if _hid:
+                _path.metadata["hypothesis_id"] = _hid
+            _path.metadata["echograph_frontier"] = _front or None
+            _path.metadata["echograph_dynamic_verdict"] = (
+                _DIFF_MAP.get(str(_dverdict).lower(), str(_dverdict or "unknown"))
+                if _dverdict else "unknown")
+            _path.metadata["echograph_lab_receipt"] = _diff
+            dynamic_rows.append({
+                "candidate_id": _cid,
+                "path_id": _path.id,
+                "hypothesis_id": _hid,
+                "scope_verdict": ((_row.get("echograph_scope") or {}).get("verdict")),
+                "frontier_verdict": _front.get("verdict"),
+                "frontier_score": _front.get("frontier_score"),
+                "in_frontier": bool(_front.get("in_frontier")),
+                "dynamic_verdict": _path.metadata["echograph_dynamic_verdict"],
+                "differential_verdict": _dverdict,
+                "poc_text": _poc_text,
+                "poc_environment": (("lab base_url={} events={}".format(
+                    lab_base_url, lab_events_path)) if _diff else ""),
+            })
         summary = {
             "status": "ok",
             "php_files": len(files),
@@ -234,6 +353,9 @@ def run_echograph(workspace, slug="", version="", installs=None,
             "verdict_counts": verdict_counts,
             "category_counts": category_counts,
             "active_installs": installs,
+            "frontier": frontier_info,
+            "compile": compile_stats,
+            "dynamic_verdicts": len(dynamic_rows),
         }
         if out_dir is not None:
             out = Path(out_dir)
@@ -241,6 +363,9 @@ def run_echograph(workspace, slug="", version="", installs=None,
             cand_path = out / "echograph_candidates.jsonl"
             cand_path.write_text("".join(json.dumps(r, sort_keys=True, default=str) + "\n" for r in rows), encoding="utf-8")
             summary["candidates_path"] = str(cand_path)
+            dyn_path = out / "echograph_dynamic_verdicts.jsonl"
+            dyn_path.write_text("".join(json.dumps(r, sort_keys=True, default=str) + "\n" for r in dynamic_rows), encoding="utf-8")
+            summary["dynamic_verdicts_path"] = str(dyn_path)
             (out / "echograph_summary.json").write_text(json.dumps(summary, indent=2, sort_keys=True, default=str) + "\n", encoding="utf-8")
         return paths_out, warnings, summary
     except Exception as exc:

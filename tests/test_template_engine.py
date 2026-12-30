@@ -322,7 +322,8 @@ class TestFeatureFlags:
 
     def test_escaping_state_flag(self):
         from cog4_gates.escaping_state import feature_enabled
-        assert not feature_enabled()
+        # Default-on kill path: env var is an explicit opt-out only.
+        assert feature_enabled()
         os.environ["WP_AUDIT_ESCAPING_STATE"] = "true"
         try:
             assert feature_enabled()
@@ -331,7 +332,8 @@ class TestFeatureFlags:
 
     def test_taint_map_flag(self):
         from cog4_gates.taint_map import feature_enabled
-        assert not feature_enabled()
+        # Default-on kill path: env var is an explicit opt-out only.
+        assert feature_enabled()
         os.environ["WP_AUDIT_TAINT_MAP_TRIE"] = "on"
         try:
             assert feature_enabled()

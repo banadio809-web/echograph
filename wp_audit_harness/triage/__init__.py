@@ -39,12 +39,9 @@ REASON_CODES = {
     "other": "Free-text note required.",
 }
 
-_NONCE_MINT_RE = re.compile(r"\b(wp_create_nonce|wp_nonce_field|wp_nonce_url)\s*\(")
-_NONCE_VERIFY_RE = re.compile(r"\b(wp_verify_nonce|check_admin_referer|check_ajax_referer)\s*\(")
-_SANITIZERS = (
-    "sanitize_text_field", "sanitize_key", "sanitize_email", "esc_html", "esc_attr",
-    "esc_url", "wp_kses", "absint", "intval", "floatval", "basename", "realpath",
-)
+from policies.constants import TRIAGE_NONCE_MINT_RE as _NONCE_MINT_RE
+from policies.constants import TRIAGE_NONCE_VERIFY_RE as _NONCE_VERIFY_RE
+from policies.constants import TRIAGE_SANITIZERS as _SANITIZERS
 
 
 def feature_enabled() -> bool:

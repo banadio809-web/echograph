@@ -40,6 +40,11 @@ class SurvivorFinding:
     verdict: str = "confirmed"
     score: float | None = None
     path_id: str = ""
+    hypothesis_id: str = ""
+    dynamic_verdict: str = "unknown"
+    lab_receipt: dict = field(default_factory=dict)
+    poc_text: str = ""
+    poc_environment: str = ""
 
     @property
     def display_name(self) -> str:
@@ -102,6 +107,11 @@ class SurvivorFinding:
             verdict=str(raw.get("verdict", "confirmed")),
             score=float(raw["score"]) if isinstance(raw.get("score"), (int, float)) else None,
             path_id=str(raw.get("path_id", "")),
+            hypothesis_id=str(raw.get("hypothesis_id") or ""),
+            dynamic_verdict=str(raw.get("dynamic_verdict") or "unknown"),
+            lab_receipt=dict(raw.get("lab_receipt") or {}) if isinstance(raw.get("lab_receipt") or {}, dict) else {},
+            poc_text=str(raw.get("poc_text") or ""),
+            poc_environment=str(raw.get("poc_environment") or ""),
         )
 
 

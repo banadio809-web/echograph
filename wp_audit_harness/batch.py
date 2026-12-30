@@ -267,7 +267,7 @@ def run_batch(config: BatchConfig) -> BatchResult:
                     slug=slug,
                     expected_version=version or None,
                     offline=True,  # metadata already resolved by driver
-                    triage_mode="adapter" if config.triage_adapter else "mock",
+                    triage_mode="adapter" if config.triage_adapter else "real",
                     triage_adapter=config.triage_adapter,
                     stop_after=config.stop_after,
                     as_of=config.as_of,

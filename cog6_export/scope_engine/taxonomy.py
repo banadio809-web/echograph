@@ -1,4 +1,4 @@
-# Classification is by demonstrated impact action, not guard failure.
+﻿# Classification is by demonstrated impact action, not guard failure.
 HIGH_THREAT={"arbitrary_file_upload","arbitrary_php_file_upload","arbitrary_file_read","arbitrary_php_file_read","arbitrary_file_deletion","arbitrary_php_file_deletion","arbitrary_options_update","rce","auth_bypass_admin","privilege_escalation_admin"}
 COMMON_DANGEROUS={"stored_xss","sqli"}
 WORDFENCE_OUT={"reflected_xss","dom_xss","csrf","missing_authorization","idor","shortcode_execution","dos","ssrf","open_redirect","limited_file_upload","basic_information_exposure","api_key_update","api_key_overwrite","api_key_read","private_content_disclosure","business_logic","external_service_dependent","one_time_script","html_injection","css_injection"}

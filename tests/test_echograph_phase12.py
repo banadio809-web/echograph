@@ -3,7 +3,7 @@ import unittest
 
 from wp_audit_harness.echograph.candidates import scan_plugin
 from wp_audit_harness.echograph.scope import scope_record
-from wp_audit_harness.echograph.triage import (
+from wp_audit_harness.echograph.candidate_extractor import (
     exposure_hint, nonce_sites)
 
 IMPORT = """<?php

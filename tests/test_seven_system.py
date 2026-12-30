@@ -96,13 +96,13 @@ def test_obligation_stays_candidate_without_verification():
     assert record["status"] == "candidate_signal"
     assert record["signal_level"] == "candidate"
     assert obligation_status(record) == "candidate_signal"
-    assert obligation_status(record, verification={"source": "isolated_lab", "receipt": "r",
+    assert obligation_status(record, verification={"source": "isolated_lab", "receipt": "r", "receipt_authenticated": True,
                                                   "verdict": "confirmed",
                                                   "matches_obligation": True}) == "verified_violation"
-    assert obligation_status(record, verification={"source": "live_site", "receipt": "r",
+    assert obligation_status(record, verification={"source": "live_site", "receipt": "r", "receipt_authenticated": True,
                                                   "verdict": "confirmed",
                                                   "matches_obligation": True}) == "candidate_signal"
-    assert obligation_status(record, verification={"source": "isolated_lab", "receipt": "r",
+    assert obligation_status(record, verification={"source": "isolated_lab", "receipt": "r", "receipt_authenticated": True,
                                                   "verdict": "refuted",
                                                   "matches_obligation": True}) == "refuted"
 
@@ -124,7 +124,14 @@ def test_closure_promotes_only_confirmed_bound_lab_result():
         "sink": {"target": "update_option"},
         "effect": {"option": "wlwp_access_token"},
     }
-    graph, obligations, result = close_from_lab_results([lab], [spec], [{"lab_id": "lab-1", "obligation_id": "obl-1"}])
+    from cog7_seven.closure import _spec_fingerprint
+    from cog7_seven.lab_receipts import sign_result_receipt
+    lab = sign_result_receipt(
+        lab, obligation_fingerprint=_spec_fingerprint(spec),
+        key_id="lab1", key_material="test-secret")
+    graph, obligations, result = close_from_lab_results(
+        [lab], [spec], [{"lab_id": "lab-1", "obligation_id": "obl-1"}],
+        trusted_keys={"lab1": "test-secret"})
     assert result.summary["verified"] == 1
     assert obligations[0]["status"] == "candidate_signal"  # candidate record keeps signal
     nodes, edges = parse_graph(graph)

@@ -1,0 +1,435 @@
+{
+  "schema_version": "1.0.0",
+  "sources": {
+    "server_low": [
+      "_COOKIE",
+      "_FILES",
+      "_GET",
+      "_POST",
+      "_REQUEST"
+    ],
+    "client_low": [
+      "_GET",
+      "_POST",
+      "_REQUEST"
+    ],
+    "non_auth_gate_functions": [
+      "is_admin",
+      "is_network_admin",
+      "is_user_admin"
+    ],
+    "idor_classes": [
+      "arbitrary_file_deletion",
+      "broken_access_control",
+      "idor"
+    ]
+  },
+  "sinks_by_class": {
+    "cpg_analyzer": {
+      "sql_injection": "(?:\\$wpdb\\s*->\\s*(?:query|get_results|get_var|get_row)|\\b(?:mysql_query|pg_query|sqlite_query))\\s*\\(",
+      "command_injection": "\\b(?:exec|shell_exec|system|passthru|popen)\\s*\\(",
+      "code_injection": "\\beval\\s*\\(",
+      "local_file_inclusion": "(?<![\\$a-zA-Z0-9_>])\\b(?:include|include_once|require|require_once)\\b",
+      "file_io": "\\bfopen\\s*\\(",
+      "arbitrary_file_read": "\\b(?:readfile|file_get_contents|fopen)\\s*\\(",
+      "arbitrary_file_deletion": "\\b(?:unlink|wp_delete_file)\\s*\\(",
+      "arbitrary_file_upload": "\\b(?:move_uploaded_file|wp_handle_upload|wp_upload_bits|media_handle_upload)\\s*\\(",
+      "rce": "\\b(?:eval|assert|exec|shell_exec|system|passthru|proc_open|popen)\\s*\\(",
+      "auth_bypass": "\\b(?:wp_set_auth_cookie|wp_set_current_user)\\s*\\(",
+      "priv_esc": "\\b(?:wp_insert_user|wp_update_user|wp_create_user|add_cap|set_role)\\s*\\(",
+      "xss": "\\b(?:echo|print|printf|vprintf)\\b",
+      "session_fixation": "\\bsetcookie\\s*\\(",
+      "unserialize": "\\bunserialize\\s*\\(",
+      "arbitrary_options_update": "\\bupdate_(?:site_)?option\\s*\\(",
+      "ssrf": "\\b(?:wp_remote_get|wp_remote_post|wp_remote_head|wp_remote_request|file_get_contents|fopen|curl_init)\\s*\\(",
+      "open_redirect": "\\b(?:wp_redirect|header)\\s*\\(",
+      "broken_access_control": "\\b(?:get_post|get_user_by|get_userdata|get_option|get_user_meta)\\s*\\(",
+      "privilege_escalation": "\\b(?:wp_insert_user|wp_update_user|wp_create_user|set_role|add_role)\\s*\\(",
+      "file_upload": "\\b(?:move_uploaded_file|wp_handle_upload|wp_upload_bits)\\s*\\(",
+      "header_injection": "\\b(?:wp_mail|mail|header)\\s*\\(",
+      "weak_crypto": "\\b(?:md5|sha1|uniqid|rand|mt_rand)\\s*\\(",
+      "csv_injection": "\\bfputcsv\\s*\\("
+    },
+    "cpg_scanner": {
+      "sql_injection": [
+        "\\bmysql_query\\s*\\(",
+        "\\bpg_query\\s*\\(",
+        "\\bsqlite_query\\s*\\(",
+        "\\$wpdb\\s*->\\s*(?:query|get_results|get_var|get_row|get_col)\\s*\\("
+      ],
+      "exec": [
+        "\\bpopen\\s*\\(",
+        "\\bshell_exec\\s*\\(",
+        "\\bpassthru\\s*\\(",
+        "\\bsystem\\s*\\(",
+        "\\bexec\\s*\\("
+      ],
+      "code_injection": [
+        "\\beval\\s*\\(",
+        "\\b(?:include|include_once|require|require_once)\\s*\\(?\\s*\\$"
+      ],
+      "arbitrary_file_read": [
+        "\\bfopen\\s*\\("
+      ],
+      "xss": [
+        "\\becho\\s+",
+        "\\bprint\\s+",
+        "\\b(?:printf|vprintf)\\s*\\("
+      ],
+      "session_fixation": [
+        "\\bsetcookie\\s*\\("
+      ]
+    }
+  },
+  "sanitizers_by_class": {
+    "gates": {
+      "sql_injection": {
+        "pattern": "\\b(?:absint|intval|floatval)\\s*\\(",
+        "evidence": "absint_clears_sql"
+      },
+      "sqli": {
+        "pattern": "\\b(?:absint|intval|floatval)\\s*\\(",
+        "evidence": "absint_clears_sql"
+      },
+      "xss": {
+        "pattern": "\\b(?:esc_html|esc_attr|esc_js|esc_url|absint|intval|wp_kses_post|wp_kses|htmlspecialchars|htmlentities)\\s*\\(",
+        "evidence": "xss_evidence"
+      },
+      "reflected_xss": {
+        "pattern": "\\b(?:esc_html|esc_attr|esc_js|esc_url|absint|intval|wp_kses_post|wp_kses|htmlspecialchars|htmlentities)\\s*\\(",
+        "evidence": "xss_evidence"
+      },
+      "stored_xss": {
+        "pattern": "\\b(?:esc_html|esc_attr|esc_js|esc_url|absint|intval|wp_kses_post|wp_kses|htmlspecialchars|htmlentities)\\s*\\(",
+        "evidence": "xss_evidence"
+      },
+      "local_file_inclusion": {
+        "pattern": "\\b(?:basename|sanitize_file_name|sanitize_key)\\s*\\(",
+        "evidence": "basename_partial_evidence"
+      },
+      "lfi": {
+        "pattern": "\\b(?:basename|sanitize_file_name|sanitize_key)\\s*\\(",
+        "evidence": "basename_partial_evidence"
+      },
+      "path_traversal": {
+        "pattern": "\\b(?:basename|sanitize_file_name|sanitize_key)\\s*\\(",
+        "evidence": "basename_partial_evidence"
+      },
+      "arbitrary_file_deletion": {
+        "pattern": "\\bbasename\\s*\\(",
+        "evidence": "basename_partial_evidence"
+      },
+      "file_deletion": {
+        "pattern": "\\bbasename\\s*\\(",
+        "evidence": "basename_partial_evidence"
+      },
+      "arbitrary_options_update": {
+        "pattern": "\\b(?:sanitize_key|sanitize_text_field|absint|intval)\\s*\\(",
+        "evidence": "option_key_evidence"
+      },
+      "options_update": {
+        "pattern": "\\b(?:sanitize_key|sanitize_text_field|absint|intval)\\s*\\(",
+        "evidence": "option_key_evidence"
+      },
+      "ssrf": {
+        "pattern": "\\b(?:wp_safe_remote_get|wp_safe_remote_post|wp_safe_remote_head|wp_safe_remote_request|wp_http_validate_url)\\s*\\(",
+        "evidence": "ssrf_safe_remote"
+      },
+      "open_redirect": {
+        "pattern": "\\b(?:wp_safe_redirect|wp_validate_redirect)\\s*\\(",
+        "evidence": "open_redirect_safe"
+      },
+      "rce": {
+        "pattern": "\\b(?:escapeshellarg|escapeshellcmd)\\s*\\(",
+        "evidence": "shell_escape_evidence"
+      },
+      "command_injection": {
+        "pattern": "\\b(?:escapeshellarg|escapeshellcmd)\\s*\\(",
+        "evidence": "shell_escape_evidence"
+      },
+      "unserialize": {
+        "pattern": "\\ballowed_classes\\s*=>\\s*(?:false|\\[\\])\\b",
+        "evidence": "allowed_classes_false"
+      },
+      "weak_crypto": {
+        "pattern": "\\b(?:random_bytes|hash_equals|wp_generate_password|wp_rand)\\s*\\(",
+        "evidence": "crypto_evidence"
+      },
+      "header_injection": {
+        "pattern": "\\b(?:sanitize_text_field|str_replace)\\s*\\(",
+        "evidence": "crlf_strip_evidence"
+      },
+      "file_upload": {
+        "pattern": "\\b(?:wp_handle_upload|wp_check_filetype|wp_check_filetype_and_ext)\\s*\\(",
+        "evidence": "upload_validation_evidence"
+      },
+      "broken_access_control": {
+        "pattern": "\\b(?:current_user_can|is_user_logged_in|check_ajax_referer|wp_verify_nonce)\\s*\\(",
+        "evidence": "auth_guard_evidence"
+      },
+      "privilege_escalation": {
+        "pattern": "\\b(?:current_user_can|is_user_logged_in)\\s*\\(",
+        "evidence": "auth_guard_evidence"
+      },
+      "csv_injection": {
+        "pattern": "\\bfputcsv\\s*\\(",
+        "evidence": "csv_safe_evidence"
+      }
+    },
+    "cpg_analyzer": {
+      "sql_injection": {
+        "pattern": "\\b(esc_sql|prepare|wpdb->prepare|sanitize_sql_orderby|PDO::quote|mysqli_real_escape_string|addslashes|wpdb->esc_like|intval|absint)\\b",
+        "evidence": "cpg_sanitizer_evidence"
+      },
+      "xss": {
+        "pattern": "\\b(esc_html|esc_html__|esc_html_e|esc_attr|esc_attr__|esc_attr_e|esc_url|esc_url_raw|esc_js|wp_kses|wp_kses_post|wp_kses_allowed_html|sanitize_text_field|sanitize_textarea_field|sanitize_title)\\b",
+        "evidence": "cpg_sanitizer_evidence"
+      },
+      "path_traversal": {
+        "pattern": "\\b(realpath|basename|sanitize_file_name|wp_normalize_path|pathinfo)\\b",
+        "evidence": "cpg_sanitizer_evidence"
+      },
+      "command_injection": {
+        "pattern": "\\b(escapeshellarg|escapeshellcmd)\\b",
+        "evidence": "cpg_sanitizer_evidence"
+      },
+      "unserialize": {
+        "pattern": "\\ballowed_classes\\s*=>\\s*(false|\\[\\])\\b",
+        "evidence": "cpg_sanitizer_evidence"
+      },
+      "file_upload": {
+        "pattern": "\\b(wp_check_filetype|sanitize_file_name|get_allowed_mime_types|wp_handle_upload)\\b",
+        "evidence": "cpg_sanitizer_evidence"
+      },
+      "ssrf": {
+        "pattern": "\\b(wp_safe_remote_get|wp_safe_remote_post|filter_var.*FILTER_VALIDATE_URL|esc_url_raw)\\b",
+        "evidence": "cpg_sanitizer_evidence"
+      },
+      "template_injection": {
+        "pattern": "\\b(htmlspecialchars|htmlentities|strip_tags)\\b",
+        "evidence": "cpg_sanitizer_evidence"
+      },
+      "auth_bypass": {
+        "pattern": "\\b(current_user_can|is_user_logged_in|check_ajax_referer|wp_verify_nonce)\\b",
+        "evidence": "cpg_sanitizer_evidence"
+      },
+      "open_redirect": {
+        "pattern": "\\b(wp_safe_redirect|wp_validate_redirect)\\b",
+        "evidence": "cpg_sanitizer_evidence"
+      },
+      "csv_injection": {
+        "pattern": "\\b(fputcsv|str_getcsv)\\b",
+        "evidence": "cpg_sanitizer_evidence"
+      }
+    },
+    "cpg_scanner": {
+      "sql_injection": {
+        "pattern": "\\b(?:esc_sql|sanitize_sql_orderby|absint|intval|floatval|doubleval|mysqli_real_escape_string|mysql_real_escape_string|pg_escape_string|sqlite_escape_string)\\s*\\(|\\$wpdb\\s*->\\s*(?:prepare|esc_like)\\s*\\(|\\bPDO::quote\\s*\\(",
+        "evidence": "cpg_sanitizer_evidence"
+      },
+      "exec": {
+        "pattern": "\\b(?:escapeshellarg|escapeshellcmd|absint|intval|floatval)\\s*\\(",
+        "evidence": "cpg_sanitizer_evidence"
+      },
+      "code_injection": {
+        "pattern": "\\b(?:absint|intval|floatval)\\s*\\(",
+        "evidence": "cpg_sanitizer_evidence"
+      },
+      "xss": {
+        "pattern": "\\b(?:esc_html|esc_html__|esc_html_e|esc_html_x|esc_attr|esc_attr__|esc_attr_e|esc_url|esc_url_raw|esc_js|esc_textarea|wp_kses(?:_post|_data|_allowed_html)?|htmlspecialchars|htmlentities|strip_tags|sanitize_text_field|sanitize_textarea_field|sanitize_title|absint|intval)\\s*\\(",
+        "evidence": "cpg_sanitizer_evidence"
+      },
+      "arbitrary_file_read": {
+        "pattern": "\\b(?:basename|realpath|sanitize_file_name|wp_normalize_path|absint|intval)\\s*\\(",
+        "evidence": "cpg_sanitizer_evidence"
+      }
+    }
+  },
+  "sanitizer_evidence": {
+    "absint": {
+      "sql": "clears",
+      "numeric_id": "clears"
+    },
+    "intval": {
+      "sql": "clears",
+      "numeric_id": "clears"
+    },
+    "floatval": {
+      "sql": "clears",
+      "numeric_id": "clears"
+    },
+    "sanitize_text_field": {
+      "sql": "does_not_clear",
+      "shortcode": "does_not_clear",
+      "path": "does_not_clear",
+      "redirect": "does_not_clear",
+      "file_deletion": "does_not_clear",
+      "arbitrary_file_deletion": "does_not_clear"
+    },
+    "sanitize_key": {
+      "key_selection": "does_not_clear",
+      "option_key": "option_key_evidence"
+    },
+    "esc_html": {
+      "xss": "clears",
+      "output_escaping": "clears",
+      "shortcode": "does_not_clear",
+      "path": "does_not_clear",
+      "redirect": "does_not_clear"
+    },
+    "esc_attr": {
+      "xss": "clears",
+      "shortcode": "does_not_clear",
+      "path": "does_not_clear",
+      "redirect": "does_not_clear"
+    },
+    "esc_js": {
+      "xss": "clears"
+    },
+    "esc_url": {
+      "xss": "clears",
+      "open_redirect_host": "does_not_clear"
+    },
+    "wp_kses_post": {
+      "xss": "clears"
+    },
+    "wp_kses": {
+      "xss": "clears"
+    },
+    "htmlspecialchars": {
+      "xss": "clears"
+    },
+    "htmlentities": {
+      "xss": "clears"
+    },
+    "basename": {
+      "path": "basename_partial_evidence"
+    },
+    "wp_safe_redirect": {
+      "open_redirect_host": "clears"
+    },
+    "wp_verify_nonce": {
+      "csrf": "clears",
+      "authorization": "does_not_clear"
+    },
+    "current_user_can": {
+      "authorization": "clears",
+      "output_escaping": "does_not_clear"
+    },
+    "allowlist_lookup": {
+      "key_selection": "clears",
+      "path_selection": "clears",
+      "callable_selection": "clears"
+    }
+  },
+  "enhanced_sanitizers_by_class": {
+    "sql": {
+      "absint": "clears",
+      "intval": "clears",
+      "sanitize_text_field": "does_not_clear"
+    },
+    "xss": {
+      "esc_html": "clears",
+      "esc_attr": "clears",
+      "sanitize_text_field": "does_not_clear"
+    },
+    "shortcode": {
+      "esc_html": "does_not_clear",
+      "sanitize_text_field": "does_not_clear"
+    },
+    "path": {
+      "basename": "basename_partial_evidence",
+      "sanitize_text_field": "does_not_clear"
+    },
+    "open_redirect_host": {
+      "esc_url": "does_not_clear",
+      "wp_safe_redirect": "clears"
+    },
+    "option_key": {
+      "sanitize_key": "option_key_evidence"
+    }
+  },
+  "guard_patterns": {
+    "variant_capability": "current_user_can\\s*\\(|permission_callback",
+    "variant_nonce": "wp_verify_nonce|check_admin_referer|check_ajax_referer",
+    "variant_signature": "hash_equals|hash_hmac",
+    "variant_password_check": "wp_check_password|password_verify",
+    "variant_allowlist": "in_array\\s*\\([^)]*,\\s*true\\s*\\)",
+    "summary_capability": "current_user_can\\s*\\(\\s*['\\\"]([^'\\\"]+)['\\\"]",
+    "summary_nonce": "\\b(?:wp_verify_nonce|check_admin_referer|check_ajax_referer)\\s*\\(",
+    "triage_nonce_mint": "\\b(wp_create_nonce|wp_nonce_field|wp_nonce_url)\\s*\\(",
+    "triage_nonce_verify": "\\b(wp_verify_nonce|check_admin_referer|check_ajax_referer)\\s*\\("
+  },
+  "option_sinks": [
+    "update_option",
+    "add_option",
+    "update_site_option",
+    "add_site_option",
+    "update_network_option",
+    "add_network_option"
+  ],
+  "sanitizer_names": {
+    "candidates": [
+      "sanitize_text_field",
+      "sanitize_key",
+      "sanitize_title",
+      "sanitize_email",
+      "absint",
+      "intval",
+      "floatval",
+      "esc_html",
+      "esc_attr",
+      "esc_url_raw",
+      "wp_kses_post",
+      "sanitize_textarea_field"
+    ],
+    "triage": [
+      "sanitize_text_field",
+      "sanitize_key",
+      "sanitize_email",
+      "esc_html",
+      "esc_attr",
+      "esc_url",
+      "wp_kses",
+      "absint",
+      "intval",
+      "floatval",
+      "basename",
+      "realpath"
+    ]
+  },
+  "summaries_sinks": [
+    {
+      "kind": "OPTIONS_UPDATE",
+      "pattern": "\\b(?:update_option|update_site_option|add_option|add_site_option)\\s*\\("
+    },
+    {
+      "kind": "FILE_READ",
+      "pattern": "\\b(?:file_get_contents|readfile|fopen)\\s*\\("
+    },
+    {
+      "kind": "FILE_WRITE",
+      "pattern": "\\b(?:file_put_contents|fwrite)\\s*\\("
+    },
+    {
+      "kind": "FILE_DELETE",
+      "pattern": "\\b(?:unlink|wp_delete_file)\\s*\\("
+    },
+    {
+      "kind": "FILE_UPLOAD",
+      "pattern": "\\b(?:move_uploaded_file|wp_handle_upload)\\s*\\("
+    },
+    {
+      "kind": "RCE",
+      "pattern": "\\b(?:eval|system|shell_exec|passthru|exec)\\s*\\("
+    },
+    {
+      "kind": "AUTH_SESSION",
+      "pattern": "\\b(?:wp_set_auth_cookie|wp_set_current_user)\\s*\\("
+    }
+  ],
+  "summaries_sanitizer_pattern": "\\b(sanitize_[A-Za-z_]\\w*|esc_[a-z_]+|intval|absint|floatval|basename|realpath|wp_kses[A-Za-z_]*)\\s*\\(",
+  "cpg_scanner_sanitizer_pattern": "\\b(?:mysql_real_escape_string|mysqli_real_escape_string|pg_escape_string|sqlite_escape_string|escapeshellcmd|escapeshellarg|htmlspecialchars|htmlentities|strip_tags|esc_html|esc_html__|esc_html_e|esc_html_x|esc_attr|esc_attr__|esc_attr_e|esc_attr_x|esc_url|esc_url_raw|esc_js|esc_textarea|esc_sql|wp_kses|wp_kses_post|wp_kses_data|wp_kses_allowed_html|sanitize_text_field|sanitize_textarea_field|sanitize_title|sanitize_file_name|sanitize_key|sanitize_email|sanitize_user|sanitize_sql_orderby|sanitize_html_class|absint|intval|floatval|doubleval|basename|realpath|wp_normalize_path|wp_check_filetype|wp_check_filetype_and_ext|wp_sanitize_redirect|wp_validate_redirect|wp_safe_redirect|sanitize_redirect)\\s*\\(",
+  "sink_prefilter_pattern": "\\b(?:mysql_query|pg_query|sqlite_query|popen|shell_exec|passthru|system|exec|eval|fopen|printf|vprintf|setcookie)\\s*\\(|\\$wpdb\\s*->\\s*(?:query|get_results|get_var|get_row|get_col)\\s*\\(|\\b(?:include|include_once|require|require_once)\\s*\\(?\\s*\\$|\\b(?:echo|print)\\s+",
+  "privilege_sink_pattern": "\\b(set_role|add_role|wp_insert_user|wp_update_user|wp_set_auth_cookie|wp_set_current_user|update_user_meta\\s*\\([^,]+,\\s*['\\\"][^'\\\"]*capabilities['\\\"])\\s*\\("
+}

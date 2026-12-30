@@ -1,9 +1,9 @@
 import sys, tempfile, unittest
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).parents[1]))
-from scope import *
+from cog6_export.scope_engine import *
 def P(installs=5000,**kw):
-    kw.setdefault("last_updated_at","2026-11-01"); return Plugin(active_installs=installs,**kw)
+    kw.setdefault("last_updated_at","2026-11-01"); kw.setdefault("tested_version_is_latest",True); return Plugin(active_installs=installs,**kw)
 def F(cls,**kw):
     d=dict(vuln_class=cls,cvss_score=7.5); d.update(kw); return Finding(**d)
 def both(f,p,policy=None):

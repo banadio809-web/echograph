@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from typing import Any, Iterable, Mapping, Sequence
 
 from .contract import Edge, Node, build_graph, canonical_json, seal
+from .lab_receipts import ReceiptVerifier, keyring_from_env
 from .obligations import ObligationSpec, obligation_candidate, obligation_status
 
 LAB_SOURCE = "isolated_lab"
@@ -41,6 +42,8 @@ def _obligation_node(spec: ObligationSpec, status: str) -> Node:
 def _lab_node(result: Mapping[str, Any]) -> Node:
     props = {
         "source": LAB_SOURCE,
+        "receipt_present": bool(result.get("receipt")),
+        "receipt_authenticated": bool(result.get("receipt_authenticated")),
         "observed_at": result.get("observed_at") or result.get("timestamp") or "",
         "confidence": 1.0 if str(result.get("verdict", "")).lower() in {"confirmed", "verified_violation"} else 0.0,
         "receipt": result.get("receipt") or "",
@@ -48,7 +51,7 @@ def _lab_node(result: Mapping[str, Any]) -> Node:
         "plugin_slug": result.get("plugin_slug", ""),
         "plugin_version": result.get("plugin_version", ""),
         "entrypoint": json.dumps(result.get("entrypoint") or {}, sort_keys=True),
-        "source": json.dumps(result.get("source") or {}, sort_keys=True),
+        "subject_source": json.dumps(result.get("source") or {}, sort_keys=True),
         "sink": json.dumps(result.get("sink") or {}, sort_keys=True),
         "effect": json.dumps(result.get("effect") or {}, sort_keys=True),
     }
@@ -80,7 +83,11 @@ def close_from_lab_results(
     results: Iterable[Mapping[str, Any]],
     obligations: Iterable[ObligationSpec] = (),
     bindings: Iterable[Mapping[str, str]] = (),
-) -> ClosureResult:
+    *,
+    trusted_keys: Mapping[str, str] | None = None,
+    seen_nonces: set[str] | None = None,
+    max_receipt_age_seconds: int | None = None,
+) -> tuple[dict[str, Any], list[dict[str, Any]], ClosureResult]:
     """Build a closure graph and per-obligation status records.
 
     bindings: mappings with ``lab_id`` and ``obligation_id``. Only a confirmed
@@ -91,6 +98,16 @@ def close_from_lab_results(
     results_list = list(results or [])
     specs = list(obligations or [])
     binding_list = list(bindings or [])
+
+    # Receipt authentication gate. Trusted keys come from the caller or the
+    # ECHOLAB_KEY_* environment; when none are configured verification fails
+    # closed and every result stays a candidate signal.
+    keyring = dict(trusted_keys) if trusted_keys is not None else keyring_from_env()
+    verifier_kwargs: dict[str, Any] = {"seen_nonces": seen_nonces}
+    if max_receipt_age_seconds is not None:
+        verifier_kwargs["max_age_seconds"] = int(max_receipt_age_seconds)
+    verifier = ReceiptVerifier(keyring, **verifier_kwargs)
+    receipt_failures: list[str] = []
 
     nodes: list[Node] = []
     edges: list[Edge] = []
@@ -122,6 +139,8 @@ def close_from_lab_results(
             nodes.append(node)
             verifications.append({
                 "lab_id": lab_id, "receipt": "", "verdict": "unknown",
+                "receipt_present": False, "receipt_authenticated": False,
+                "receipt_reason": "missing lab receipt",
                 "obligation_id": bind_by_lab.get(lab_id, ""),
                 "matches_obligation": False,
             })
@@ -136,15 +155,23 @@ def close_from_lab_results(
             # Require the lab to reference the same subject/entrypoint/sink family.
             same_subject = _lab_subject_fingerprint(raw) == _spec_fingerprint(spec)
             matches = same_subject
+            authenticated, reason = verifier.verify(
+                raw, obligation_fingerprint=_spec_fingerprint(spec),
+                expected_lab_id=lab_id)
+            if not authenticated:
+                receipt_failures.append(f"{lab_id}: {reason}")
             verification = {
                 "lab_id": lab_id,
                 "receipt": receipt,
                 "verdict": verdict,
+                "receipt_present": True,
+                "receipt_authenticated": authenticated,
+                "receipt_reason": reason,
                 "obligation_id": obligation_id,
                 "matches_obligation": matches,
                 "source": LAB_SOURCE,
             }
-            if matches and verdict in {"confirmed", "verified_violation"}:
+            if matches and authenticated and verdict in {"confirmed", "verified_violation"}:
                 statuses[obligation_id] = "verified_violation"
                 nodes.append(_obligation_node(spec, "verified_violation"))
                 edges.append(Edge(
@@ -152,7 +179,7 @@ def close_from_lab_results(
                     "verified_by", node.node_id, _id("obligation", obligation_id),
                     {"obligation_id": obligation_id},
                 ))
-            elif matches and verdict in {"refuted", "refuted_by_lab"}:
+            elif matches and authenticated and verdict in {"refuted", "refuted_by_lab"}:
                 statuses[obligation_id] = "refuted"
                 nodes.append(_obligation_node(spec, "refuted"))
                 edges.append(Edge(
@@ -162,16 +189,31 @@ def close_from_lab_results(
                 ))
             verifications.append(verification)
         else:
+            # No binding: authentication can still be assessed against any
+            # single-spec fingerprint the payload claims; without a binding
+            # it can never promote, so record presence only.
             verifications.append({
                 "lab_id": lab_id,
                 "receipt": receipt,
                 "verdict": verdict,
+                "receipt_present": True,
+                "receipt_authenticated": False,
+                "receipt_reason": "no binding to an obligation",
                 "obligation_id": obligation_id,
                 "matches_obligation": False,
                 "source": LAB_SOURCE,
             })
             if not obligation_id:
                 unknown_reasons.append(f"{lab_id}: no binding to an obligation")
+
+    for raw in results_list:
+        if isinstance(raw, dict):
+            block = raw.get("receipt_signature") or {}
+            payload = block.get("payload") or {}
+            if str(payload.get("nonce") or "") and any(
+                    v.get("receipt_authenticated") and v.get("lab_id") == str(raw.get("lab_id") or "")
+                    for v in verifications):
+                verifier.consume(raw)
 
     for spec in specs:
         obligation_records.append(obligation_candidate(spec))
@@ -203,6 +245,9 @@ def close_from_lab_results(
         "verified": sum(1 for v in statuses.values() if v == "verified_violation"),
         "refuted": sum(1 for v in statuses.values() if v == "refuted"),
         "candidate_signals": sum(1 for v in statuses.values() if v == "candidate_signal"),
+        "receipts_present": sum(1 for v in verifications if v.get("receipt_present")),
+        "receipts_authenticated": sum(1 for v in verifications if v.get("receipt_authenticated")),
+        "receipt_failures": receipt_failures,
         "unknown_reasons": unknown_reasons,
         "source": LAB_SOURCE,
     }

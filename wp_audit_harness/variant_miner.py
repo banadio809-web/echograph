@@ -329,3 +329,84 @@ def main(argv: list[str] | None = None) -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
+# --- Echograph variant-group helpers (merged from echograph/variant_miner.py) ---
+# Merged 2026-12-29: this was the former echograph/variant_miner.py (the
+# §12.4 guard-diff helpers), while the code above is the Plan 17 patch-pair
+# miner. Same filename, disjoint APIs; consolidated to one module so there
+# is a single variant_miner home. Names are prefixed where they collided
+# conceptually (echograph_fingerprint_files / echograph_clone_clusters /
+# echograph_evidence_merge) — the old echograph module remains importable
+# content-wise via these names; see tests/test_critique_integration.py.
+from collections.abc import Iterable as _Iterable
+from dataclasses import dataclass as _dataclass, field as _field, asdict as _asdict
+
+from policies.constants import VARIANT_GUARD_PATTERNS as _ECHOGRAPH_GUARD_PATTERNS
+
+
+def _echograph_guards_in(text: str) -> set[str]:
+    return {name for name, rx in _ECHOGRAPH_GUARD_PATTERNS if rx.search(text or "")}
+
+
+@_dataclass
+class EchographPatchPattern:
+    slug: str
+    added_guards: list[str] = _field(default_factory=list)
+    removed_guards: list[str] = _field(default_factory=list)
+
+    def to_dict(self) -> dict[str, Any]:
+        return _asdict(self)
+
+
+def extract_patch_pattern(before_text: str, after_text: str, slug: str = "") -> EchographPatchPattern:
+    """Diff texts (SVN tag vs trunk / version vs version) -> guards added."""
+    b, a = _echograph_guards_in(before_text), _echograph_guards_in(after_text)
+    return EchographPatchPattern(slug=slug, added_guards=sorted(a - b), removed_guards=sorted(b - a))
+
+
+def variant_groups_for_guards(findings_with_files: list[tuple[Any, str]], pattern: EchographPatchPattern) -> list[dict[str, Any]]:
+    """Siblings whose handler slice lacks a newly-added guard are variants."""
+    if not pattern.added_guards:
+        return []
+    wanted = set(pattern.added_guards)
+    variants = [f for f, text in findings_with_files if wanted & (wanted - _echograph_guards_in(text))]
+    from .echograph.decision import collapse_root_causes as _collapse_root_causes
+    groups = _collapse_root_causes(variants)
+    return [{**g.to_dict(), "source": "patch_variant", "patch_slug": pattern.slug} for g in groups]
+
+
+def echograph_fingerprint_files(root: Path) -> dict[str, str]:
+    """Corpus component fingerprint store (path -> fingerprint) for clones."""
+    from .echograph.decision import component_fingerprint as _component_fingerprint
+    out: dict[str, str] = {}
+    for p in sorted(Path(root).rglob("*.php")):
+        parts = [x.lower() for x in p.parts]
+        if "vendor" in parts or "node_modules" in parts:
+            continue
+        fake = {"file_path": p.name}
+        out[p.as_posix()] = _component_fingerprint(fake)
+    return out
+
+
+def echograph_clone_clusters(fingerprints: dict[str, str]) -> dict[str, list[str]]:
+    by_fp: dict[str, list[str]] = {}
+    for path, fp in fingerprints.items():
+        by_fp.setdefault(fp, []).append(path)
+    return {fp: ps for fp, ps in by_fp.items() if len(set(ps)) > 1}
+
+
+def echograph_evidence_merge(rows: _Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Merge duplicate evidence rows sharing a stable candidate spine (§11)."""
+    merged: dict[str, dict[str, Any]] = {}
+    for row in rows:
+        key = str(row.get("candidate_id") or row.get("group_id") or "")
+        if not key:
+            continue
+        if key not in merged:
+            merged[key] = {**dict(row), "_sources": [str(row.get("source", "unknown"))]}
+        else:
+            merged[key]["_sources"].append(str(row.get("source", "unknown")))
+            for k, v in dict(row).items():
+                if k not in merged[key] or merged[key][k] in (None, ""):
+                    merged[key][k] = v
+    return list(merged.values())

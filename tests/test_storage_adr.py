@@ -250,7 +250,10 @@ class TestStorageAdr(unittest.TestCase):
             with RegistryStore.from_wpharness_home(home) as reg:
                 version = reg.lookup_version("adr-test-plugin", "1.0.0")
                 self.assertIsNotNone(version)
-                self.assertEqual(version["status"], "PARKED")
+                # Offline/unknown installs -> REVIEW (not PARK): registry
+                # stays INCOMPLETE so a later run re-checks routing.
+                self.assertEqual(summary.counts.get("eligibility_verdict"), "REVIEW")
+                self.assertEqual(version["status"], "INCOMPLETE")
             self.assertEqual(
                 summary.artifacts["artifact_sha256"],
                 tree_sha256(plugin_dir),

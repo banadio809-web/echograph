@@ -9,7 +9,7 @@ from typing import Sequence
 
 from .contracts import DEFAULT_PLUGIN_TOKEN_BUDGET, TokenBudgetTracker
 from .db import connect_db, init_db
-from .dedupe import DedupeChecker
+from cog6_export.dedupe import DedupeChecker
 from .pattern_adapter import DeterministicMockAdapter
 from .real_adapter import RealTriageAdapter
 from .loop import Cog5Loop, write_survivors
@@ -44,7 +44,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--triage-mode",
         choices=["mock", "real"],
-        default="mock",
+        default="real",
         help="Triage adapter mode: mock (pattern hints) or real "
         "(reachability + dedupe + eligibility merge, fail-closed)",
     )

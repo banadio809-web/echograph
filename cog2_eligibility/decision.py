@@ -14,6 +14,11 @@ VALID_PHASES = frozenset({"PHASE_A", "PHASE_B"})
 VALID_DECISIONS = frozenset(
     {
         "AUDIT",
+        # Routing undeterminable from available evidence (mVDP cache
+        # missing/corrupt/stale, or installs unknown offline). REVIEW is
+        # neither eligible nor parked: never auto-submittable, never
+        # silently dropped.
+        "REVIEW",
         "PARK",
         "ROUTE_PATCHSTACK",
         "ROUTE_WORDFENCE",
@@ -26,8 +31,10 @@ VALID_ROLES = frozenset(
 )
 VALID_INSTALL_RISK_FLAGS = frozenset({"NONE", "INSTALL-ELIGIBILITY-RISK"})
 VALID_MVDP_STATUSES = frozenset(
-    {"LISTED", "UNLISTED", "STALE", "MISSING", "CORRUPT"}
+    {"LISTED", "UNLISTED", "STALE", "STALE_LISTED", "MISSING", "CORRUPT"}
 )
+# Cache states where mVDP membership is genuinely unknown (vs UNLISTED).
+MVDP_UNKNOWN_STATUSES = frozenset({"STALE", "STALE_LISTED", "MISSING", "CORRUPT"})
 
 REQUIRED_KEYS = (
     "schema_version",
@@ -48,6 +55,17 @@ def _load_schema_cached(path_str: str):
     if not path.is_file():
         return None
     return json.loads(path.read_text(encoding="utf-8"))
+
+
+@lru_cache(maxsize=4)
+def _cached_validator(path_str: str, _jsonschema_mod: Any):
+    schema = _load_schema_cached(path_str)
+    if schema is None:
+        return None
+    try:
+        return _jsonschema_mod.validators.validator_for(schema)(schema)
+    except Exception:
+        return None
 
 
 def _default_schema_path() -> Path:
@@ -109,15 +127,17 @@ def validate_decision_dict(
         raise ValueError("reasons must be a list of strings.")
 
     # Optional jsonschema double-check when available in environment.
+    # The validator is built once per schema path (schema JSON load is
+    # already lru_cached); per-decision cost is then just validation.
     try:
         import jsonschema  # type: ignore[import-not-found]
     except ImportError:
         return
 
     path = schema_path or _default_schema_path()
-    schema = _load_schema_cached(str(path))
-    if schema is not None:
-        jsonschema.validate(instance=payload, schema=schema)
+    validator = _cached_validator(str(path), jsonschema)
+    if validator is not None:
+        validator.validate(payload)
 
 
 @dataclass(frozen=True)

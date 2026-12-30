@@ -2,17 +2,54 @@
 frontier, failure taxonomy. Pure planning helpers — no lab execution here;
 runtime_lab/runner remains the executor. Snapshot/rollback is tracked as a
 per-plugin requirement flag so state can never silently leak between plugins.
+
+Taxonomy note: role and failure names here intentionally mirror the live
+EchoSpider stack so plans, daemon events, and pipeline summaries can be
+joined directly:
+- roles: cog7_seven.echospider.STANDARD_ROLES (anonymous, not
+  "unauthenticated" — that spelling belongs to the static scanner's
+  actor vocabulary in cog7_seven.scanner_bridge and is normalized there);
+- failures: cog7_seven.echospider_pipeline.classify_lab_failure codes.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field, asdict
-from typing import Any, Mapping
+from dataclasses import dataclass
 
-ROLES = ("unauthenticated", "subscriber", "customer", "contributor",
-         "author", "editor", "shop_manager", "administrator")
+from cog7_seven.echospider import STANDARD_ROLES
 
-FAILURE_KINDS = ("missing_dependency", "license_gate", "php_extension_missing",
-                 "activation_fatal", "setup_requirement", "quarantined", "cog3_timeout", "launch_crash")
+# Single source of truth lives in cog7_seven.echospider; Labs plans order
+# anonymous first (cheapest, no account needed), then ascending privilege.
+ROLE_ORDER = ("anonymous", "subscriber", "customer", "contributor",
+              "author", "editor", "shop_manager", "administrator")
+ROLES = tuple(role for role in ROLE_ORDER if role in STANDARD_ROLES)
+
+# Failures the planner distinguishes. Mirrors classify_lab_failure() in
+# cog7_seven.echospider_pipeline (worker_timeout is emitted by the Go
+# daemon when a role worker exceeds budget + grace).
+FAILURE_KINDS = ("missing_dependency", "license_gate", "setup_gate",
+                 "php_extension_missing", "resource_limit",
+                 "activation_fatal", "worker_failed", "activation_failed",
+                 "baseline_failed", "worker_timeout",
+                 "missing_role_account")
+
+_ROLE_ALIASES = {"unauthenticated": "anonymous"}
+
+
+def canonical_role(role: str) -> str:
+    """Map scanner-side actor names onto EchoSpider role names."""
+    role = str(role or "").strip().lower()
+    return _ROLE_ALIASES.get(role, role)
+
+
+def canonical_failure(kind: str) -> str:
+    """Map legacy coverage failure names onto pipeline taxonomy."""
+    aliases = {
+        "setup_requirement": "setup_gate",
+        "quarantined": "activation_fatal",
+        "cog3_timeout": "resource_limit",
+        "launch_crash": "worker_failed",
+    }
+    return aliases.get(str(kind or ""), str(kind or ""))
 
 
 @dataclass(frozen=True)
@@ -30,15 +67,21 @@ class LabPlan:
 
 
 def plan_for(slug: str, *, custom_roles: tuple[str, ...] = ()) -> LabPlan:
-    roles = ROLES + tuple(r for r in custom_roles if r not in ROLES)
-    return LabPlan(slug=slug, roles=roles)
+    extra = tuple(
+        r for r in (canonical_role(r) for r in custom_roles)
+        if r not in ROLES)
+    return LabPlan(slug=slug, roles=ROLES + extra)
 
 
-def attribute_events(baseline: list[Mapping[str, Any]],
-                     target: list[Mapping[str, Any]]) -> list[dict[str, Any]]:
+def attribute_events(baseline: list, target: list) -> list:
     """Baseline attribution: events also present without the plugin are core/
-    baseline (nonces, endpoints, scripts) and must not be attributed (§10.3)."""
-    def key(e: Mapping[str, Any]) -> tuple:
+    baseline (nonces, endpoints, scripts) and must not be attributed (§10.3).
+
+    Thin planning-side mirror of
+    cog7_seven.echospider.attribute_events_to_baseline; prefer that function
+    for live event streams (it also annotates provenance in place).
+    """
+    def key(e) -> tuple:
         return (str(e.get("kind", "")), str(e.get("path", "") or e.get("target", "")),
                 str(e.get("nonce_action", "")))
     base = {key(e) for e in baseline}
@@ -50,24 +93,38 @@ def attribute_events(baseline: list[Mapping[str, Any]],
 
 def classify_failure(stderr: str = "", *, timed_out: bool = False, crashed: bool = False,
                      missing_dep: bool = False, license_gate: bool = False) -> str:
+    """Mirror of classify_lab_failure() taxonomy (see module docstring).
+
+    Kept as a planning helper so LabPlan consumers need not import the
+    pipeline orchestrator; return values are canonical failure kinds.
+    """
     if crashed:
-        return "launch_crash"
+        return "worker_failed"
     if timed_out:
-        return "cog3_timeout"
+        return "resource_limit"
     if license_gate:
         return "license_gate"
     if missing_dep:
         return "missing_dependency"
     s = (stderr or "").lower()
-    if "class" in s and "not found" in s:
+    # Ordered to mirror classify_lab_failure() precedence in the pipeline.
+    if "dependency missing" in s or "requires plugin" in s or \
+            "missing required plugin" in s or "plugin dependency" in s:
         return "missing_dependency"
-    for needle, kind in (("class not found", "missing_dependency"),
-                         ("extension", "php_extension_missing"),
-                         ("license", "license_gate"),
-                         ("fatal error", "activation_fatal")):
-        if needle in s:
-            return kind
-    return "quarantined" if stderr else "setup_requirement"
+    if "license required" in s or "license key" in s or \
+            "premium license" in s or "subscription required" in s:
+        return "license_gate"
+    if "undefined function" in s or "extension missing" in s or \
+            "required php extension" in s or "class not found" in s:
+        return "php_extension_missing"
+    if "setup required" in s or "setup wizard" in s or \
+            "finish setup" in s or "configuration required" in s:
+        return "setup_gate"
+    if "timed out" in s or "timeout" in s or "out of memory" in s:
+        return "resource_limit"
+    if "fatal error" in s or "parse error" in s or "activation failed" in s:
+        return "activation_fatal"
+    return "activation_fatal" if stderr else "setup_gate"
 
 
 def seed_requirements(vuln_class: str) -> list[str]:

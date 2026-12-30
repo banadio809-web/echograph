@@ -4,27 +4,27 @@ from __future__ import annotations
 
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1] / "cog7_seven"
+ROOT = Path(__file__).resolve().parents[1] / "cog6_export" / "scope_engine"
 
 
 def test_policy_files_have_no_cross_program_terms():
     wf = "\n".join(
         (ROOT / name).read_text(encoding="utf-8").lower()
-        for name in ("wordfence_scope.py", "wordfence_submission.py")
+        for name in ("wordfence_policy.py", "wordfence_submission.py")
     )
     ps = "\n".join(
         (ROOT / name).read_text(encoding="utf-8").lower()
-        for name in ("patchstack_scope.py", "patchstack_submission.py")
+        for name in ("patchstack_policy.py", "patchstack_submission.py")
     )
     assert "patchstack" not in wf
     assert "wordfence" not in ps
 
 
 def test_decisions_carry_program_markers():
-    from cog7_seven.patchstack_scope import evaluate_scope, patchstack_xp
-    from cog7_seven.patchstack_submission import build_patchstack_submission
-    from cog7_seven.wordfence_scope import evaluate_wordfence, evaluate_wordfence_researcher
-    from cog7_seven.wordfence_submission import build_wordfence_submission
+    from cog6_export.scope_engine.patchstack_policy import evaluate_scope, patchstack_xp
+    from cog6_export.scope_engine.patchstack_submission import build_patchstack_submission
+    from cog6_export.scope_engine.wordfence_policy import evaluate_wordfence, evaluate_wordfence_researcher
+    from cog6_export.scope_engine.wordfence_submission import build_wordfence_submission
 
     assert evaluate_wordfence({"vuln_class": "rce", "actor": "subscriber", "active_installs": 10000})["program"] == "wordfence"
     assert evaluate_wordfence_researcher({})["program"] == "wordfence"

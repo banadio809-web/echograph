@@ -1,5 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$comment": "Canonical EchoSpider event contract. Source of truth: cog7_seven.echospider.EVENT_TYPES / STANDARD_ROLES (Python). Keep in sync — tests/test_echospider_contracts.py enforces parity. Go (tools/echospider/daemon) and TS (workers) mirror this file.",
   "title": "EchoSpider Event",
   "type": "object",
   "required": [
@@ -14,8 +15,13 @@
     "data"
   ],
   "properties": {
-    "schema_version": { "const": "1.0.0" },
-    "event_id": { "type": "string", "minLength": 8 },
+    "schema_version": {
+      "const": "1.0.0"
+    },
+    "event_id": {
+      "type": "string",
+      "minLength": 8
+    },
     "event_type": {
       "enum": [
         "plugin.activated",
@@ -32,30 +38,77 @@
         "canary.executed",
         "obligation.proposed",
         "coverage.updated",
-        "exploration.completed"
+        "exploration.completed",
+        "role.discovered",
+        "egress.blocked"
       ]
     },
-    "plugin_slug": { "type": "string", "minLength": 1 },
-    "plugin_version": { "type": "string" },
-    "role": {
-      "enum": ["anonymous", "subscriber", "contributor", "author", "editor", "administrator"]
+    "plugin_slug": {
+      "type": "string",
+      "minLength": 1
     },
-    "observed_at": { "type": "string", "minLength": 1 },
+    "plugin_version": {
+      "type": "string"
+    },
+    "role": {
+      "anyOf": [
+        {
+          "enum": [
+            "anonymous",
+            "subscriber",
+            "contributor",
+            "author",
+            "editor",
+            "administrator",
+            "customer",
+            "shop_manager"
+          ]
+        },
+        {
+          "type": "string",
+          "pattern": "^custom:[a-z0-9][a-z0-9_-]{0,62}$"
+        }
+      ]
+    },
+    "observed_at": {
+      "type": "string",
+      "minLength": 1
+    },
     "provenance": {
       "type": "object",
-      "required": ["source"],
+      "required": [
+        "source"
+      ],
       "properties": {
         "source": {
-          "enum": ["introspection_agent", "browser_worker", "daemon", "lab_manager"]
+          "enum": [
+            "introspection_agent",
+            "browser_worker",
+            "daemon",
+            "lab_manager",
+            "browser_probe"
+          ]
         },
-        "worker": { "type": "string" },
-        "request_id": { "type": "string" },
-        "url": { "type": "string" },
-        "handler": { "type": "string" }
+        "worker": {
+          "type": "string"
+        },
+        "request_id": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        },
+        "handler": {
+          "type": "string"
+        }
       }
     },
-    "data": { "type": "object" },
-    "fingerprint": { "type": "string" }
+    "data": {
+      "type": "object"
+    },
+    "fingerprint": {
+      "type": "string"
+    }
   },
   "additionalProperties": true
 }

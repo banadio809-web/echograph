@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from cog7_seven.patchstack_scope import evaluate_scope, patchstack_xp
+from cog6_export.scope_engine.patchstack_policy import evaluate_scope, patchstack_xp
 
 
 def _base(**overrides):

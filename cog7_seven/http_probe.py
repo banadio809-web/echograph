@@ -96,10 +96,18 @@ def candidate_actions_from_findings(findings: Sequence[Mapping[str, Any]]) -> tu
     actions: set[str] = set()
     for cand in candidates:
         entry = cand.get("entrypoint") or {}
-        if str(entry.get("kind") or "") != "ajax":
+        # Scanner-bridge kinds: "ajax" (from ajax_priv/nopriv) and "direct"
+        # (kind-less entries, which keep their wp_ajax_* id). Accept both;
+        # for "direct" require the id to actually look like an ajax hook.
+        kind = str(entry.get("kind") or "")
+        if kind not in ("ajax", "direct"):
             continue
         eid = str(entry.get("id") or "")
-        if eid.startswith("wp_ajax_"):
+        if kind == "direct" and not eid.startswith("wp_ajax"):
+            continue
+        if eid.startswith("wp_ajax_nopriv_"):
+            eid = eid[len("wp_ajax_nopriv_"):]
+        elif eid.startswith("wp_ajax_"):
             eid = eid[len("wp_ajax_"):]
         if not eid or "*" in eid:
             continue
@@ -313,6 +321,8 @@ def probe_plugin(
         }, handler=""))
     labels = label_events(events, plugin_slug=slug)
     joined, obligations = join_labels_with_static(labels, candidates)
+    from .echospider import assign_event_ids
+    events = assign_event_ids(events)
     return events, labels, joined, obligations
 
 

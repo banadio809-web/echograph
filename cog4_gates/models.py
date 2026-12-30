@@ -254,6 +254,8 @@ class PipelineSummary:
     witness_count: int = 0
     witness_evidence: list[dict[str, Any]] = field(default_factory=list)
     graph_facts_count: int = 0
+    guard_proof_count: int = 0
+    guard_proof_dominating_count: int = 0
     external_tool_versions: dict[str, str] = field(default_factory=dict)
     raw_analyzer_reports: dict[str, dict[str, Any]] = field(default_factory=dict)
     receipt_schema_version: str = "0.0"

@@ -13,6 +13,7 @@ dependencies = []
 [project.optional-dependencies]
 schema = ["jsonschema>=4.18"]
 bridge-receipts = ["duckdb>=1.2"]
+lab-receipts = ["cryptography>=42"]
 tree-sitter-php = ["tree-sitter==0.25.2", "tree-sitter-php==0.23.11"]
 
 [project.scripts]
@@ -42,7 +43,6 @@ include = [
     "cog6_export*",
     "cog7_seven*",
     "npm_leg*",
-    "scope*",
     "php_worker",
     "runtime_lab",
     "policies",

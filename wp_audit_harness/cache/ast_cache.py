@@ -4,6 +4,13 @@ Plan 02 (Wave 1). The cache stores JSON-serializable parse results in
 content-addressed blobs and tracks a small SQLite index with hit counts.
 Changing parser or stub version changes the key, so stale parses are never
 reused. Invalidation is version-based, never time-based.
+
+Wire-or-quarantine (2026-12-29): WIRED. The sieve flag
+``zip_stream_sieve_ast_cache`` (WP_AUDIT_ZIP_STREAM_SIEVE_AST_CACHE=1)
+claimed this cache but nothing called it. Cog3Indexer._parse_file now
+consults it when that flag is on; cache dir from WP_AUDIT_AST_CACHE_DIR
+(default <graph-db dir>/ast_cache). Parser result is cached only when
+JSON-serializable and hash-matched; any failure falls back to live parse.
 """
 
 from __future__ import annotations
@@ -20,7 +27,7 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
 
 
-class AstCache:
+class AstCache:  # WIRED 2026-12-29: Cog3Indexer._parse_file consults this when WIRED_FLAG on
     def __init__(self, root: Path | str) -> None:
         self.root = Path(root)
         self.root.mkdir(parents=True, exist_ok=True)

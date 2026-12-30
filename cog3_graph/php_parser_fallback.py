@@ -20,6 +20,7 @@ _TOKEN_RE = re.compile(
     | (?P<COMMENT_LINE>(?://|\#(?!\[))[^\r\n]*)
     | (?P<STRING_SINGLE>'(?:\\.|[^'\\])*')
     | (?P<STRING_DOUBLE>"(?:\\.|[^"\\])*")
+    | (?P<HEREDOC><<<[ \t]*['"]?[A-Za-z_][A-Za-z0-9_]*['"]?[ \t]*\r?\n[\s\S]*?\n[ \t]*[A-Za-z_][A-Za-z0-9_]*)
     | (?P<VAR>\$[A-Za-z_\x80-\xff][A-Za-z0-9_\x80-\xff]*)
     | (?P<OBJECT_OP>->|\?->)
     | (?P<DOUBLE_COLON>::)
@@ -71,8 +72,36 @@ def tokenize_php(code: str) -> List[Token]:
     return tokens
 
 
+def strip_comments_and_strings(code: str) -> str:
+    """Blank comments and string literals, preserving offsets/newlines.
+
+    Regex 'parsing' over raw text matches sinks/call names inside comments
+    and string literals as if they were code. Callers that scan with regex
+    must scan THIS output instead (same line/column layout as `code`).
+    """
+    out: list[str] = []
+    for m in _TOKEN_RE.finditer(code):
+        kind = m.lastgroup or "OTHER"
+        val = m.group(0)
+        if kind in ("COMMENT_BLOCK", "COMMENT_LINE", "STRING_SINGLE", "STRING_DOUBLE", "HEREDOC"):
+            out.append("".join("\n" if ch == "\n" else " " for ch in val))
+        else:
+            out.append(val)
+    return "".join(out)
+
+
+def compute_content_hash_from_bytes(source: bytes) -> str:
+    """Canonical file identity: sha256 of RAW BYTES (bridge/Cog3 contract).
+
+    The fallback path previously hashed replacement-char-normalized text
+    while the PHP bridge hashed raw bytes -- the same file got two
+    identities depending on engine. Always hash raw bytes.
+    """
+    return hashlib.sha256(source).hexdigest()
+
 def compute_content_hash(code: str) -> str:
-    return hashlib.sha256(code.encode("utf-8", errors="replace")).hexdigest()
+    """Hash text via its UTF-8 bytes (raw-byte identity for valid UTF-8)."""
+    return hashlib.sha256(code.encode("utf-8")).hexdigest()
 
 
 def compute_ast_hash_from_tokens(tokens: List[Token]) -> str:
@@ -277,10 +306,11 @@ def _extract_array_kv(tokens: List[Token], start: int, end: int) -> Dict[str, Li
     return kv
 
 
-def parse_php_file_fallback(file_path: str, code: str) -> Dict[str, Any]:
+def parse_php_file_fallback(file_path: str, code: str, *, source_bytes: bytes | None = None) -> Dict[str, Any]:
     """Parse a PHP file into normalized Cog 3 surface JSON."""
     tokens = tokenize_php(code)
-    content_hash = compute_content_hash(code)
+    content_hash = (compute_content_hash_from_bytes(source_bytes)
+                    if source_bytes is not None else compute_content_hash(code))
     ast_hash = compute_ast_hash_from_tokens(tokens)
     file_hash8 = content_hash[:8]
 

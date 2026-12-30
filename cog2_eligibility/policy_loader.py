@@ -27,9 +27,12 @@ class MvdpCacheState:
 
     def lookup_slug(self, slug: str) -> str:
         """Return mvdp_status enum value for a normalized plugin slug."""
-        if self.status != "OK":
-            return self.status
-        return "LISTED" if slug.strip().lower() in self.slugs else "UNLISTED"
+        if self.status == "OK":
+            return "LISTED" if slug.strip().lower() in self.slugs else "UNLISTED"
+        if self.status == "STALE":
+            # Preserve the last-known fact without granting eligibility.
+            return "STALE_LISTED" if slug.strip().lower() in self.slugs else "STALE"
+        return self.status
 
 
 @dataclass(frozen=True)
@@ -216,21 +219,26 @@ def load_mvdp_cache(
         )
 
     age_days = (as_of - updated_date).days
-    if age_days > max_age_days:
-        return MvdpCacheState(
-            status="STALE",
-            slugs=frozenset(),
-            updated_at=updated_date,
-            age_days=age_days,
-            warning=(
-                f"MVDP_CACHE_FAIL_CLOSED: cache is {age_days}d old "
-                f"(> {max_age_days}d TTL); assuming NO mVDP eligibility."
-            ),
-        )
-
     normalized_slugs = frozenset(
         s.strip().lower() for s in slugs_raw if s.strip()
     )
+    if age_days > max_age_days:
+        # Stale != absent: keep last-known slugs so evaluators can tell
+        # listed-in-stale-cache from never-listed and route via REVIEW
+        # instead of silently PARK-ing everything (offline cliff).
+        # Stale listings are never auto-eligible (lookup -> STALE_LISTED).
+        return MvdpCacheState(
+            status="STALE",
+            slugs=normalized_slugs,
+            updated_at=updated_date,
+            age_days=age_days,
+            warning=(
+                f"MVDP_CACHE_STALE: cache is {age_days}d old "
+                f"(> {max_age_days}d TTL); last-known listings kept for "
+                "provenance but NOT auto-eligible -- refresh mVDP index."
+            ),
+        )
+
     return MvdpCacheState(
         status="OK",
         slugs=normalized_slugs,
@@ -263,9 +271,26 @@ def load_policy_bundle(
     as_of: date | None = None,
     mvdp_index_path: Path | str | None = None,
 ) -> PolicyBundle:
-    """Load all declarative policy JSON files from ``policy_dir``."""
+    """Load all declarative policy JSON files from ``policy_dir``.
+
+    Every file is schema-validated fail-closed through the single policy
+    plane (policies/manifest.json + schema/policies/*.schema.json): a
+    typo'd key or missing required key raises PolicyLoadError instead of
+    being silently ignored.
+    """
     base = Path(policy_dir)
     eval_date = as_of or date.today()
+    from policies.loader import PolicyValidationError as _PlanePolicyValidationError
+    from policies.loader import load_policy as _plane_load_policy
+    _eligibility = ("wordfence-normal", "wordfence-slowdown",
+                    "patchstack-standard", "patchstack-mvdp")
+    try:
+        for _name in _eligibility:
+            _plane_load_policy(_name, policies_dir=base)
+        for _name in ("own-bounty", "automattic-prefixes"):
+            _plane_load_policy(_name, policies_dir=base)
+    except _PlanePolicyValidationError as exc:
+        raise PolicyLoadError(str(exc)) from exc
 
     wf_normal = _read_json_object(
         base / "wordfence-normal.json", "wordfence-normal"
@@ -301,6 +326,10 @@ def load_policy_bundle(
     npm_stub_path = base / "npm-scope-v2-stub.json"
     npm_stub: dict[str, Any] | None = None
     if npm_stub_path.is_file():
+        try:
+            _plane_load_policy("npm-scope-v2-stub", policies_dir=base)
+        except _PlanePolicyValidationError as exc:
+            raise PolicyLoadError(str(exc)) from exc
         npm_stub = _read_json_object(npm_stub_path, "npm-scope-v2-stub")
 
     return PolicyBundle(

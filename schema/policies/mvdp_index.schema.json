@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wp-audit-harness.invalid/schemas/policies/mvdp_index.schema.json",
+  "title": "mVDP index cache policy (fail-closed state handled by Cog2 loader)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["updated_at", "slugs"],
+  "properties": {
+    "index_id": {"type": "string"},
+    "note": {"type": "string"},
+    "slug_count": {"type": "integer", "minimum": 0},
+    "source": {"type": "string"},
+    "updated_at": {"type": "string", "minLength": 1},
+    "slugs": {"type": "array", "items": {"type": "string"}}
+  }
+}
