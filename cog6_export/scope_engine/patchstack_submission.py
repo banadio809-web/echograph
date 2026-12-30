@@ -141,7 +141,7 @@ class PatchstackSubmission:
         total = 0
         for att in self.attachments:
             name = str(att.get("name") or att.get("path") or "")
-            size = int(att.get("size") or 0)
+            size = int(att.get("size") if att.get("size") is not None else 0)
             total += size
             suffix = Path(name).suffix.lower()
             if suffix and suffix not in ALLOWED_EXTENSIONS:

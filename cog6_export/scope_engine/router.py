@@ -1,6 +1,6 @@
 from dataclasses import dataclass, asdict
 from typing import Optional
-from .wordfence import TIERS
+from .gate import TIERS  # S1: single home (gate.py)
 @dataclass
 class Policy:
     wordfence_tier: str = "standard"
@@ -16,6 +16,13 @@ class RouteDecision:
     submitted_to: Optional[str] = None; submitted_at: Optional[str] = None; outcome: str = "pending"
     reasons: list = None
     def to_dict(self): return asdict(self)
+def _missing(ev):
+    m=getattr(ev,'missing_evidence',None)
+    if m is not None: return m
+    out=[]
+    for r in (getattr(ev,'wordfence_reasons',[]) or [])+(getattr(ev,'patchstack_reasons',[]) or []):
+        if str(r).startswith('UNKNOWN'): out.append(str(r))
+    return out
 def route(wf,ps,plugin,finding,policy=None,ledger=None,fingerprint=None):
     policy=policy or Policy()
     if ledger is not None and fingerprint and ledger.is_locked(fingerprint):
@@ -29,7 +36,7 @@ def route(wf,ps,plugin,finding,policy=None,ledger=None,fingerprint=None):
         if ps.status=="eligible":
             return RouteDecision("patchstack","mvdp_direct",True,["wordfence"],False,reasons=["mVDP must be reported directly to Patchstack (6.6)"])
         if ps.status=="unknown":
-            return RouteDecision("hold","mvdp_unknown_evidence",True,["wordfence"],False,reasons=["mVDP: hold for Patchstack evidence, do not route to Wordfence first"]+ps.missing_evidence)
+            return RouteDecision("hold","mvdp_unknown_evidence",True,["wordfence"],False,reasons=["mVDP: hold for Patchstack evidence, do not route to Wordfence first"]+_missing(ps))
         return RouteDecision("none","mvdp_ineligible",True,["wordfence"],False,reasons=["mVDP component but Patchstack-ineligible even under mVDP relaxations"])
     w,p=wf.status,ps.status
     if w=="eligible" and p=="ineligible": return RouteDecision("wordfence","wordfence_only",True,["patchstack"],False)
@@ -42,8 +49,8 @@ def route(wf,ps,plugin,finding,policy=None,ledger=None,fingerprint=None):
             return RouteDecision("patchstack","both_zeroday_beats_wordfence_estimate",True,["wordfence"],False,reasons=[f"Zeroday ${ps.zeroday_tier_usd:g} > Wordfence estimate ${policy.wordfence_bounty_estimate_usd:g}"])
         dest=policy.both_eligible_default
         return RouteDecision(dest,"both_expected_value",True,["patchstack" if dest=="wordfence" else "wordfence"],False,reasons=[f"both eligible; default {dest} (XP estimate {ps.xp_estimate}, Zeroday {ps.zeroday_tier_usd}, WF estimate {policy.wordfence_bounty_estimate_usd})"])
-    if w=="unknown" and p=="eligible": return RouteDecision("patchstack","patchstack_eligible_wordfence_unknown",True,["wordfence"],False,reasons=["Wordfence unknown: "+"; ".join(wf.missing_evidence)])
-    if w=="eligible" and p=="unknown": return RouteDecision("wordfence","wordfence_eligible_patchstack_unknown",True,["patchstack"],False,reasons=["Patchstack unknown: "+"; ".join(ps.missing_evidence)])
-    if w=="unknown" and p=="unknown": return RouteDecision("hold","unknown_both",True,[],False,reasons=wf.missing_evidence+ps.missing_evidence)
-    if w=="unknown" or p=="unknown": return RouteDecision("hold","unknown_one_ineligible_other",True,[],False,reasons=wf.missing_evidence+ps.missing_evidence)
+    if w=="unknown" and p=="eligible": return RouteDecision("patchstack","patchstack_eligible_wordfence_unknown",True,["wordfence"],False,reasons=["Wordfence unknown: "+"; ".join(_missing(wf))])
+    if w=="eligible" and p=="unknown": return RouteDecision("wordfence","wordfence_eligible_patchstack_unknown",True,["patchstack"],False,reasons=["Patchstack unknown: "+"; ".join(_missing(ps))])
+    if w=="unknown" and p=="unknown": return RouteDecision("hold","unknown_both",True,[],False,reasons=_missing(wf)+_missing(ps))
+    if w=="unknown" or p=="unknown": return RouteDecision("hold","unknown_one_ineligible_other",True,[],False,reasons=_missing(wf)+_missing(ps))
     return RouteDecision("none","neither_eligible",False,[],False,reasons=["neither eligible; vendor_only only by explicit human decision"])

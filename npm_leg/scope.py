@@ -71,19 +71,32 @@ class NpmScope:
 
 
 @lru_cache(maxsize=8)
-def _load_npm_scope_cached(path_str: str) -> NpmScope:
+def _load_npm_scope_cached(path_str: str, _mtime_ns: int, _size: int) -> NpmScope:
     return _load_npm_scope_uncached(Path(path_str))
 
 
+def clear_npm_scope_cache() -> None:
+    """Drop cached scope lists (batch/feed-refresh entrypoints call this
+    after rewriting the policy file, so a long-lived process never gates
+    against a stale list even if the mtime stamp collides)."""
+    _load_npm_scope_cached.cache_clear()
+
+
 def load_npm_scope(policy_path: Path | str | None = None) -> NpmScope:
-    # Default path (99% of calls, incl. per-candidate gate) is cached;
-    # explicit paths are cached too keyed by resolved absolute path.
+    # Default path (99% of calls, incl. per-candidate gate) is cached keyed
+    # by (resolved path, mtime_ns, size): a mid-process correction of the
+    # scope file is picked up on the next lookup (one stat, no read).
     _p = Path(policy_path) if policy_path is not None else _DEFAULT_POLICY
     try:
         _key = str(_p.resolve())
     except OSError:
         _key = str(_p)
-    return _load_npm_scope_cached(_key)
+    try:
+        _st = _p.stat()
+        _stamp = (_st.st_mtime_ns, _st.st_size)
+    except OSError:
+        _stamp = (0, -1)
+    return _load_npm_scope_cached(_key, _stamp[0], _stamp[1])
 
 
 def _load_npm_scope_uncached(policy_path: Path | str | None = None) -> NpmScope:

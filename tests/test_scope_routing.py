@@ -2,12 +2,17 @@ import sys, tempfile, unittest
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).parents[1]))
 from cog6_export.scope_engine import *
+from cog6_export.scope_routing import _as_evaluation
+from datetime import date as _date
+from cog6_export.scope_engine.gate import _bundle as _gate_bundle
+_BUNDLE=_gate_bundle(as_of=_date(2027,2,1))
 def P(installs=5000,**kw):
     kw.setdefault("last_updated_at","2026-11-01"); kw.setdefault("tested_version_is_latest",True); return Plugin(active_installs=installs,**kw)
 def F(cls,**kw):
     d=dict(vuln_class=cls,cvss_score=7.5); d.update(kw); return Finding(**d)
 def both(f,p,policy=None):
-    wf=evaluate_wordfence(f,p,Researcher()); ps=evaluate_patchstack(f,p)
+    _d=evaluate_scope(f,p,Researcher(),policy_bundle=_BUNDLE)
+    wf=_as_evaluation(_d,'wordfence'); ps=_as_evaluation(_d,'patchstack')
     return wf,ps,route(wf,ps,p,f,policy)
 class Cases(unittest.TestCase):
     def check(self,f,p,w,s,r=None):
@@ -57,10 +62,10 @@ class Cases(unittest.TestCase):
         self.assertEqual(ps.status,"unknown"); self.assertEqual(rt.route_to,"hold")
     def test_wordfence_queue_full_routes_patchstack(self):
         f=F("stored_xss",actor="subscriber",xss_auto_execute=True); p=P()
-        wf=evaluate_wordfence(f,p,Researcher(wordfence_pending=10)); ps=evaluate_patchstack(f,p)
+        _d=evaluate_scope(f,p,Researcher(wordfence_pending=10),policy_bundle=_BUNDLE); wf=_as_evaluation(_d,'wordfence'); ps=_as_evaluation(_d,'patchstack')
         self.assertEqual(route(wf,ps,p,f,Policy(wordfence_pending=10)).route_to,"patchstack")
     def test_hint_union(self):
-        h=scope_hint("reflected_xss","unauthenticated",5000); self.assertEqual(h,{"wordfence":False,"patchstack":True,"union":True})
+        h=scope_hint("reflected_xss","unauthenticated",5000); self.assertEqual(h,{"wordfence":False,"patchstack":True,"union":True,"unknown_fields":[]})
         self.assertGreater(confirmation_priority(.5,h),confirmation_priority(.5,scope_hint("open_redirect","unauthenticated",5000)))
     def test_ledger_lock(self):
         with tempfile.TemporaryDirectory() as d:
