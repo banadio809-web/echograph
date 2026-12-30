@@ -1,5 +1,7 @@
 """DuckDB analytical layer for EchoGraph (ADR-0002).
 
+QUARANTINED (wire-or-quarantine 2026-12-29) -- see experimental/README.md. Batch analytics only; not the per-run kill path.
+
 Provides a columnar analytics surface over findings, candidates, obligations,
 and advisory feeds. Reads from SQLite control plane and graph shards via the
 DuckDB ``sqlite`` extension; writes enriched findings; optionally syncs to

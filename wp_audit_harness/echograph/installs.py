@@ -217,6 +217,42 @@ def enrich(slugs: list[str],
             "cache": cache, "summary": summary}
 
 
+def refresh_installs_cache(cache_path: str | Path = "installs_cache.json",
+                             *, ttl_days: float = 7.0,
+                             timeout: float = 20.0) -> dict[str, Any]:
+    """Re-fetch every slug already in the cache (WP.org) and rewrite it.
+
+    This is the function scripts/watch_feeds.py looks for. Raises
+    FileNotFoundError when the cache does not exist (nothing to refresh;
+    seed it via ``python -m wp_audit_harness.echograph.installs --slugs ...``)
+    so callers fail loudly instead of silently reporting "stale".
+    Returns a summary dict with refreshed/missing/error counts.
+    """
+    cache_file = Path(cache_path)
+    if not cache_file.is_file():
+        raise FileNotFoundError(
+            f"installs cache not found: {cache_file}; seed it with "
+            "python -m wp_audit_harness.echograph.installs --slugs <slug,...> "
+            "--cache <path>"
+        )
+    cache = load_cache(cache_file)
+    slugs = sorted(str(k) for k in cache.keys())
+    if not slugs:
+        raise ValueError(f"installs cache is empty: {cache_file}; nothing to refresh")
+    result = enrich(
+        slugs,
+        fetch=lambda slug: fetch_plugin_info(slug, timeout=timeout),
+        cache={}, ttl_days=ttl_days, delay=0.0)
+    cache_file.parent.mkdir(parents=True, exist_ok=True)
+    cache_file.write_text(
+        json.dumps(result["cache"], indent=2, sort_keys=True) + "\n",
+        encoding="utf-8")
+    summary = dict(result["summary"])
+    summary["cache_path"] = str(cache_file)
+    summary["refreshed_at"] = _now()
+    return summary
+
+
 def main(argv: list[str] | None = None) -> int:
     import argparse
     parser = argparse.ArgumentParser(prog="echograph-installs")

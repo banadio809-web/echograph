@@ -1,0 +1,158 @@
+{
+  "schema_version": "1.0.0",
+  "mask_bits": {
+    "SQL_VAL": 1,
+    "SQL_IDENT": 2,
+    "XSS_HTML": 4,
+    "XSS_ATTR": 8,
+    "XSS_URI": 16,
+    "XSS_JS": 32,
+    "PATH": 64,
+    "CMD": 128,
+    "OBJ": 256,
+    "SSRF": 512,
+    "WP_OPTION": 1024,
+    "REDIRECT": 2048
+  },
+  "sanitizer_strips": {
+    "absint": [
+      "SQL_VAL",
+      "SQL_IDENT",
+      "XSS_HTML",
+      "XSS_ATTR",
+      "XSS_URI",
+      "XSS_JS",
+      "PATH",
+      "CMD",
+      "OBJ",
+      "SSRF",
+      "WP_OPTION",
+      "REDIRECT"
+    ],
+    "intval": [
+      "SQL_VAL",
+      "SQL_IDENT",
+      "XSS_HTML",
+      "XSS_ATTR",
+      "XSS_URI",
+      "XSS_JS",
+      "PATH",
+      "CMD",
+      "OBJ",
+      "SSRF",
+      "WP_OPTION",
+      "REDIRECT"
+    ],
+    "intcast": [
+      "SQL_VAL",
+      "SQL_IDENT",
+      "XSS_HTML",
+      "XSS_ATTR",
+      "XSS_URI",
+      "XSS_JS",
+      "PATH",
+      "CMD",
+      "OBJ",
+      "SSRF",
+      "WP_OPTION",
+      "REDIRECT"
+    ],
+    "sanitize_key": [
+      "SQL_VAL",
+      "SQL_IDENT",
+      "XSS_HTML",
+      "XSS_ATTR",
+      "XSS_URI",
+      "XSS_JS",
+      "PATH",
+      "CMD",
+      "OBJ",
+      "SSRF",
+      "WP_OPTION",
+      "REDIRECT"
+    ],
+    "sanitize_text_field": [
+      "XSS_HTML"
+    ],
+    "esc_attr": [
+      "XSS_HTML",
+      "XSS_ATTR"
+    ],
+    "esc_url": [
+      "XSS_HTML",
+      "XSS_ATTR",
+      "XSS_URI"
+    ],
+    "esc_html": [
+      "XSS_HTML"
+    ],
+    "esc_html__": [
+      "XSS_HTML"
+    ],
+    "esc_textarea": [
+      "XSS_HTML"
+    ],
+    "wp_kses_post": [
+      "XSS_HTML",
+      "XSS_ATTR",
+      "XSS_JS"
+    ],
+    "wp_strip_all_tags": [
+      "XSS_HTML"
+    ],
+    "wp_sanitize_redirect": [
+      "REDIRECT"
+    ]
+  },
+  "sink_masks": {
+    "sql": [
+      "SQL_VAL",
+      "SQL_IDENT"
+    ],
+    "sql_ident": [
+      "SQL_IDENT"
+    ],
+    "xss": [
+      "XSS_HTML",
+      "XSS_ATTR",
+      "XSS_URI",
+      "XSS_JS"
+    ],
+    "echo": [
+      "XSS_HTML",
+      "XSS_ATTR",
+      "XSS_URI",
+      "XSS_JS"
+    ],
+    "file": [
+      "PATH"
+    ],
+    "path": [
+      "PATH"
+    ],
+    "command": [
+      "CMD"
+    ],
+    "serialize": [
+      "OBJ"
+    ],
+    "ssrf": [
+      "SSRF"
+    ],
+    "option": [
+      "WP_OPTION"
+    ],
+    "redirect": [
+      "REDIRECT"
+    ]
+  },
+  "source_expressions": [
+    "$_GET",
+    "$_POST",
+    "$_REQUEST",
+    "$_COOKIE",
+    "$_FILES",
+    "WP_REST_Request",
+    "extract("
+  ]
+}

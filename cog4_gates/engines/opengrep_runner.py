@@ -252,7 +252,18 @@ def run_opengrep(
 
     root = Path(workspace).resolve()
     if rel_files is None:
-        targets = [root]
+        # Pass explicit PHP files instead of the directory: semgrep's
+        # directory walk does git-tracking + ignore-file discovery
+        # (very slow on Windows, and wrong for staged workspaces).
+        targets = sorted(
+            str(p) for p in root.rglob("*.php")
+            if p.is_file() and "vendor" not in p.parts
+        )
+        if not targets:
+            # No PHP files: fall back to the workspace directory so the
+            # full-sweep contract (engine invoked) still holds; semgrep
+            # returns no findings for an empty tree.
+            targets = [str(root)]
     else:
         targets = []
         for rel_path in rel_files:
@@ -281,7 +292,7 @@ def run_opengrep(
             return ([], warnings)
 
     try:
-        command = [binary, "--config", str(rules_file)]
+        command = [binary, "--config", str(rules_file), "--quiet", "--disable-version-check", "--metrics=off", "--max-target-bytes", "10000000"]
         if enable_interfile:
             command.append("--enable-interfile")
         if raw_sarif_path is None:

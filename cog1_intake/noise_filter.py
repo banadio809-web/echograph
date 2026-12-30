@@ -120,7 +120,8 @@ def _detect_relocated_sdk(dir_path: Path) -> tuple[str, str | None, str] | None:
         if not cand.is_file():
             continue
         try:
-            text = cand.read_bytes()[:8192].decode("utf-8", errors="ignore")
+            with cand.open("rb") as _fh:
+                text = _fh.read(8192).decode("utf-8", errors="ignore")
         except OSError:
             continue
         for marker, lib_name in SDK_HEADER_MARKERS:
@@ -137,7 +138,20 @@ def _fingerprint_excluded_dir(
     reason: str,
     *,
     detected: tuple[str, str | None, str] | None = None,
+    scan: object | None = None,
 ) -> list[dict[str, str | None]]:
+    _by_rel = getattr(scan, "by_rel", None) if scan is not None else None
+
+    def _sha_of(p: Path) -> str:
+        if _by_rel is not None:
+            try:
+                rel = p.relative_to(workspace_root).as_posix()
+            except ValueError:
+                rel = ""
+            rec = _by_rel.get(rel)
+            if rec is not None:
+                return rec.sha256
+        return compute_sha256(p)
     """Record deterministic SHA-256 metadata for excluded vendor/SDK directories."""
     if reason not in {"vendor", "sdk"}:
         return []
@@ -151,7 +165,7 @@ def _fingerprint_excluded_dir(
                 "library": lib_name,
                 "version": lib_ver,
                 "source": src_file.relative_to(workspace_root).as_posix(),
-                "sha256": compute_sha256(src_file),
+                "sha256": _sha_of(src_file),
             }
         )
         return records
@@ -166,7 +180,7 @@ def _fingerprint_excluded_dir(
                     "library": comp_name or dir_path.name.lower(),
                     "version": comp_ver,
                     "source": meta_file.relative_to(workspace_root).as_posix(),
-                    "sha256": compute_sha256(meta_file),
+                    "sha256": _sha_of(meta_file),
                 }
             )
             return records
@@ -185,30 +199,45 @@ def _fingerprint_excluded_dir(
             php_candidates[0],
         )
         ver: str | None = None
-        try:
-            head = preferred.read_bytes()[:8192].decode("utf-8", errors="ignore")
+        _rec = _by_rel.get(preferred.relative_to(workspace_root).as_posix()) if _by_rel is not None else None
+        if _rec is not None:
+            head = _rec.head_bytes[:8192].decode("utf-8", errors="ignore")
             m = _VERSION_CONST_RE.search(head)
             if m:
                 ver = m.group(1) or m.group(2)
-        except OSError:
-            ver = None
+        else:
+            try:
+                with preferred.open("rb") as _fh:
+                    head = _fh.read(8192).decode("utf-8", errors="ignore")
+                m = _VERSION_CONST_RE.search(head)
+                if m:
+                    ver = m.group(1) or m.group(2)
+            except OSError:
+                ver = None
         records.append(
             {
                 "library": dir_path.name.lower(),
                 "version": ver,
                 "source": preferred.relative_to(workspace_root).as_posix(),
-                "sha256": compute_sha256(preferred),
+                "sha256": _sha_of(preferred),
             }
         )
     return records
 
 
-def filter_workspace(workspace_root: Path) -> FilterResult:
-    """Partition workspace files into included_php_files, excluded_paths, and vendor_hashes."""
+def filter_workspace(workspace_root: Path, *, scan: object | None = None) -> FilterResult:
+    """Partition workspace files into included_php_files, excluded_paths, and vendor_hashes.
+
+    With ``scan`` (TreeScan from the single intake pass), per-file size/SHA
+    and symlink warnings come from the records instead of re-statting /
+    re-hashing; walk structure (excluded dirs, SDK detection) is unchanged.
+    """
+    _by_rel = getattr(scan, "by_rel", None) if scan is not None else None
+    _pre_warnings: list[str] = list(getattr(scan, "symlink_warnings", ()) or ()) if scan is not None else []
     included: list[dict[str, object]] = []
     excluded: list[dict[str, str]] = []
     vendor_hashes: list[dict[str, str | None]] = []
-    warnings: list[str] = []
+    warnings: list[str] = list(_pre_warnings)
 
     for dirpath, dirnames, filenames in os.walk(workspace_root, topdown=True, followlinks=False):
         dp = Path(dirpath)
@@ -231,7 +260,7 @@ def filter_workspace(workspace_root: Path) -> FilterResult:
             if reason is not None:
                 excluded.append({"path": rel_dir, "reason": reason})
                 vendor_hashes.extend(
-                    _fingerprint_excluded_dir(workspace_root, dpath, reason, detected=detected_sdk)
+                    _fingerprint_excluded_dir(workspace_root, dpath, reason, detected=detected_sdk, scan=scan)
                 )
             else:
                 kept_dirs.append(dname)
@@ -253,11 +282,12 @@ def filter_workspace(workspace_root: Path) -> FilterResult:
                 excluded.append({"path": rel_file, "reason": "non_php"})
                 continue
 
+            _rec = _by_rel.get(rel_file) if _by_rel is not None else None
             included.append(
                 {
                     "path": rel_file,
-                    "size_bytes": fpath.stat().st_size,
-                    "sha256": compute_sha256(fpath),
+                    "size_bytes": _rec.size if _rec is not None else fpath.stat().st_size,
+                    "sha256": _rec.sha256 if _rec is not None else compute_sha256(fpath),
                 }
             )
 

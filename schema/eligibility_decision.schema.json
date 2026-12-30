@@ -28,6 +28,7 @@
       "type": "string",
       "enum": [
         "AUDIT",
+        "REVIEW",
         "PARK",
         "ROUTE_PATCHSTACK",
         "ROUTE_WORDFENCE",
@@ -59,7 +60,7 @@
     },
     "mvdp_status": {
       "type": "string",
-      "enum": ["LISTED", "UNLISTED", "STALE", "MISSING", "CORRUPT"]
+      "enum": ["LISTED", "UNLISTED", "STALE", "STALE_LISTED", "MISSING", "CORRUPT"]
     },
     "reasons": {
       "type": "array",

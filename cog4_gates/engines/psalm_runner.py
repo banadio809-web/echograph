@@ -21,9 +21,25 @@ from ..gates import canonicalize_path
 from ..models import CandidatePath
 from .builtin_scanner import ELIGIBILITY_ALIASES
 from .version_probe import probe_cli_version
-from .opengrep_runner import run_with_tree_timeout
 
 PSALM_REQUIRED_MAJOR = 7
+
+
+def _php_command(binary: str, args: list[str]) -> list[str]:
+    """On Windows, Composer installs .bat shims that spawn a PHP child;
+    subprocess timeout then kills the shim but not the child, which
+    keeps the stdout pipe open and hangs the caller. Invoke PHP with
+    the extensionless proxy script directly when present."""
+    import pathlib as _pl
+    import shutil as _sh
+    php = _sh.which("php")
+    if php and not binary.lower().endswith((".bat", ".cmd")):
+        return [binary, *args]
+    if binary.lower().endswith((".bat", ".cmd")):
+        proxy = binary[:-4]
+        if _pl.Path(proxy).is_file() and php:
+            return [php, proxy, *args]
+    return [binary, *args]
 
 _PSALM_TYPE_TO_CLASS: dict[str, str] = {
     "TaintedSql": "sql_injection",
@@ -81,24 +97,31 @@ def build_psalm_xml(
             stubs_block = f"    <stubs>\n{lines}\n    </stubs>\n"
 
     if rel_files:
+        existing = [rf for rf in rel_files if (workspace / rf).is_file()]
         file_entries = "\n".join(
             f'        <file name="{escape(str(workspace / rf))}" />'
-            for rf in rel_files
+            for rf in existing
         )
         project_files_block = f"    <projectFiles>\n{file_entries}\n    </projectFiles>\n"
     else:
+        # Psalm hard-fails config parsing when an ignoreFiles directory
+        # does not exist, so only emit entries for present directories.
+        ignores = [
+            d for d in ("vendor", "freemius", "vendor_prefixed",
+                        "vendor-prefixed", "action-scheduler",
+                        "jetpack_vendor", "node_modules")
+            if (workspace / d).is_dir()
+        ]
+        ignore_block = ""
+        if ignores:
+            ignore_lines = "\n".join(
+                f'            <directory name="{ws}/{escape(d)}" />' for d in ignores
+            )
+            ignore_block = f"        <ignoreFiles>\n{ignore_lines}\n        </ignoreFiles>\n"
         project_files_block = (
             "    <projectFiles>\n"
             f'        <directory name="{ws}" />\n'
-            "        <ignoreFiles>\n"
-            f'            <directory name="{ws}/vendor" />\n'
-            f'            <directory name="{ws}/freemius" />\n'
-            f'            <directory name="{ws}/vendor_prefixed" />\n'
-            f'            <directory name="{ws}/vendor-prefixed" />\n'
-            f'            <directory name="{ws}/action-scheduler" />\n'
-            f'            <directory name="{ws}/jetpack_vendor" />\n'
-            f'            <directory name="{ws}/node_modules" />\n'
-            "        </ignoreFiles>\n"
+            f"{ignore_block}"
             "    </projectFiles>\n"
         )
 
@@ -126,8 +149,11 @@ def parse_psalm_json(
 ) -> list[CandidatePath]:
     """Parse Psalm `--output-format=json` taint entries into CandidatePath objects."""
     candidates: list[CandidatePath] = []
+    _noise = {"UndefinedFunction", "UndefinedClass", "UndefinedConstant", "MixedAssignment", "MixedInferredReturnType", "MixedReturnStatement", "MissingParamType", "MissingReturnType", "UnusedVariable", "UnusedParam", "InvalidReturnStatement"}
     for item in payload:
         psalm_type = str(item.get("type", ""))
+        if psalm_type in _noise:
+            continue
         message = str(item.get("message", ""))
         class_id = _map_class_id(psalm_type, message)
         if eligible_classes and not (ELIGIBILITY_ALIASES.get(class_id, frozenset({class_id})) & eligible_classes):
@@ -263,7 +289,7 @@ def run_psalm(
         warnings.append("Psalm binary not found on PATH; skipping Psalm subprocess.")
         return ([], warnings)
 
-    resolved_version = tool_version if tool_version is not None else probe_cli_version(psalm_bin)
+    resolved_version = tool_version if tool_version is not None else probe_cli_version(_php_command(psalm_bin, [])[0] if False else psalm_bin)
     version_match = re.search(r"\bPsalm\s+v?(\d+)(?:\.|\b)", resolved_version or "", re.IGNORECASE)
     if version_match is None:
         version_match = re.fullmatch(r"\s*v?(\d+)(?:\.\d+){1,2}\s*", resolved_version or "")
@@ -300,6 +326,7 @@ def run_psalm(
                 encoding="utf-8",
             )
             cmd.insert(1, f"--config={cfg_path}")
+            cmd = _php_command(psalm_bin, cmd[1:])
             proc = run_with_tree_timeout(
                 cmd,
                 capture_output=True,
@@ -316,8 +343,11 @@ def run_psalm(
             else:
                 warnings.append("Psalm returned no SARIF bytes; analyzer coverage is incomplete.")
         else:
-            stdout = str(raw_output).strip()
+            stdout = raw_output.decode("utf-8", errors="replace").strip() if isinstance(raw_output, (bytes, bytearray)) else str(raw_output).strip()
         if not stdout:
+            err = (proc.stderr or b"").decode("utf-8", errors="replace").strip()[:600] if isinstance(proc.stderr, (bytes, bytearray)) else str(proc.stderr or "").strip()[:600]
+            if err:
+                warnings.append(f"Psalm produced no output (rc={proc.returncode}): {err}")
             return ([], warnings)
         data = json.loads(stdout)
         if isinstance(data, list):

@@ -260,7 +260,9 @@ class Cog5TestSuite(unittest.TestCase):
         self.assertNotIn("Inline comment that should be stripped", joined_code)
         self.assertNotIn("Block comment explaining export", joined_code)
         self.assertIn("$_GET['sort']", joined_code)
-        self.assertEqual(sl["segments"][0]["role"], "class_guard")
+        # Sink-first ordering under the token cap (primitives.py): the sink
+        # segment is kept ahead of context, so it leads the capped slice.
+        self.assertEqual(sl["segments"][0]["role"], "sink")
 
     def test_slice_path_uses_verified_php_worker_backward_slice(self) -> None:
         source = self.plugin_dir / "includes" / "class-export.php"
@@ -521,10 +523,10 @@ class Cog5TestSuite(unittest.TestCase):
             def __init__(self) -> None:
                 self.path_ids: list[str] = []
 
-            def propose_symbols(self, helper_candidates, contracts_digest):
+            def propose_symbols(self, helper_candidates):
                 return []
 
-            def triage_path(self, path_summary, slice_result, contracts_digest):
+            def triage_path(self, path_summary, slice_result):
                 path_id = str(path_summary["path_id"])
                 self.path_ids.append(path_id)
                 raise TriageReviewRequired(path_id, "REVIEW", ["test keeps candidate open"])
@@ -581,10 +583,10 @@ class Cog5TestSuite(unittest.TestCase):
         external_write_lock = threading.Lock()
 
         class ConcurrentVerdictAdapter:
-            def propose_symbols(self, helper_candidates, contracts_digest):
+            def propose_symbols(self, helper_candidates):
                 return []
 
-            def triage_path(self, path_summary, slice_result, contracts_digest):
+            def triage_path(self, path_summary, slice_result):
                 with external_write_lock:
                     connection = sqlite3.connect(str(db_path), timeout=1.0)
                     try:

@@ -6,6 +6,7 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -96,16 +97,139 @@ func sha256Hex(s string) string {
 	return hex.EncodeToString(h[:])
 }
 
+func payloadHash(data map[string]interface{}) string {
+	return sha256Hex(canonicalJSON(data))
+}
+
+func eventIdentityKey(e Event) string {
+	source := ""
+	if e.Provenance != nil {
+		if s, ok := e.Provenance["source"].(string); ok {
+			source = s
+		}
+	}
+	parts := []string{e.PluginSlug, e.PluginVersion, e.Role, e.EventType,
+		e.Fingerprint, payloadHash(e.Data), source}
+	return strings.Join(parts, "\x00")
+}
+
+func mintEventID(plugin, version, role, eventType string, data map[string]interface{},
+	provenance map[string]interface{}, fingerprint string, occurrence int) string {
+	source := ""
+	if provenance != nil {
+		if s, ok := provenance["source"].(string); ok {
+			source = s
+		}
+	}
+	body := map[string]interface{}{
+		"plugin_slug": plugin, "plugin_version": version, "role": role,
+		"event_type": eventType, "fingerprint": fingerprint,
+		"payload_hash": payloadHash(data), "source": source,
+		"occurrence": occurrence,
+	}
+	return sha256Hex(canonicalJSON(body))[:24]
+}
+
+// canonicalJSON renders a value with recursively sorted map keys (matches
+// Python contract.canonical_json and the TS worker stable stringify).
+func canonicalJSON(v interface{}) string {
+	switch value := v.(type) {
+	case map[string]interface{}:
+		keys := make([]string, 0, len(value))
+		for k := range value {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		parts := make([]string, 0, len(keys))
+		for _, k := range keys {
+			parts = append(parts, jsonString(k)+":"+canonicalJSON(value[k]))
+		}
+		return "{" + strings.Join(parts, ",") + "}"
+	case []interface{}:
+		parts := make([]string, 0, len(value))
+		for _, item := range value {
+			parts = append(parts, canonicalJSON(item))
+		}
+		return "[" + strings.Join(parts, ",") + "]"
+	case nil:
+		return "null"
+	case string:
+		return jsonString(value)
+	case bool:
+		if value {
+			return "true"
+		}
+		return "false"
+	case float64:
+		return jsonNumber(value)
+	default:
+		raw, _ := json.Marshal(value)
+		return string(raw)
+	}
+}
+
+func jsonString(s string) string {
+	raw, _ := json.Marshal(s)
+	return string(raw)
+}
+
+func jsonNumber(f float64) string {
+	raw, _ := json.Marshal(f)
+	return string(raw)
+}
+
+// finalizeEventIDs assigns reproducible ids to a completed event slice.
+// Occurrence indexes are derived by sorting on the identity key, so the ids
+// do not depend on emission order or process restarts. seed counts events
+// already present in a previous stream file (restart/append safety).
+func finalizeEventIDs(events []Event, seed map[string]int) {
+	counts := map[string]int{}
+	for k, v := range seed {
+		counts[k] = v
+	}
+	order := make([]int, len(events))
+	for i := range events {
+		order[i] = i
+	}
+	sort.SliceStable(order, func(a, b int) bool {
+		return eventIdentityKey(events[order[a]]) < eventIdentityKey(events[order[b]])
+	})
+	for _, idx := range order {
+		e := &events[idx]
+		key := eventIdentityKey(*e)
+		n := counts[key]
+		e.EventID = mintEventID(e.PluginSlug, e.PluginVersion, e.Role,
+			e.EventType, e.Data, e.Provenance, e.Fingerprint, n)
+		counts[key] = n + 1
+	}
+}
+
+// seedFromFile counts identity keys in an existing JSONL stream so appended
+// events continue the occurrence sequence across restarts/processes.
+func seedFromFile(path string) map[string]int {
+	counts := map[string]int{}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return counts
+	}
+	for _, line := range strings.Split(string(data), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		var e Event
+		if json.Unmarshal([]byte(line), &e) == nil {
+			counts[eventIdentityKey(e)]++
+		}
+	}
+	return counts
+}
+
 func makeEvent(plugin, version, role, eventType string, data map[string]interface{},
 	provenance map[string]interface{}, fingerprint string) Event {
-	stable := map[string]interface{}{
-		"plugin": plugin, "version": version, "role": role,
-		"eventType": eventType, "data": data, "fingerprint": fingerprint,
-	}
-	body, _ := json.Marshal(stable)
 	return Event{
 		SchemaVersion: "1.0.0",
-		EventID:       sha256Hex(string(body))[:24],
+		EventID:       "", // assigned by finalizeEventIDs on the completed stream
 		EventType:     eventType,
 		PluginSlug:    plugin,
 		PluginVersion: version,
@@ -117,7 +241,7 @@ func makeEvent(plugin, version, role, eventType string, data map[string]interfac
 	}
 }
 
-func introspect(baseURL string) ([]Event, error) {
+func introspect(baseURL, labToken, plugin, version string) ([]Event, error) {
 	if err := validateSandboxURL(baseURL); err != nil {
 		return nil, err
 	}
@@ -125,7 +249,15 @@ func introspect(baseURL string) ([]Event, error) {
 		CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
 			return http.ErrUseLastResponse
 		}}
-	resp, err := client.Get(strings.TrimRight(baseURL, "/") + "/?rest_route=/echospider/v1/introspect")
+	req, err := http.NewRequest(http.MethodGet,
+		strings.TrimRight(baseURL, "/")+"/?rest_route=/echospider/v1/introspect", nil)
+	if err != nil {
+		return nil, err
+	}
+	if labToken != "" {
+		req.Header.Set("X-Echospider-Lab-Token", labToken)
+	}
+	resp, err := client.Do(req)
 	if err != nil {
 		return nil, err
 	}
@@ -139,7 +271,11 @@ func introspect(baseURL string) ([]Event, error) {
 		return nil, fmt.Errorf("introspection response exceeds byte budget")
 	}
 	if resp.StatusCode != 200 {
-		return nil, fmt.Errorf("introspect HTTP %d: %s", resp.StatusCode, string(body[:min(len(body), 200)]))
+		hint := ""
+		if labToken == "" {
+			hint = " (set --lab-token or ECHOSPIDER_LAB_TOKEN; the lab agent fails closed)"
+		}
+		return nil, fmt.Errorf("introspect HTTP %d%s: %s", resp.StatusCode, hint, string(body[:min(len(body), 200)]))
 	}
 	var data IntrospectResponse
 	if err := json.Unmarshal(body, &data); err != nil {
@@ -150,35 +286,35 @@ func introspect(baseURL string) ([]Event, error) {
 		return map[string]interface{}{"source": "introspection_agent", "handler": handler}
 	}
 	for _, a := range data.AjaxPriv {
-		events = append(events, makeEvent("plugin", "0.0.0", "administrator",
+		events = append(events, makeEvent(plugin, version, "administrator",
 			"surface.registered",
 			map[string]interface{}{"surface": "ajax_priv", "action": a},
 			prov("wp_ajax_"+a), ""))
 	}
 	for _, a := range data.AjaxNopriv {
-		events = append(events, makeEvent("plugin", "0.0.0", "anonymous",
+		events = append(events, makeEvent(plugin, version, "anonymous",
 			"surface.registered",
 			map[string]interface{}{"surface": "ajax_nopriv", "action": a},
 			prov("wp_ajax_nopriv_"+a), ""))
 	}
 	for _, r := range data.RestRoutes {
-		events = append(events, makeEvent("plugin", "0.0.0", "anonymous",
+		events = append(events, makeEvent(plugin, version, "anonymous",
 			"surface.registered",
 			map[string]interface{}{"surface": "rest_route", "route": r.Route, "methods": r.Methods},
 			prov(r.Route), ""))
 	}
 	for _, s := range data.Shortcodes {
-		events = append(events, makeEvent("plugin", "0.0.0", "anonymous",
+		events = append(events, makeEvent(plugin, version, "anonymous",
 			"surface.registered",
 			map[string]interface{}{"surface": "shortcode", "name": s}, prov(s), ""))
 	}
 	for _, b := range data.Blocks {
-		events = append(events, makeEvent("plugin", "0.0.0", "anonymous",
+		events = append(events, makeEvent(plugin, version, "anonymous",
 			"surface.registered",
 			map[string]interface{}{"surface": "block", "name": b}, prov(b), ""))
 	}
 	for _, c := range data.Cron {
-		events = append(events, makeEvent("plugin", "0.0.0", "anonymous",
+		events = append(events, makeEvent(plugin, version, "anonymous",
 			"surface.registered",
 			map[string]interface{}{"surface": "cron", "hook": c["hook"], "schedule": c["schedule"]},
 			prov(fmt.Sprint(c["hook"])), ""))
@@ -193,7 +329,7 @@ func introspect(baseURL string) ([]Event, error) {
 		if !validRole(canonical) {
 			continue
 		}
-		events = append(events, makeEvent("plugin", "0.0.0", "administrator",
+		events = append(events, makeEvent(plugin, version, "administrator",
 			"role.discovered",
 			map[string]interface{}{"role": canonical,
 				"capabilities": data.Roles[role]},
@@ -202,8 +338,19 @@ func introspect(baseURL string) ([]Event, error) {
 	return events, nil
 }
 
+func labTokenFor(flagValue string) string {
+	if flagValue != "" {
+		return flagValue
+	}
+	return os.Getenv("ECHOSPIDER_LAB_TOKEN")
+}
+
 func writeJSONL(path string, events []Event) error {
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0644)
+	// Single ordering authority: ids are derived from the completed slice,
+	// seeded with any events already in the target file (restart safety).
+	seed := seedFromFile(path)
+	finalizeEventIDs(events, seed)
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0600)
 	if err != nil {
 		return err
 	}
@@ -295,15 +442,13 @@ func frontierFromEvents(events []Event) []string {
 func runIntrospect(args []string) int {
 	fs := flag.NewFlagSet("introspect", flag.ExitOnError)
 	baseURL := fs.String("base-url", "http://localhost:8089", "WordPress lab base URL")
+	labToken := fs.String("lab-token", "", "lab token for the introspection agent (or ECHOSPIDER_LAB_TOKEN env)")
 	out := fs.String("out", "introspect.jsonl", "event output JSONL")
 	fs.Parse(args)
-	events, err := introspect(*baseURL)
+	events, err := introspect(*baseURL, labTokenFor(*labToken), "unknown", "0.0.0")
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "introspect error:", err)
 		return 1
-	}
-	for i := range events {
-		events[i].PluginSlug = "unknown"
 	}
 	if err := writeJSONL(*out, events); err != nil {
 		fmt.Fprintln(os.Stderr, "write error:", err)
@@ -327,7 +472,7 @@ func runExplore(args []string) int {
 	outDir := fs.String("outdir", "", "directory for per-role outputs")
 	path := fs.String("path", "/", "page path to crawl")
 	budgetMs := fs.Int("budget-ms", 60000, "per-role crawl budget")
-	interact := fs.Bool("interact", false, "interact with non-destructive forms using canaries")
+	labToken := fs.String("lab-token", "", "lab token for the introspection agent (or ECHOSPIDER_LAB_TOKEN env)")
 	fs.Parse(args)
 	if err := validateSandboxURL(*baseURL); err != nil {
 		fmt.Fprintln(os.Stderr, "unsafe sandbox target:", err)
@@ -367,11 +512,7 @@ func runExplore(args []string) int {
 	started := time.Now()
 	all := make([]Event, 0, 64)
 	// Introspection events (plugin identity is stamped from the explore request).
-	if surfaced, err := introspect(*baseURL); err == nil {
-		for i := range surfaced {
-			surfaced[i].PluginSlug = *plugin
-			surfaced[i].PluginVersion = *version
-		}
+	if surfaced, err := introspect(*baseURL, labTokenFor(*labToken), *plugin, *version); err == nil {
 		all = append(all, surfaced...)
 	} else {
 		fmt.Fprintln(os.Stderr, "introspect warning:", err)
@@ -434,19 +575,36 @@ func runExplore(args []string) int {
 				"--plugin", *plugin, "--version", *version, "--out", roleOut,
 				"--path", *path, "--budget-ms", fmt.Sprint(*budgetMs),
 				"--frontier-file", frontierPath}
-			if *interact {
-				cmdArgs = append(cmdArgs, "--interact", "1")
-			}
-			cmd := exec.Command(*nodeBin, cmdArgs...)
-			// Credentials via environment, NEVER argv: argv is visible to
-			// every local process (ps /proc / WMI). Worker reads
-			// ECHOSPIDER_USERNAME / ECHOSPIDER_PASSWORD (worker.ts).
+			// H3: credentials travel via env, never argv (argv is visible in
+			// process listings on every OS). ECHOSPIDER_WORKER_PASSWORD is
+			// read by the TS worker; username is not secret but rides along
+			// for symmetry. Values are cleared from the child env after spawn
+			// by the OS process exiting; the parent keeps them only in memory.
+			workerEnv := os.Environ()
 			if role != "anonymous" {
-				cmd.Env = append(os.Environ(),
-					"ECHOSPIDER_USERNAME="+account.Username,
-					"ECHOSPIDER_PASSWORD="+account.Password)
+				workerEnv = append(workerEnv,
+					"ECHOSPIDER_WORKER_USERNAME="+account.Username,
+					"ECHOSPIDER_WORKER_PASSWORD="+account.Password)
 			}
+			// Workers self-bound by --budget-ms for crawling, but a hung browser
+			// must not hang the whole explore: kill after budget + grace margin.
+			workerCtx, cancel := context.WithTimeout(context.Background(),
+				time.Duration(*budgetMs)*time.Millisecond+60*time.Second)
+			defer cancel()
+			cmd := exec.CommandContext(workerCtx, *nodeBin, cmdArgs...)
+			cmd.Env = workerEnv
 			outBytes, err := cmd.CombinedOutput()
+			if workerCtx.Err() == context.DeadlineExceeded {
+				fmt.Fprintf(os.Stderr, "worker[%s] killed after %dms budget + grace: %v\n", role, *budgetMs, err)
+				mu.Lock()
+				all = append(all, makeEvent(*plugin, *version, role,
+					"exploration.completed", map[string]interface{}{
+						"status": "failed", "failure_code": "worker_timeout",
+						"error_excerpt": truncate(string(outBytes), 300),
+					}, map[string]interface{}{"source": "daemon"}, ""))
+				mu.Unlock()
+				return
+			}
 			if err != nil {
 				fmt.Fprintf(os.Stderr, "worker[%s] failed: %v: %s\n", role, err, string(outBytes))
 				mu.Lock()

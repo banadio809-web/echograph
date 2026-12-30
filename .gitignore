@@ -29,3 +29,33 @@ vendor/
 # DuckDB binary database (rebuild with tools/migrate_sqlite_to_duckdb.py)
 duckdb/*.duckdb
 duckdb/*.duckdb.wal
+
+# Quick-wins §8.1: binaries, DBs, backups, scan artifacts, local Agent-MCP checkout
+*.exe
+tools/echospider/bin/  # built daemon (go build from tools/echospider/daemon); never tracked
+*.duckdb
+*.duckdb.wal
+*.bak
+*.bak*
+Agent-MCP/
+artifacts/
+echograph-phase157/
+.wp-audit-cache/
+.pytest_cache/
+.serena/
+.agent/
+.junie/
+srgb_placeholder
+
+# Quick wins (autopsy round 2): benchmark outputs, archives/patches,
+# and regenerated fixture trees are not source.
+benchmarks/
+*.zip
+*.patch
+control-panel/tests-fixture/out/
+control-panel/tests-fixture/out2/
+
+# S9: retired Lab B run outputs are generated, never tracked
+experimental/echograph-lab/data/
+runtime_lab/echograph/data/
+

@@ -1,0 +1,1407 @@
+"""
+Pipeline orchestrator (S5): _run_pipeline, the single Cogs 1-6
+execution body extracted verbatim from pipeline.py. pipeline.py
+re-exports run_pipeline behaviour via its run_pipeline wrapper.
+No behaviour change.
+"""
+from __future__ import annotations
+
+import hashlib
+import time
+import json
+import logging
+import re
+import shutil
+import sqlite3
+from dataclasses import asdict, dataclass, field, replace
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from types import SimpleNamespace as _SimpleNamespace
+
+from cog1_intake.pipeline import IntakeRequest, run_intake
+from cog2_eligibility.evaluator import evaluate_plugin
+from cog2_eligibility.policy_loader import load_policy_bundle, parse_iso_date
+from cog3_graph.indexer import Cog3Indexer
+from cog4_gates.ledger import RECEIPT_SCHEMA_VERSION as COG4_RECEIPT_SCHEMA_VERSION
+from cog4_gates.ledger import verify_chain as verify_cog4_chain
+from cog4_gates.pipeline import run_cog4_pipeline
+from cog5_agent.contracts import (
+    DEFAULT_PLUGIN_TOKEN_BUDGET,
+    MAX_CONTEXT_LINES,
+    MAX_PLUGIN_TOKEN_BUDGET,
+    TokenBudgetTracker,
+)
+from cog5_agent.db import connect_db, init_db as init_cog5_db, verify_receipt_chain as verify_cog5_chain
+from cog6_export.dedupe import DedupeChecker
+from cog5_agent.pattern_adapter import DeterministicMockAdapter
+from cog5_agent.real_adapter import RealTriageAdapter, normalize_vuln_class
+from cog5_agent.loop import Cog5Loop, write_survivors
+from cog5_agent.primitives import Cog5Primitives
+from cog6_export.__main__ import run_pipeline as run_cog6_pipeline
+from .stage_api import RunEvidence, RunContractError, _bounded_integer_argument, execute_stage_operation, hash_path
+from .storage_ports import StorageContext, resolve_wpharness_home
+from .storage_adr import uuidv7_str
+from .observability import tracer_from_env
+from .pipeline_config import (
+    MOCK_TRIAGE_WARNING,
+    TRIAGE_MODES,
+    TRIAGE_MODES_SORTED,
+    PipelineConfig,
+    PipelineSummary,
+    _apply_wordfence_decjan_override,
+    _log,
+    _repo_root,
+    _utc_now_iso,
+    validate_triage_mode,
+    warn_if_mock_triage,
+)
+from .pipeline_adapters import (
+    STAGES,
+    STAGE_ORDER,
+    _COG4_CLASS_TO_COG5_CLASS,
+    _VULN_TO_CWE,
+    _VULN_TO_MISSING_CONTROL,
+    _echograph_installs,
+    _prepare_policy_dir,
+    _should_run,
+    _skip_before,
+    adapt_eligibility_for_cog6,
+    adapt_manifest_for_cog6,
+    adapt_survivors_for_cog6,
+    bridge_cog4_open_paths_to_cog5_db,
+)
+from .pipeline_cog7_hooks import (
+    _apply_cog7_dynamic_feedback,
+    _handlers_label,
+    _record_stage_spans,
+    _run_echospider,
+    _run_scanner_bridge,
+    engine_binary_status,
+    missing_requested_engines,
+    split_mock_survivors,
+    stamp_survivor_provenance,
+)
+from .pipeline_finalize import (
+    _emit_single_stage_receipt,
+    _finalize_registry_for_summary,
+    _finalize_summary,
+    _legacy_registry,
+    _mark_running_stage_failed,
+    _operation_payload,
+    _pipeline_config_hash,
+    _read_manifest_artifact,
+    _record_registry_version,
+    _run_state_for_operation,
+    _stamp_stage_durations,
+    config_launcher,
+)
+
+def _write_json(path: Path, payload: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+
+def _run_pipeline(config: PipelineConfig, storage: StorageContext) -> PipelineSummary:
+    """Execute the full defensive WordPress plugin auditing pipeline (Cogs 1 -> 6)."""
+    if config.stop_after not in STAGES:
+        raise ValueError(f"Invalid stop_after stage: {config.stop_after!r}; expected one of {STAGES}")
+    _resuming = config.entry_stage != "cog1"
+    if not _resuming:
+        if config.plugin_zip is None and config.plugin_dir is None:
+            raise ValueError("One of --plugin-zip or --plugin-dir is required.")
+        if config.plugin_zip is not None and config.plugin_dir is not None:
+            raise ValueError("Specify only one of --plugin-zip or --plugin-dir.")
+    _executed_triage_mode = validate_triage_mode(config.triage_mode)
+    _mock_marker = warn_if_mock_triage(_executed_triage_mode, surface="run_pipeline")
+    if config.triage_mode == "adapter" and config.triage_adapter is None:
+        raise ValueError("triage_mode='adapter' requires triage_adapter hook.")
+    # Report §2.1: fail fast before plugin 1 if a requested engine binary is missing.
+    _missing_engines = missing_requested_engines(config)
+    if _missing_engines:
+        _log.warning("Requested engines missing on PATH (fail-fast): %s", _missing_engines)
+        raise RuntimeError(
+            "Requested evidence engine(s) not found on PATH: " + ", ".join(_missing_engines)
+            + ". Install them or disable the flag; refusing to run degraded and warn per-plugin.")
+
+    out_dir = config.out_dir.resolve()
+    out_dir.mkdir(parents=True, exist_ok=True)
+    prior_manifest: dict[str, Any] = {}
+    prior_plugin: dict[str, Any] = {}
+    if _resuming:
+        _prior = RunEvidence.load(out_dir, verify_hashes=False)
+        if config.run_id is not None and config.run_id != _prior.run_id:
+            raise RunContractError("run_id does not match the run manifest at out_dir.")
+        prior_manifest = _prior.manifest
+        prior_plugin = prior_manifest.get("plugin", {}) or {}
+        for _pre in STAGES[: STAGES.index(config.entry_stage)]:
+            if prior_manifest["stages"][_pre]["status"] not in ("succeeded", "incomplete"):
+                raise RunContractError(
+                    f"Cannot resume at {config.entry_stage}: prerequisite {_pre} is "
+                    f"{prior_manifest['stages'][_pre]['status']}."
+                )
+        if config.plugin_zip is not None or config.plugin_dir is not None:
+            source_path = config.plugin_zip or config.plugin_dir
+        else:
+            _ws = _prior.resolve_artifact(str(prior_manifest["artifacts"]["workspace"]["path"]))
+            source_path = _ws
+            assert source_path is not None
+        source_label = config.slug or str(prior_plugin.get("slug") or "") or (source_path.stem if source_path.is_file() else source_path.name) or "unknown"
+    else:
+        _manifest_path = out_dir / "run_manifest.json"
+        if _manifest_path.is_file():
+            raise RunContractError("A run manifest already exists here; use a later Cog operation to resume it.")
+        source_path = config.plugin_zip or config.plugin_dir
+        assert source_path is not None
+        source_label = config.slug or (source_path.stem if source_path.is_file() else source_path.name) or "unknown"
+    storage.begin_run(
+        source_path=source_path,
+        slug=source_label,
+        version=config.expected_version or str(prior_plugin.get("version") or "") or "unknown",
+        config_hash=_pipeline_config_hash(config),
+        job_payload={"source": str(source_path.resolve()), "stop_after": config.stop_after, "entry_stage": config.entry_stage},
+    )
+
+    _stage_starts: dict = {}
+    _stage_ends: dict = {}
+    summary = PipelineSummary(
+        offline=config.offline,
+        triage_mode=_executed_triage_mode,
+        mock_warning=_mock_marker.get("mock_warning"),
+        stop_after=config.stop_after,
+        entry_stage=config.entry_stage,
+        launcher=config.launcher,
+    )
+    summary._stage_starts = _stage_starts
+    summary._stage_ends = _stage_ends
+    _stage_starts["cog1"] = time.monotonic()
+    if _resuming:
+        run_state = RunEvidence.load(out_dir, verify_hashes=False)
+        run_state.stage_event_callback = storage.record_stage
+        run_state.manifest.setdefault("execution", {}).update(
+            launcher=config.launcher, entry_stage=config.entry_stage,
+        )
+    else:
+        run_state = RunEvidence.create(
+            out_dir,
+            run_id=config.run_id,
+            offline=config.offline,
+            stop_after=config.stop_after,
+        )
+    run_state.stage_event_callback = storage.record_stage
+    summary.run_id = run_state.run_id
+    summary.run_manifest_path = str(run_state.manifest_path)
+    summary.artifacts["run_manifest"] = str(run_state.manifest_path)
+    from cog1_intake.sieve import feature_enabled as _sieve_feature_enabled
+    from cog3_graph.actor_lattice import feature_enabled as _actor_feature_enabled
+    from cog3_graph.summaries import feature_enabled as _summaries_feature_enabled
+    from cog4_gates.guard_prover import feature_enabled as _guard_feature_enabled
+    from cog4_gates.nonce_exposure import feature_enabled as _nonce_feature_enabled
+    from cog4_gates.mass_assignment import feature_enabled as _mass_feature_enabled
+    from cog4_gates.value_domain import feature_enabled as _value_domain_feature_enabled
+    from cog4_gates.file_model import feature_enabled as _file_model_feature_enabled
+    from cog4_gates.sql_context import feature_enabled as _sql_context_feature_enabled
+    from cog3_graph.state_flow import feature_enabled as _state_flow_feature_enabled
+    from cog4_gates.type_juggling import feature_enabled as _type_juggling_feature_enabled
+    from cog5_agent.closure import feature_enabled as _closure_feature_enabled
+    from cog5_agent.chain_synth import feature_enabled as _chain_feature_enabled
+    from cog5_agent.sibling_diff import feature_enabled as _sibling_feature_enabled
+    from .variant_miner import feature_enabled as _variant_feature_enabled
+    from .triage import feature_enabled as _triage_feature_enabled
+
+    run_state.manifest["execution"].update(
+        launcher=config.launcher,
+        triage_mode=_executed_triage_mode,
+        mock_warning=_mock_marker.get("mock_warning"),
+        run_psalm=config.run_psalm,
+        run_opengrep=config.run_opengrep,
+        run_phpstan=config.run_phpstan,
+        run_php_worker=config.run_php_worker,
+        opengrep_full_sweep=config.opengrep_full_sweep,
+        zip_stream_sieve_ast_cache=_sieve_feature_enabled(),
+        actor_lattice_registration_solver=_actor_feature_enabled(),
+        guard_dominance_prover=_guard_feature_enabled(),
+        active_learning_triage_slice=_triage_feature_enabled(),
+        hook_mediated_summaries=_summaries_feature_enabled(),
+        nonce_exposure_graph=_nonce_feature_enabled(),
+        mass_assignment_key_control=_mass_feature_enabled(),
+        sanitizer_context_value_domain=_value_domain_feature_enabled(),
+        upload_executability_path_model=_file_model_feature_enabled(),
+        sql_query_context_solver=_sql_context_feature_enabled(),
+        second_order_state_flow=_state_flow_feature_enabled(),
+        type_juggling_oracle=_type_juggling_feature_enabled(),
+        closure_completeness_solver=_closure_feature_enabled(),
+        chain_to_compromise_synthesizer=_chain_feature_enabled(),
+        sibling_handler_asymmetry=_sibling_feature_enabled(),
+        patch_variant_miner=_variant_feature_enabled(),
+    )
+    root = _repo_root()
+    stub_contract = json.loads(
+        (root / "cog3_graph" / "wp_stubs_contract.json").read_text(encoding="utf-8")
+    )
+    run_state.update_metadata(
+        versions={
+            "gate_source_sha256": hash_path(root / "cog4_gates" / "gates.py")[0],
+            "ruleset_sha256": hash_path(root / "cog4_gates" / "rules")[0],
+            "wp_stub_contract_version": str(stub_contract.get("contract_version", "unknown")),
+            "external_tools": {
+                "psalm": {"requested": config.run_psalm, "status": "not_run"},
+                "opengrep": {"requested": config.run_opengrep, "status": "not_run"},
+                "phpstan": {"requested": config.run_phpstan, "status": "not_run"},
+                "php_worker": {"requested": config.run_php_worker, "status": "not_run"},
+            },
+        },
+        cache_provenance={
+            "incremental_requested": config.incremental,
+            "registry_diff_available": False,
+            "changed_files_sha256": "",
+        },
+    )
+
+    # ── Cog 1: Intake, Canonicalizer & Noise Filter ───────────────────────────
+    if _skip_before("cog1", config.entry_stage):
+        manifest = _read_manifest_artifact(run_state, "workspace_manifest")
+        _plugin = run_state.manifest.get("plugin", {}) or {}
+        intake_result = _SimpleNamespace(
+            slug=str(_plugin.get("slug") or manifest.get("slug") or ""),
+            version=str(_plugin.get("version") or manifest.get("version") or ""),
+            manifest_path=run_state.resolve_artifact(str(run_state.manifest["artifacts"]["workspace_manifest"]["path"])),
+            workspace_path=run_state.resolve_artifact(str(run_state.manifest["artifacts"]["workspace"]["path"])),
+            manifest=manifest,
+            run_id=str(manifest.get("run_id") or ""),
+            disposition=str((run_state.manifest["stages"]["cog1"].get("coverage", {}) or {}).get("disposition", "")),
+        )
+        summary.plugin_slug = intake_result.slug
+        summary.plugin_version = intake_result.version
+        _cov1 = run_state.manifest["stages"]["cog1"].get("coverage", {}) or {}
+        summary.stages["cog1"] = {
+            "status": "OK", "resumed": True,
+            "workspace_path": str(intake_result.workspace_path),
+            "manifest_path": str(intake_result.manifest_path),
+            "included_php_files": _cov1.get("included_php_files", len(manifest.get("included_php_files", []))),
+            "excluded_paths": _cov1.get("excluded_paths", len(manifest.get("excluded_paths", []))),
+        }
+        summary.counts["files_ingested"] = summary.stages["cog1"]["included_php_files"]
+        summary.counts["files_excluded"] = summary.stages["cog1"]["excluded_paths"]
+        summary.counts["vendor_hashes"] = len(manifest.get("vendor_hashes", []))
+        summary.artifacts["workspace_manifest"] = str(intake_result.manifest_path)
+    cog1_out = out_dir / "cog1"
+    if not _skip_before("cog1", config.entry_stage):
+        intake_result = execute_stage_operation(
+            run_state,
+            "cog1",
+            lambda: run_intake(
+                IntakeRequest(
+                    out_dir=cog1_out,
+                    slug=config.slug,
+                    zip_path=config.plugin_zip.resolve() if config.plugin_zip else None,
+                    source_dir=config.plugin_dir.resolve() if config.plugin_dir else None,
+                    expected_version=config.expected_version,
+                    offline=config.offline,
+                    storage_context=storage,
+                )
+            ),
+            artifacts=lambda result: {
+                "workspace_manifest": (result.manifest_path, "workspace_manifest"),
+                "workspace": (result.workspace_path, "php_workspace"),
+            },
+            coverage=lambda result: {
+                "included_php_files": len(result.manifest.get("included_php_files", [])),
+                "excluded_paths": len(result.manifest.get("excluded_paths", [])),
+            },
+            warnings=lambda result: [
+                str(warning) for warning in result.manifest.get("warnings", [])
+            ],
+        )
+        manifest: dict[str, Any] = dict(intake_result.manifest)
+        if config.metadata_override:
+            for key in ("active_installs", "active_installs_live", "last_updated",
+                        "wp_org_listed", "download_link", "metadata_fetched_at",
+                        "metadata_stale"):
+                if key in config.metadata_override:
+                    manifest[key] = config.metadata_override[key]
+            if manifest.get("active_installs") is not None:
+                manifest["active_installs_live"] = manifest["active_installs"]
+            effective_manifest_path = out_dir / "cog2" / "manifest_effective.json"
+            _write_json(effective_manifest_path, manifest)
+            summary.artifacts["manifest_effective"] = str(effective_manifest_path)
+
+        summary.plugin_slug = intake_result.slug
+        summary.plugin_version = intake_result.version
+        run_state.set_plugin_identity(
+            slug=intake_result.slug,
+            version=intake_result.version,
+            source_sha256=str(storage.artifact_sha256 or manifest.get("zip_sha256") or hash_path(intake_result.workspace_path)[0]),
+            workspace_path=intake_result.workspace_path,
+        )
+        included_php_count = len(manifest.get("included_php_files", []))
+        excluded_count = len(manifest.get("excluded_paths", []))
+        summary.stages["cog1"] = {
+            "status": "OK",
+            "workspace_path": str(intake_result.workspace_path),
+            "manifest_path": str(intake_result.manifest_path),
+            "included_php_files": included_php_count,
+            "excluded_paths": excluded_count,
+        }
+        _stage_ends["cog1"] = time.monotonic()
+        _stage_starts["cog2"] = _stage_ends["cog1"]
+        summary.counts["files_ingested"] = included_php_count
+        summary.counts["files_excluded"] = excluded_count
+        summary.counts["vendor_hashes"] = len(manifest.get("vendor_hashes", []))
+        summary.artifacts["workspace_manifest"] = str(intake_result.manifest_path)
+
+    # Optional Plan 02 zip-stream sieve (feature-flagged). It streams the ZIP
+    # without extraction and records a read-only decision summary for review.
+    if _sieve_feature_enabled():
+        if config.plugin_zip is not None:
+            from cog1_intake.sieve import sieve_plugin_zip
+
+            sieve_result, _sieve_occurrences = sieve_plugin_zip(config.plugin_zip)
+            sieve_path = out_dir / "cog1" / "sieve_result.json"
+            _write_json(sieve_path, sieve_result)
+            summary.artifacts["sieve_result"] = str(sieve_path)
+            summary.counts["sieve_decision"] = sieve_result["decision"]
+            summary.counts["sieve_php_files"] = sieve_result["php_files"]
+            summary.counts["sieve_entrypoint_hits"] = len(sieve_result["entrypoint_hits"])
+            summary.counts["sieve_sink_hits"] = len(sieve_result["sink_hits"])
+            summary.counts["sieve_guard_hits"] = len(sieve_result["guard_hits"])
+            summary.stages["cog1"]["sieve"] = {
+                "decision": sieve_result["decision"],
+                "decision_reason": sieve_result["decision_reason"],
+                "receipt": sieve_result["receipt"],
+            }
+        else:
+            summary.counts["sieve_decision"] = "skipped_no_zip"
+
+    from .evidence_wiring import wire_optional_evidence
+
+    # Item 7: one shared tree read threaded into every analyser below
+    # (evidence wiring + Cog4 builtin/CPG/Echograph). Fallback to disk
+    # reads inside each analyser when this is empty/unavailable.
+    try:
+        from cog3_graph.php_texts import load_php_texts as _load_php_texts
+        _shared_php_texts = _load_php_texts(intake_result.workspace_path) or None
+    except Exception:  # noqa: BLE001 - legacy disk fallback stays correct
+        _shared_php_texts = None
+    wire_optional_evidence(
+        out_dir=out_dir,
+        workspace=intake_result.workspace_path,
+        summary=summary,
+        php_texts=_shared_php_texts,
+    )
+    if config.skip_if_seen:
+        from .registry import RegistryStore
+
+        artifact_sha256 = storage.artifact_sha256
+        with RegistryStore.from_control_db(storage.control) as canonical:
+            already_audited = canonical.should_skip(
+                intake_result.slug,
+                intake_result.version,
+                zip_sha256=artifact_sha256,
+            )
+        legacy = _legacy_registry(config, storage)
+        if not already_audited and legacy is not None:
+            with legacy:
+                already_audited = legacy.should_skip(
+                    intake_result.slug,
+                    intake_result.version,
+                    zip_sha256=artifact_sha256,
+                )
+        if already_audited:
+            summary.stages["registry"] = {"status": "SKIPPED_ALREADY_AUDITED"}
+            _finalize_summary(summary, out_dir)
+            return summary
+
+    # Optional fast-scanner bridge (Go/PHP utility). Default off.
+    if config.scanner_enable:
+        _run_scanner_bridge(config, out_dir, summary)
+
+    # Optional EchoSpider browser exploration streamline. Default off.
+    # S4: _run_echospider always stamps cog7 status (not_requested|unavailable|ran).
+    import os as _os
+    _echo_on = config.echospider_enable or _os.environ.get("WP_AUDIT_ECHOSPIDER", "").strip().lower() in {"1","true","yes","on"}
+    if _echo_on or not summary.counts.get("cog7"):
+        _run_echospider(
+            config, out_dir, summary, intake_result.slug, intake_result.version,
+            config.plugin_zip,
+        )
+
+    if not _should_run("cog2", config.stop_after):
+        _finalize_summary(summary, out_dir)
+        return summary
+
+    # ── Cog 2: Stage 0 Eligibility & Scope Routing Engine ─────────────────────
+    cog2_out = out_dir / "cog2"
+    cog2_out.mkdir(parents=True, exist_ok=True)
+    if _skip_before("cog2", config.entry_stage):
+        decision_path = run_state.resolve_artifact(str(run_state.manifest["artifacts"]["eligibility_decision"]["path"]))
+        decision_payload = _read_manifest_artifact(run_state, "eligibility_decision")
+        bundle = None
+        summary.stages["cog2"] = {
+            "status": "OK", "resumed": True,
+            "decision": decision_payload.get("decision"),
+            "policy_version": decision_payload.get("policy_version"),
+            "mvdp_status": decision_payload.get("mvdp_status"),
+            "install_risk_flag": decision_payload.get("install_risk_flag"),
+        }
+        summary.counts["eligibility_verdict"] = decision_payload.get("decision")
+        summary.artifacts["eligibility_decision"] = str(decision_path)
+        if not _should_run("cog3", config.stop_after):
+            _finalize_summary(summary, out_dir)
+            return summary
+    else:
+        effective_policy_dir = _prepare_policy_dir(
+                base_policy_dir=_repo_root() / "policies",
+                program_policy=config.program_policy.resolve() if config.program_policy else None,
+                own_bounty=config.own_bounty,
+                plugin_slug=intake_result.slug,
+                target_dir=cog2_out / "effective_policies",
+            )
+        as_of_date = parse_iso_date(config.as_of) if config.as_of else None
+        bundle = load_policy_bundle(
+            effective_policy_dir,
+            as_of=as_of_date,
+            mvdp_index_path=config.mvdp_index.resolve() if config.mvdp_index else None,
+        )
+        bundle = _apply_wordfence_decjan_override(
+            bundle, config.wordfence_decjan_mode
+        )
+        decision_path = cog2_out / "eligibility_decision.json"
+
+        def run_cog2_operation():
+            result = evaluate_plugin(manifest, bundle)
+            decision_path.write_text(result.to_json(), encoding="utf-8")
+            return result
+
+        decision = execute_stage_operation(
+            run_state,
+            "cog2",
+            run_cog2_operation,
+            required_artifacts=("workspace_manifest",),
+            artifacts=lambda _: {
+                "eligibility_decision": (decision_path, "eligibility_decision"),
+                **(
+                    {"manifest_effective": (out_dir / "cog2" / "manifest_effective.json", "effective_manifest")}
+                    if (out_dir / "cog2" / "manifest_effective.json").is_file()
+                    else {}
+                ),
+            },
+            coverage=lambda result: {
+                "decision": str(result.decision),
+                "policy_version": str(result.policy_version),
+            },
+        )
+        decision_payload: dict[str, Any] = json.loads(decision_path.read_text(encoding="utf-8"))
+
+        summary.stages["cog2"] = {
+            "status": "OK",
+            "decision": decision_payload.get("decision"),
+            "policy_version": decision_payload.get("policy_version"),
+            "mvdp_status": decision_payload.get("mvdp_status"),
+            "install_risk_flag": decision_payload.get("install_risk_flag"),
+        }
+        _stage_ends["cog2"] = time.monotonic()
+        _stage_starts["cog3"] = _stage_ends["cog2"]
+        summary.counts["eligibility_verdict"] = decision_payload.get("decision")
+        summary.artifacts["eligibility_decision"] = str(decision_path)
+
+        if config.skip_parked and decision_payload.get("decision") == "PARK":
+            summary.stages["cog2"]["skipped_downstream"] = True
+            _finalize_summary(summary, out_dir)
+            return summary
+
+    if not _should_run("cog3", config.stop_after):
+        _finalize_summary(summary, out_dir)
+        return summary
+
+    incremental_rel_files: list[str] | None = None
+    if config.incremental:
+        from .registry import RegistryStore
+
+        with RegistryStore.from_control_db(storage.control) as reg:
+            latest = reg.get_latest_version(intake_result.slug)
+        if latest is None:
+            legacy = _legacy_registry(config, storage)
+            if legacy is not None:
+                with legacy:
+                    latest = legacy.get_latest_version(intake_result.slug)
+                    if latest and latest.get("version") and latest["version"] != intake_result.version:
+                        prev_ver = str(latest["version"])
+                        diff = legacy.diff_versions(intake_result.slug, prev_ver, intake_result.version)
+                    else:
+                        diff = None
+            else:
+                diff = None
+        else:
+            with RegistryStore.from_control_db(storage.control) as reg:
+                if latest.get("version") and latest["version"] != intake_result.version:
+                    prev_ver = str(latest["version"])
+                    diff = reg.diff_versions(intake_result.slug, prev_ver, intake_result.version)
+                else:
+                    diff = None
+        if diff is not None:
+            incremental_rel_files = sorted(set(diff.added + diff.changed))
+            changed_digest = hashlib.sha256(
+                json.dumps(incremental_rel_files, separators=(",", ":")).encode("utf-8")
+            ).hexdigest()
+            run_state.update_metadata(
+                cache_provenance={
+                    "registry_diff_available": True,
+                    "changed_files": incremental_rel_files,
+                    "changed_files_sha256": changed_digest,
+                }
+            )
+            summary.stages["registry_diff"] = {
+                "status": "OK",
+                "prev_version": prev_ver,
+                "added": len(diff.added),
+                "changed": len(diff.changed),
+                "removed": len(diff.removed),
+                "unchanged": diff.unchanged_count,
+            }
+            summary.counts["incremental_changed_files"] = len(incremental_rel_files)
+
+    # ── Cog 3: SQLite Code Graph & AST Surface Indexer ────────────────────────
+    if _skip_before("cog3", config.entry_stage):
+        cog3_out = out_dir / "cog3"
+        cog3_out.mkdir(parents=True, exist_ok=True)
+        compatibility_graph_path = run_state.resolve_artifact(str(run_state.manifest["artifacts"]["code_graph_db"]["path"]))
+        stubs_dir = run_state.resolve_artifact(str(run_state.manifest["artifacts"]["stubs_dir"]["path"]))
+        cog3_db_path = compatibility_graph_path
+        graph_port = None
+        decision_path = run_state.resolve_artifact(str(run_state.manifest["artifacts"]["eligibility_decision"]["path"]))
+        incremental_rel_files = None
+        _cov3 = run_state.manifest["stages"]["cog3"].get("coverage", {}) or {}
+        _pb = (run_state.manifest.get("coverage", {}) or {}).get("cog3_php_bridge", {}) or {}
+        index_res = _SimpleNamespace(
+            degraded=bool(_pb.get("degraded")),
+            degraded_reasons=list(_pb.get("degraded_reasons") or []),
+            bridge_status=str(_pb.get("status", "")),
+            cache_fingerprint=str(run_state.manifest.get("cache_provenance", {}).get("cog3_fingerprint", "")),
+            engine=_cov3.get("engine", ""),
+            files_indexed=_cov3.get("files_indexed", 0),
+            symbols_count=_cov3.get("symbols_count", _cov3.get("symbols", 0)),
+            entry_points_count=_cov3.get("entry_points_count", _cov3.get("entry_points", 0)),
+            semantic_facts_count=_cov3.get("semantic_facts_count", _cov3.get("semantic_facts", 0)),
+        )
+        summary.degraded = index_res.degraded
+        summary.degraded_reasons = list(index_res.degraded_reasons)
+        summary.degraded_label = "degraded" if index_res.degraded else "canonical"
+        summary.stages["cog3"] = {
+            "status": "INCOMPLETE" if index_res.degraded else "OK", "resumed": True,
+            "degraded": index_res.degraded, "degraded_label": summary.degraded_label,
+            "degraded_reasons": index_res.degraded_reasons,
+            "engine": index_res.engine, "files_indexed": index_res.files_indexed,
+            "symbols_count": index_res.symbols_count, "entry_points_count": index_res.entry_points_count,
+        }
+        summary.counts["graph_nodes"] = index_res.symbols_count + index_res.entry_points_count
+        summary.counts["graph_symbols"] = index_res.symbols_count
+        summary.counts["graph_entry_points"] = index_res.entry_points_count
+        summary.counts["semantic_facts"] = index_res.semantic_facts_count
+        summary.artifacts["code_graph_db"] = str(compatibility_graph_path)
+        summary.artifacts["stubs_dir"] = str(stubs_dir)
+        if not _should_run("cog4", config.stop_after):
+            _finalize_summary(summary, out_dir)
+            return summary
+    if not _skip_before("cog3", config.entry_stage):
+        cog3_out = out_dir / "cog3"
+        cog3_out.mkdir(parents=True, exist_ok=True)
+        graph_port = storage.graph_for_run()
+        cog3_db_path = graph_port.db_path
+        compatibility_graph_path = cog3_out / "code_graph.db"
+        stubs_dir = cog3_out / "stubs"
+        indexer = Cog3Indexer(
+            manifest_path=str(intake_result.manifest_path),
+            eligibility_path=str(decision_path),
+            db_path=str(cog3_db_path),
+            stubs_dir=str(stubs_dir),
+            graph_port=graph_port,
+            indexed_at=graph_port.created_at,
+            receipt_dir=cog3_out,
+            prefer_php_bridge=config.prefer_php_bridge,
+            allow_python_fallback=config.allow_python_fallback,
+            allow_tree_sitter_fallback=config.allow_tree_sitter_fallback,
+            require_php_bridge=config.require_php_bridge,
+        )
+        def run_cog3_operation():
+            if config.cog3_timeout_seconds:
+                import time as _t, threading as _th
+                _box: dict[str, Any] = {}
+                def _target():
+                    try:
+                        _box["result"] = indexer.run(incremental=config.incremental)
+                    except Exception as _e:  # noqa: BLE001
+                        _box["error"] = _e
+                _thd = _th.Thread(target=_target, daemon=True, name="cog3-budget")
+                _t0 = _t.monotonic(); _thd.start(); _thd.join(config.cog3_timeout_seconds)
+                if _thd.is_alive():
+                    raise TimeoutError(f"Cog 3 exceeded {config.cog3_timeout_seconds}s budget (report §5.3); partial graph stamped incomplete")
+                if "error" in _box:
+                    raise _box["error"]
+                result = _box["result"]
+                _log.warning("Cog 3 finished in %.1fs (budget %ss)", _t.monotonic() - _t0, config.cog3_timeout_seconds)
+            else:
+                result = indexer.run(incremental=config.incremental)
+            graph_port.export_to(compatibility_graph_path)
+            return result
+
+        index_res = execute_stage_operation(
+            run_state,
+            "cog3",
+            run_cog3_operation,
+            required_artifacts=("eligibility_decision",),
+            artifacts=lambda result: {
+                "code_graph_db": (compatibility_graph_path, "sqlite_code_graph_compatibility_export"),
+                "stubs_dir": (stubs_dir, "generated_wordpress_stubs"),
+                **(
+                    {"php_bridge_receipts": (Path(result.bridge_receipt_path), "hash_chained_parser_receipts")}
+                    if result.bridge_receipt_path
+                    else {}
+                ),
+                **(
+                    {"php_bridge_receipts_duckdb": (Path(result.bridge_receipt_duckdb_path), "duckdb_bridge_receipts")}
+                    if result.bridge_receipt_duckdb_path
+                    else {}
+                ),
+            },
+            coverage=lambda result: {
+                "engine": result.engine,
+                "files_indexed": result.files_indexed,
+                "symbols_count": result.symbols_count,
+                "entry_points_count": result.entry_points_count,
+                "semantic_facts_count": result.semantic_facts_count,
+                "cache_invalidated": result.cache_invalidated,
+                "cache_invalidation_reason": result.cache_invalidation_reason,
+                "php_bridge": {
+                    "status": result.bridge_status,
+                    "protocol_version": result.bridge_protocol_version,
+                    "php_version": result.bridge_php_version,
+                    "parser_version": result.bridge_parser_version,
+                    "cgroup_mode": result.bridge_cgroup_mode,
+                    "tree_sitter_version": result.bridge_tree_sitter_version,
+                    "tree_sitter_fallback_files": result.bridge_tree_sitter_fallback_files,
+                    "worker_count": result.bridge_worker_count,
+                    "requests": result.bridge_requests,
+                    "partial_files": result.bridge_partial_files,
+                    "restarts": result.bridge_restarts,
+                    "receipt_count": result.bridge_receipt_count,
+                    "receipt_chain_sha256": result.bridge_receipt_chain_hash,
+                    "duckdb_receipts_status": result.bridge_receipt_duckdb_status,
+                    "quarantined_files": result.bridge_quarantined_files,
+                    "metrics": result.bridge_metrics,
+                    "errors": result.bridge_errors[:100],
+                    "stderr_summary": result.bridge_stderr_summary,
+                },
+            },
+            warnings=lambda result: (
+                ["DEGRADED: Cog 3 did not produce this result with the canonical PHP bridge "
+                 f"(bridge_status={result.bridge_status}; reasons={getattr(result, 'degraded_reasons', [])}). "
+                 "Python/tree-sitter fallback or partial parsing was used; see cog3_php_bridge coverage in the run manifest."]
+                if getattr(result, "degraded", False)
+                else []
+            ),
+            status=lambda result: (
+                "incomplete" if getattr(result, "degraded", False) else "succeeded"
+            ),
+        )
+        run_state.update_metadata(
+            versions={
+                "cog3_bridge_protocol": index_res.bridge_protocol_version,
+                "cog3_php_version": index_res.bridge_php_version,
+                "cog3_parser_version": index_res.bridge_parser_version,
+                "cog3_cgroup_mode": index_res.bridge_cgroup_mode,
+                "cog3_tree_sitter_version": index_res.bridge_tree_sitter_version,
+            },
+            coverage={
+                "cog3_php_bridge": {
+                    "status": index_res.bridge_status,
+                    "degraded": index_res.degraded,
+                    "degraded_label": "degraded" if index_res.degraded else "canonical",
+                    "degraded_reasons": index_res.degraded_reasons,
+                    "degraded_files": index_res.degraded_files[:200],
+                    "partial_files": index_res.bridge_partial_files,
+                    "requests": index_res.bridge_requests,
+                    "receipt_count": index_res.bridge_receipt_count,
+                    "receipt_chain_sha256": index_res.bridge_receipt_chain_hash,
+                    "duckdb_receipts_status": index_res.bridge_receipt_duckdb_status,
+                    "tree_sitter_version": index_res.bridge_tree_sitter_version,
+                    "tree_sitter_fallback_files": index_res.bridge_tree_sitter_fallback_files,
+                    "quarantined_files": index_res.bridge_quarantined_files,
+                    "metrics": index_res.bridge_metrics,
+                }
+            },
+            cache_provenance={
+                "cog3_fingerprint": index_res.cache_fingerprint,
+                "cog3_invalidated": index_res.cache_invalidated,
+                "cog3_invalidation_reason": index_res.cache_invalidation_reason,
+                "cog3_fingerprint_components": index_res.cache_fingerprint_components,
+            }
+        )
+        summary.degraded = index_res.degraded
+        summary.degraded_reasons = list(index_res.degraded_reasons)
+        summary.degraded_label = "degraded" if index_res.degraded else "canonical"
+        summary.stages["cog3"] = {
+            "status": "INCOMPLETE" if index_res.degraded else "OK",
+            "degraded": index_res.degraded,
+            "degraded_label": "degraded" if index_res.degraded else "canonical",
+            "degraded_reasons": index_res.degraded_reasons,
+            "degraded_files": index_res.degraded_files[:200],
+            "engine": index_res.engine,
+            "files_indexed": index_res.files_indexed,
+            "symbols_count": index_res.symbols_count,
+            "entry_points_count": index_res.entry_points_count,
+            "call_edges_count": index_res.call_edges_count,
+            "stubs_generated": index_res.stubs_generated,
+            "php_bridge": {
+                "status": index_res.bridge_status,
+                "protocol_version": index_res.bridge_protocol_version,
+                "php_version": index_res.bridge_php_version,
+                "parser_version": index_res.bridge_parser_version,
+                "cgroup_mode": index_res.bridge_cgroup_mode,
+                "tree_sitter_version": index_res.bridge_tree_sitter_version,
+                "tree_sitter_fallback_files": index_res.bridge_tree_sitter_fallback_files,
+                "worker_count": index_res.bridge_worker_count,
+                "requests": index_res.bridge_requests,
+                "partial_files": index_res.bridge_partial_files,
+                "restarts": index_res.bridge_restarts,
+                "receipt_count": index_res.bridge_receipt_count,
+                "receipt_chain_sha256": index_res.bridge_receipt_chain_hash,
+                "duckdb_receipts_status": index_res.bridge_receipt_duckdb_status,
+                "quarantined_files": index_res.bridge_quarantined_files,
+                "metrics": index_res.bridge_metrics,
+                "errors": index_res.bridge_errors[:100],
+                "stderr_summary": index_res.bridge_stderr_summary,
+            },
+        }
+        _stage_ends["cog3"] = time.monotonic()
+        _stage_starts["cog4"] = _stage_ends["cog3"]
+        summary.counts["graph_nodes"] = index_res.symbols_count + index_res.entry_points_count
+        summary.counts["graph_symbols"] = index_res.symbols_count
+        summary.counts["graph_entry_points"] = index_res.entry_points_count
+        summary.counts["graph_edges"] = index_res.call_edges_count
+        summary.counts["stubs_generated"] = index_res.stubs_generated
+        summary.counts["semantic_facts"] = index_res.semantic_facts_count
+        summary.artifacts["code_graph_db"] = str(compatibility_graph_path)
+        summary.artifacts["stubs_dir"] = str(stubs_dir)
+        if index_res.bridge_receipt_path:
+            summary.artifacts["php_bridge_receipts"] = index_res.bridge_receipt_path
+        if index_res.bridge_receipt_duckdb_path:
+            summary.artifacts["php_bridge_receipts_duckdb"] = index_res.bridge_receipt_duckdb_path
+
+    if not _should_run("cog4", config.stop_after):
+        _finalize_summary(summary, out_dir)
+        return summary
+
+    # ── Cog 4: Static Analysis & Receipt-Backed Kill-Gate Engine ──────────────
+    if _skip_before("cog4", config.entry_stage):
+        cog4_out = out_dir / "cog4"
+        cog4_out.mkdir(parents=True, exist_ok=True)
+        cog4_db_path = run_state.resolve_artifact(str(run_state.manifest["artifacts"]["cog4_db"]["path"]))
+        cog4_summary_path = run_state.resolve_artifact(str(run_state.manifest["artifacts"]["cog4_summary"]["path"]))
+        _c4art = _read_manifest_artifact(run_state, "cog4_summary")
+        cog4_summary = _SimpleNamespace(
+            raw_analyzer_reports=_c4art.get("raw_analyzer_reports", {}) or {},
+            cache_fingerprint=str(_c4art.get("cache_fingerprint", "")),
+            kills_by_gate=_c4art.get("kills_by_gate", {}) or {},
+            total_candidates=_c4art.get("total_candidates", 0),
+            open_count=_c4art.get("open_count", 0),
+            killed_count=_c4art.get("killed_count", 0),
+            merged_duplicate_count=_c4art.get("merged_duplicate_count", 0),
+            merged_duplicates=_c4art.get("merged_duplicates", []),
+            engine_statuses=_c4art.get("engine_statuses", {}) or {},
+            coverage_mode=_c4art.get("coverage_mode", ""),
+            coverage_details=_c4art.get("coverage_details", {}) or {},
+            witness_count=_c4art.get("witness_count", 0),
+            witness_evidence=_c4art.get("witness_evidence", []),
+            graph_facts_count=_c4art.get("graph_facts_count", 0),
+            echograph_summary=_c4art.get("echograph_summary", {}) or {},
+        )
+        _rc = run_state.manifest.get("receipt_chain", {}) or {}
+        _c4comp = (_rc.get("components") or {}).get("cog4_gates") or {}
+        c4_verify = _SimpleNamespace(ok=bool(_rc.get("verified")), status=str(_rc.get("status", "")), length=int(_c4comp.get("length", 0) or 0))
+        summary.stages["cog4"] = {
+            "status": "OK", "resumed": True,
+            "total_paths": cog4_summary.total_candidates,
+            "killed_paths": cog4_summary.killed_count,
+            "open_paths": cog4_summary.open_count,
+            "chain_status": c4_verify.status,
+            "receipts_count": c4_verify.length,
+            "engines": cog4_summary.engine_statuses,
+            "coverage_mode": cog4_summary.coverage_mode,
+        }
+        summary.counts["graph_paths"] = cog4_summary.total_candidates
+        summary.counts["killed_paths"] = cog4_summary.killed_count
+        summary.counts["open_paths_after_cog4"] = cog4_summary.open_count
+        summary.counts["merged_duplicate_paths"] = cog4_summary.merged_duplicate_count
+        # S7: cog-local integrity only — NOT run verification. The only
+        # cross-stage chain of record is run_receipt.json stage_chain.
+        summary.receipt_chain = {
+            "chain_scope": "cog-local", "ok": c4_verify.ok, "status": c4_verify.status,
+            "schema_version": COG4_RECEIPT_SCHEMA_VERSION,
+            "cog4_gates": {"chain_scope": "cog4", "ok": c4_verify.ok, "status": c4_verify.status, "length": c4_verify.length, "failed_seq": None, "reason": None},
+        }
+        summary.artifacts["cog4_db"] = str(cog4_db_path)
+        summary.artifacts["cog4_summary"] = str(cog4_summary_path)
+        for _an, _rep in cog4_summary.raw_analyzer_reports.items():
+            if isinstance(_rep, dict) and _rep.get("path"):
+                summary.artifacts[f"{_an}_raw_sarif"] = str(_rep["path"])
+        if not _should_run("cog5", config.stop_after):
+            _finalize_summary(summary, out_dir)
+            return summary
+    if not _skip_before("cog4", config.entry_stage):
+        cog4_out = out_dir / "cog4"
+        cog4_out.mkdir(parents=True, exist_ok=True)
+        cog4_db_path = cog4_out / "gates.db"
+        # Auto-enable Dec-Jan mode when the wordfence-slowdown active window is
+        # in effect (per the as_of date). This is separate from the manual
+        # --wordfence-decjan-mode CLI flag; the policy loader selects
+        # wordfence-slowdown based on the date, and we sync the mode here.
+        wordfence_decjan_mode = bool(
+            config.wordfence_decjan_mode
+            or getattr(bundle, "wordfence_window_name", "") == "wordfence-slowdown"
+        )
+        cog4_summary_path = cog4_out / "cog4_summary.json"
+
+        def run_cog4_operation():
+            result = run_cog4_pipeline(
+                db_path=cog4_db_path,
+                workspace=intake_result.workspace_path,
+                eligibility_path=decision_path,
+                graph_db_path=cog3_db_path,
+                stubs_dir=stubs_dir,
+                use_psalm=config.run_psalm,
+                use_opengrep=config.run_opengrep,
+                use_phpstan=config.run_phpstan,
+                use_php_worker=config.run_php_worker,
+                use_echograph=config.run_echograph,
+                echograph_slug=intake_result.slug,
+                echograph_version=intake_result.version,
+                echograph_installs=_echograph_installs(manifest),
+                echograph_lab_base_url=config.echograph_lab_base_url,
+                echograph_lab_events_path=config.echograph_lab_events_path,
+                echograph_lab_ledger_path=config.echograph_lab_ledger_path,
+                php_texts=_shared_php_texts,
+                use_builtin=True,
+                rel_files=incremental_rel_files,
+                opengrep_full_sweep=config.opengrep_full_sweep,
+                upstream_fingerprint=index_res.cache_fingerprint,
+                raw_artifact_run_id=run_state.run_id,
+                wordfence_decjan_mode=wordfence_decjan_mode,
+                scan_mode=getattr(config, "scan_mode", None),
+                graph_port=graph_port,
+            )
+            _write_json(cog4_summary_path, result.to_dict())
+            connection = sqlite3.connect(str(cog4_db_path))
+            try:
+                verification = verify_cog4_chain(connection)
+            finally:
+                connection.close()
+            return result, verification
+
+        def cog4_stage_status(result):
+            cog4_result, verification = result
+            requested_engines = {
+                "builtin": True,
+                "psalm": config.run_psalm,
+                "opengrep": config.run_opengrep,
+                "phpstan": config.run_phpstan,
+                "php_worker": config.run_php_worker,
+                "echograph": config.run_echograph,
+                "cpg": True,
+            }
+            # php_worker "incomplete" is partial dynamic coverage by design,
+            # not a failure: it must not stamp the whole Cog4 INCOMPLETE.
+            # Witness-only engines (phpstan/echograph) use completed_* statuses.
+            complete_witness_statuses = {"completed", "completed_with_witnesses", "completed_no_witnesses"}
+            def _engine_complete(name, state):
+                if name == "php_worker":
+                    return state in {"completed", "incomplete", "completed_partial"}
+                if name in ("phpstan", "echograph"):
+                    return state in complete_witness_statuses or state == "completed_with_warnings"
+                return state == "completed"
+            incomplete_engine = any(
+                not _engine_complete(name, state)
+                for name, state in cog4_result.engine_statuses.items()
+                if requested_engines.get(name, False)
+            )
+            return "incomplete" if incomplete_engine or not verification.ok else "succeeded"
+
+        cog4_summary, c4_verify = execute_stage_operation(
+            run_state,
+            "cog4",
+            run_cog4_operation,
+            required_artifacts=("code_graph_db", "eligibility_decision"),
+            artifacts=lambda value: {
+                "cog4_db": (cog4_db_path, "sqlite_gate_database"),
+                "cog4_summary": (cog4_summary_path, "cog4_stage_summary"),
+                **{
+                    f"{name}_raw_sarif": (Path(report["path"]), "raw_analyzer_sarif")
+                    for name, report in value[0].raw_analyzer_reports.items()
+                },
+            },
+            coverage=lambda result: {
+                "mode": result[0].coverage_mode,
+                "engines": result[0].engine_statuses,
+                "details": result[0].coverage_details,
+                "witness_count": result[0].witness_count,
+                "witness_evidence": result[0].witness_evidence,
+                "cache_invalidated": result[0].cache_invalidated,
+                "cache_invalidation_reason": result[0].cache_invalidation_reason,
+                "graph_facts_count": result[0].graph_facts_count,
+            },
+            warnings=lambda result: list(result[0].warnings),
+            status=cog4_stage_status,
+        )
+
+        summary.stages["cog4"] = {
+            "status": (
+                "CHAIN_ERROR" if not c4_verify.ok
+                else "INCOMPLETE" if run_state.manifest["stages"]["cog4"]["status"] == "incomplete"
+                else "OK"
+            ),
+            "total_paths": cog4_summary.total_candidates,
+            "killed_paths": cog4_summary.killed_count,
+            "open_paths": cog4_summary.open_count,
+            "merged_duplicate_paths": getattr(cog4_summary, "merged_duplicate_count", 0),
+            "merged_duplicates": getattr(cog4_summary, "merged_duplicates", []),
+            "chain_status": c4_verify.status,
+            "receipts_count": c4_verify.length,
+            "receipt_schema_version": COG4_RECEIPT_SCHEMA_VERSION,
+            "engines": cog4_summary.engine_statuses,
+            "coverage_mode": cog4_summary.coverage_mode,
+            "coverage_details": cog4_summary.coverage_details,
+            "cache_invalidated": cog4_summary.cache_invalidated,
+            "cache_invalidation_reason": cog4_summary.cache_invalidation_reason,
+            "witness_count": cog4_summary.witness_count,
+            "witness_evidence": cog4_summary.witness_evidence,
+            "graph_facts_count": cog4_summary.graph_facts_count,
+        }
+        if config.run_echograph:
+            _echo_sum = getattr(cog4_summary, "echograph_summary", {}) or {}
+            summary.stages["cog4"]["echograph"] = _echo_sum
+            summary.counts["echograph_candidates"] = int(_echo_sum.get("candidates") or 0)
+            if _echo_sum.get("candidates_path"):
+                summary.artifacts["echograph_candidates"] = str(_echo_sum["candidates_path"])
+        _stage_ends["cog4"] = time.monotonic()
+        _stage_starts["cog5"] = _stage_ends["cog4"]
+        summary.counts["graph_paths"] = cog4_summary.total_candidates
+        summary.counts["killed_paths"] = cog4_summary.killed_count
+        summary.counts["open_paths_after_cog4"] = cog4_summary.open_count
+        summary.counts["merged_duplicate_paths"] = getattr(cog4_summary, "merged_duplicate_count", 0)
+        # S7: cog-local integrity only — cog-local ok != run verified.
+        summary.receipt_chain = {
+            "chain_scope": "cog-local",
+            "ok": c4_verify.ok,
+            "status": c4_verify.status,
+            "schema_version": COG4_RECEIPT_SCHEMA_VERSION,
+            "cog4_gates": {
+                "chain_scope": "cog4",
+                "ok": c4_verify.ok,
+                "status": c4_verify.status,
+                "length": c4_verify.length,
+                "failed_seq": c4_verify.failed_seq,
+                "reason": c4_verify.reason,
+            },
+        }
+        summary.artifacts["cog4_db"] = str(cog4_db_path)
+        summary.artifacts["cog4_summary"] = str(cog4_summary_path)
+        for analyzer_name, report in cog4_summary.raw_analyzer_reports.items():
+            summary.artifacts[f"{analyzer_name}_raw_sarif"] = str(report["path"])
+        run_state.update_metadata(
+            versions={
+                "cog4_receipt_schema_version": COG4_RECEIPT_SCHEMA_VERSION,
+                "cog4_receipt_schema_sha256": hash_path(
+                    Path(__file__).resolve().parents[1] / "cog4_gates" / "gate_receipt.schema.json"
+                )[0],
+                "external_tools": {
+                    "psalm": {
+                        "requested": config.run_psalm,
+                        "status": cog4_summary.engine_statuses.get("psalm", "not_requested"),
+                        "version": cog4_summary.external_tool_versions.get("psalm", "not_requested"),
+                    },
+                    "opengrep": {
+                        "requested": config.run_opengrep,
+                        "status": cog4_summary.engine_statuses.get("opengrep", "not_requested"),
+                        "version": cog4_summary.external_tool_versions.get("opengrep", "not_requested"),
+                    },
+                    "phpstan": {
+                        "requested": config.run_phpstan,
+                        "status": cog4_summary.engine_statuses.get("phpstan", "not_requested"),
+                        "version": cog4_summary.external_tool_versions.get("phpstan", "not_requested"),
+                    },
+                    "php_worker": {
+                        "requested": config.run_php_worker,
+                        "status": cog4_summary.engine_statuses.get("php_worker", "not_requested"),
+                        "version": cog4_summary.external_tool_versions.get("php_worker", "not_requested"),
+                        "coverage": cog4_summary.coverage_details.get("php_worker", "not_requested"),
+                    },
+                    "echograph": {
+                        "requested": config.run_echograph,
+                        "status": cog4_summary.engine_statuses.get("echograph", "not_requested"),
+                        "version": (getattr(cog4_summary, "echograph_summary", {}) or {}).get("status", "not_requested"),
+                    },
+                }
+            },
+            coverage={
+                "status": "incomplete" if run_state.manifest["stages"]["cog4"]["status"] == "incomplete" else "complete",
+                "mode": cog4_summary.coverage_mode,
+                "details": cog4_summary.coverage_details,
+            },
+            cache_provenance={
+                "cog4_fingerprint": cog4_summary.cache_fingerprint,
+                "cog4_invalidated": cog4_summary.cache_invalidated,
+                "cog4_invalidation_reason": cog4_summary.cache_invalidation_reason,
+                "cog4_fingerprint_components": cog4_summary.cache_fingerprint_components,
+            },
+            receipt_chain={
+                "status": c4_verify.status,
+                "verified": c4_verify.ok,
+                "schema_version": COG4_RECEIPT_SCHEMA_VERSION,
+                "components": {
+                    "cog4_gates": {
+                        "status": c4_verify.status,
+                        "length": c4_verify.length,
+                        "schema_version": COG4_RECEIPT_SCHEMA_VERSION,
+                    }
+                },
+            },
+        )
+
+    if not _should_run("cog5", config.stop_after):
+        _finalize_summary(summary, out_dir)
+        return summary
+
+    # ── Cog 5: Agent Harness, 4 Primitives & Disproof-First Triage Loop ───────
+    if _skip_before("cog5", config.entry_stage):
+        _surv_path = run_state.resolve_artifact(str(run_state.manifest["artifacts"]["survivors_raw_jsonl"]["path"]))
+        _records = [json.loads(_l) for _l in _surv_path.read_text(encoding="utf-8").splitlines() if _l.strip()]
+        cog5_result = _SimpleNamespace(survivor_records=[r for r in _records if isinstance(r, dict)])
+        summary.stages["cog5"] = {"status": "OK", "resumed": True, "survivors_count": len(cog5_result.survivor_records)}
+        summary.counts["survivor_verdicts"] = len(cog5_result.survivor_records)
+        if not _should_run("cog6", config.stop_after):
+            _finalize_summary(summary, out_dir)
+            return summary
+    if not _skip_before("cog5", config.entry_stage):
+        cog5_out = out_dir / "cog5"
+        cog5_out.mkdir(parents=True, exist_ok=True)
+        cog5_db_path = cog5_out / "agent.db"
+        run_state.start_stage(
+            "cog5",
+            required_artifacts=("cog4_db", "code_graph_db", "eligibility_decision"),
+        )
+        bridged_count = bridge_cog4_open_paths_to_cog5_db(
+            cog4_db_path=cog4_db_path,
+            cog5_db_path=cog5_db_path,
+            plugin_slug=intake_result.slug,
+            plugin_version=intake_result.version,
+            source_hash=str(storage.artifact_sha256 or manifest.get("zip_sha256", "")),
+            cog3_db_path=cog3_db_path,
+        )
+        raw_survivors_path = cog5_out / "survivors_raw.jsonl"
+        conn = connect_db(str(cog5_db_path))
+        try:
+            init_cog5_db(conn)
+            tracker = TokenBudgetTracker(max_tokens=config.max_tokens)
+            primitives = Cog5Primitives(
+                conn=conn,
+                workspace_dir=str(intake_result.workspace_path),
+                budget_tracker=tracker,
+                dry_run=False,
+            )
+            if config.triage_adapter is not None:
+                adapter = config.triage_adapter
+            elif _executed_triage_mode == "real":
+                adapter = RealTriageAdapter(
+                    eligibility=decision_payload,
+                    dedupe_checker=DedupeChecker.from_caches(
+                        wordfence_cache=str(config.wordfence_cache) if config.wordfence_cache else None,
+                        osv_cache=str(config.osv_cache) if config.osv_cache else None,
+                        github_cache=str(config.github_cache) if config.github_cache else None,
+                    ),
+                    plugin_slug=intake_result.slug,
+                    plugin_version=intake_result.version,
+                    require_eligibility=True,
+                    require_dedupe=True,
+                )
+            else:
+                # Only reachable when _executed_triage_mode == "mock":
+                # no adapter hook was supplied and real mode was not chosen.
+                warn_if_mock_triage(_executed_triage_mode, surface="cog5_adapter_selection")
+                adapter = DeterministicMockAdapter()
+            loop = Cog5Loop(
+                primitives=primitives,
+                adapter=adapter,
+                context_lines=config.context_lines,
+                graph_port=graph_port,
+            )
+            cog5_result = loop.run()
+            _cdh = str(getattr(cog5_result, "contracts_digest_hash", "") or "")
+            if _cdh:
+                summary.contracts_digest = _cdh
+                run_state.manifest.setdefault("execution", {})["contracts_digest"] = _cdh
+            # Report §1/§3: stamp provenance; verified-only reaches Cog 6.
+            # Mock rows go to survivors.mock.jsonl AND review_queue — never dropped silently,
+            # never presented as findings.
+            _engines = engine_binary_status(config)
+            _engine_set = [n for n, s in _engines.items() if s["found"]]
+            _fp = str(getattr(cog4_summary, "cache_fingerprint", "") or _pipeline_config_hash(config))
+            cog5_result.survivor_records = stamp_survivor_provenance(
+                cog5_result.survivor_records, triage_mode=_executed_triage_mode,
+                config_fingerprint=_fp, engine_set=_engine_set)
+            # Item 6: Cog7 dynamic feedback (labels/closure) promotes/demotes
+            # Cog5 survivors before they reach Cog6. Refuted rows park in review.
+            try:
+                _kept, _demoted_review, _dyn_info = _apply_cog7_dynamic_feedback(cog5_result.survivor_records, out_dir)
+                cog5_result.survivor_records = _kept
+                cog5_result.review_records.extend(_demoted_review)
+                summary.counts["cog7_dynamic_feedback"] = _dyn_info
+                if _dyn_info.get("labels") or _dyn_info.get("closure_verifications"):
+                    _log.info("Cog7 dynamic feedback: %s", _dyn_info)
+            except Exception as _exc:  # noqa: BLE001 - feedback must not break the pipeline
+                _log.warning("Cog7 dynamic feedback skipped: %s", _exc)
+            verified_records, mock_records = split_mock_survivors(cog5_result.survivor_records)
+            cog5_result.survivor_records = verified_records
+            cog5_result.survivors_count = len(verified_records)
+            if mock_records:
+                _log.warning(
+                    "TRIAGE ENGINE IN EFFECT: %s (mock/pattern triage; reachability NOT evaluated; "
+                    "%d survivor(s) routed to review_queue as MOCK_UNVERIFIED, never findings)",
+                    _executed_triage_mode, len(mock_records))
+            for _m in mock_records:
+                cog5_result.review_records.append({
+                    "path_id": str(_m.get("path_id") or ""),
+                    "disposition": "MOCK_UNVERIFIED",
+                    "reasons": ["mock triage: reachability not evaluated; not a finding (report §1)"],
+                    "file_path": str(_m.get("file_path") or ""),
+                    "sink_symbol": str(_m.get("sink_symbol") or ""),
+                    "entry_point": str(_m.get("entry_point") or ""),
+                })
+            cog5_result.review_count = len(cog5_result.review_records)
+            write_survivors(raw_survivors_path, verified_records)
+            mock_survivors_path = cog5_out / "survivors.mock.jsonl"
+            write_survivors(mock_survivors_path, mock_records)
+            review_path = cog5_out / "review_queue.jsonl"
+            with review_path.open("w", encoding="utf-8") as fh:
+                for rec in cog5_result.review_records:
+                    fh.write(json.dumps(rec, sort_keys=True) + "\n")
+            c5_chain_ok, c5_chain_len, c5_chain_msg = verify_cog5_chain(conn)
+        finally:
+            conn.close()
+
+        overall_ok = c4_verify.ok and bool(c5_chain_ok)
+        summary.stages["cog5"] = {
+            "status": "OK" if c5_chain_ok else "CHAIN_ERROR",
+            "bridged_open_paths": bridged_count,
+            "paths_processed": cog5_result.paths_inspected,
+            "survivors_count": cog5_result.survivors_count,
+            "disproved_count": cog5_result.disproved_count,
+            "review_count": cog5_result.review_count,
+            "errors_count": cog5_result.errors_count,
+            "tokens_used": cog5_result.tokens_used,
+            "retries_used": cog5_result.retries_used,
+            "receipt_chain_tip": cog5_result.receipt_chain_tip,
+        }
+        _stage_ends["cog5"] = time.monotonic()
+        _stage_starts["cog6"] = _stage_ends["cog5"]
+        summary.counts["survivor_verdicts"] = cog5_result.survivors_count
+        summary.counts["kill_verdicts"] = cog5_result.disproved_count
+        summary.counts["review_parked"] = cog5_result.review_count
+        summary.counts["tokens_used"] = cog5_result.tokens_used
+        # Report §6 run-quality metrics in pipeline_summary (mechanically diffable).
+        _kills = dict(getattr(cog4_summary, "kills_by_gate", {}) or {})
+        _total_kills = sum(int(v) for v in _kills.values()) or 1
+        summary.counts["run_quality"] = {
+            "triage_mode": _executed_triage_mode,
+            "mock_warning": _mock_marker.get("mock_warning"),
+            "cog4_total_candidates": int(getattr(cog4_summary, "total_candidates", 0) or 0),
+            "cog4_open": int(getattr(cog4_summary, "open_count", 0) or 0),
+            "cog4_killed": int(getattr(cog4_summary, "killed_count", 0) or 0),
+            "kills_by_gate": _kills,
+            "g0_share": round(int(_kills.get("G0", 0)) / _total_kills, 4),
+            "survivor_handlers": _handlers_label(cog5_result.survivor_records),
+            "survivor_handler_count": len(_handlers_label(cog5_result.survivor_records)),
+            "mock_survivors": len(mock_records) if 'mock_records' in dir() else 0,
+            "pct_auth_context_known": (
+                round(100.0 * sum(1 for r in cog5_result.survivor_records if r.get("auth_context") not in (None, "", "unknown")) / len(cog5_result.survivor_records), 1)
+                if cog5_result.survivor_records else 0.0),
+            "engine_status": engine_binary_status(config),
+            "missing_requested_engines": missing_requested_engines(config),
+            "cog4_cache_fingerprint": str(getattr(cog4_summary, "cache_fingerprint", "") or ""),
+            "review_queue_count": cog5_result.review_count,
+        }
+        # S7: cog-local integrity only (cog4+cog5 components) — the only
+        # cross-stage chain of record is run_receipt.json stage_chain.
+        summary.receipt_chain = {
+            "chain_scope": "cog-local",
+            "ok": overall_ok,
+            "status": "VERIFY_OK" if overall_ok else "CHAIN_ERROR",
+            "cog4_gates": summary.receipt_chain["cog4_gates"],
+            "cog5_agent": {
+                "chain_scope": "cog5",
+                "ok": bool(c5_chain_ok),
+                "status": "VERIFY_OK" if c5_chain_ok else "CHAIN_ERROR",
+                "length": int(c5_chain_len),
+                "detail": str(c5_chain_msg),
+            },
+        }
+        summary.artifacts["cog5_db"] = str(cog5_db_path)
+        summary.artifacts["survivors_raw_jsonl"] = str(raw_survivors_path)
+        summary.artifacts["review_queue_jsonl"] = str(review_path)
+        c5_warnings = [
+            f"Cog 5 reported {cog5_result.errors_count} candidate-processing error(s)."
+        ] if cog5_result.errors_count else []
+        run_state.finish_stage(
+            "cog5",
+            status="succeeded" if c5_chain_ok and not cog5_result.errors_count else "incomplete",
+            artifacts={
+                "cog5_db": (cog5_db_path, "sqlite_triage_database"),
+                "survivors_raw_jsonl": (raw_survivors_path, "survivor_records"),
+                "survivors_mock_jsonl": (mock_survivors_path, "mock_survivor_records"),
+                "review_queue_jsonl": (review_path, "review_queue"),
+            },
+            coverage={
+                "paths_bridged": bridged_count,
+                "paths_processed": cog5_result.paths_inspected,
+                "survivors": cog5_result.survivors_count,
+                "disproved": cog5_result.disproved_count,
+                "review": cog5_result.review_count,
+                "errors": cog5_result.errors_count,
+            },
+            warnings=c5_warnings,
+        )
+        run_state.update_metadata(
+            receipt_chain={
+                "status": summary.receipt_chain["status"],
+                "verified": overall_ok,
+                "components": {
+                    "cog4_gates": summary.receipt_chain["cog4_gates"],
+                    "cog5_agent": summary.receipt_chain["cog5_agent"],
+                },
+            }
+        )
+
+    if not _should_run("cog6", config.stop_after):
+        wire_optional_evidence(
+            out_dir=out_dir,
+            workspace=intake_result.workspace_path,
+            summary=summary,
+            php_texts=_shared_php_texts,
+        )
+        _finalize_summary(summary, out_dir)
+        return summary
+
+    # ── Cog 6: Pre-Filing Dedupe, Packet Builder & Remediation Exporter ───────
+    cog6_out = out_dir / "cog6"
+    cog6_out.mkdir(parents=True, exist_ok=True)
+    run_state.start_stage(
+        "cog6",
+        required_artifacts=("survivors_raw_jsonl", "eligibility_decision"),
+    )
+    adapted_manifest_path = cog6_out / "manifest_for_cog6.json"
+    adapted_eligibility_path = cog6_out / "eligibility_for_cog6.json"
+    adapted_survivors_path = cog6_out / "survivors.jsonl"
+
+    _write_json(adapted_manifest_path, adapt_manifest_for_cog6(manifest))
+    _write_json(adapted_eligibility_path, adapt_eligibility_for_cog6(decision_payload, as_of=config.as_of))
+    adapted_survivors = adapt_survivors_for_cog6(cog5_result.survivor_records, manifest)
+    with adapted_survivors_path.open("w", encoding="utf-8") as fh:
+        for rec in adapted_survivors:
+            fh.write(json.dumps(rec, sort_keys=True) + "\n")
+
+    cog6_summary = run_cog6_pipeline(
+        survivors_path=adapted_survivors_path,
+        eligibility_path=adapted_eligibility_path,
+        manifest_path=adapted_manifest_path,
+        out_dir=cog6_out,
+        offline=config.offline,
+        state_db=cog6_out / "workflow.db",
+        wordfence_cache=str(config.wordfence_cache) if config.wordfence_cache else None,
+        osv_cache=str(config.osv_cache) if config.osv_cache else None,
+        github_cache=str(config.github_cache) if config.github_cache else None,
+        scaffold_lab_packs=config.scaffold_lab_packs,
+        raw_analyzer_reports=cog4_summary.raw_analyzer_reports,
+        raw_analyzer_root=out_dir,
+    )
+
+    dedupe_verdicts: dict[str, int] = {}
+    dedupe_unknown_reasons: dict[str, int] = {}
+    for item in cog6_summary.get("items", []):
+        if isinstance(item, dict):
+            verdict = str(item.get("dedupe", {}).get("verdict", "UNKNOWN"))
+            dedupe_verdicts[verdict] = dedupe_verdicts.get(verdict, 0) + 1
+            if "UNKNOWN" in verdict:
+                # Report §3.3: name WHICH check went UNKNOWN, don't flatten it.
+                _d = item.get("dedupe", {}) if isinstance(item.get("dedupe"), dict) else {}
+                for _g in list(_d.get("connector_gaps") or []) + list(item.get("connector_gaps") or []):
+                    dedupe_unknown_reasons[str(_g)[:200]] = dedupe_unknown_reasons.get(str(_g)[:200], 0) + 1
+                if not _d.get("connector_gaps") and not item.get("connector_gaps"):
+                    dedupe_unknown_reasons["UNKNOWN (no connector gap detail supplied)"] = \
+                        dedupe_unknown_reasons.get("UNKNOWN (no connector gap detail supplied)", 0) + 1
+
+    packets_written = list(cog6_summary.get("packets_written", []))
+    summary.stages["cog6"] = {
+        "status": "INCOMPLETE" if dedupe_verdicts.get("DEDUPE_UNKNOWN", 0) else "OK",
+        "findings_count": cog6_summary.get("findings_count", 0),
+        "dedupe_verdicts": dedupe_verdicts,
+        "dedupe_unknown_reasons": dedupe_unknown_reasons,
+        "packets_written_count": len(packets_written),
+        "auto_submitted": bool(cog6_summary.get("auto_submitted", False)),
+    }
+    _stage_ends["cog6"] = time.monotonic()
+    summary.counts["dedupe_verdicts"] = dedupe_verdicts
+    summary.counts["dedupe_unknown_reasons"] = dedupe_unknown_reasons
+    summary.counts["packets_written"] = len(packets_written)
+    summary.artifacts["survivors_jsonl"] = str(adapted_survivors_path)
+    summary.artifacts["sarif"] = str(cog6_summary.get("sarif_path", ""))
+    summary.artifacts["remediation_jsonl"] = str(cog6_summary.get("remediation_jsonl_path", ""))
+    summary.artifacts["dedupe_summary"] = str(cog6_out / "dedupe_summary.json")
+    summary.artifacts["workflow_db"] = str(cog6_summary.get("state_db_path", ""))
+    raw_analyzer_bundle = cog6_summary.get("raw_analyzer_reports", {})
+    for analyzer_name, report in raw_analyzer_bundle.items():
+        summary.artifacts[f"{analyzer_name}_raw_sarif_bundle"] = str(cog6_out / str(report["path"]))
+    if cog6_summary.get("raw_analyzer_manifest_path"):
+        summary.artifacts["raw_analyzer_manifest"] = str(cog6_summary["raw_analyzer_manifest_path"])
+    cog6_artifacts = {
+        "manifest_for_cog6": (adapted_manifest_path, "cog6_manifest"),
+        "eligibility_for_cog6": (adapted_eligibility_path, "cog6_eligibility"),
+        "survivors_jsonl": (adapted_survivors_path, "cog6_survivors"),
+    }
+    for artifact_name, artifact_path, artifact_type in (
+        ("sarif", Path(str(cog6_summary.get("sarif_path", ""))), "sarif_2_1_0"),
+        ("remediation_jsonl", Path(str(cog6_summary.get("remediation_jsonl_path", ""))), "remediation_records"),
+        ("dedupe_summary", cog6_out / "dedupe_summary.json", "dedupe_summary"),
+        ("workflow_db", Path(str(cog6_summary.get("state_db_path", ""))), "sqlite_workflow_database"),
+        ("raw_analyzer_manifest", Path(str(cog6_summary.get("raw_analyzer_manifest_path", ""))), "raw_analyzer_manifest"),
+    ):
+        if artifact_path.is_file():
+            cog6_artifacts[artifact_name] = (artifact_path, artifact_type)
+    for analyzer_name, report in raw_analyzer_bundle.items():
+        analyzer_path = cog6_out / str(report.get("path", ""))
+        if analyzer_path.is_file():
+            cog6_artifacts[f"{analyzer_name}_raw_sarif_bundle"] = (analyzer_path, "raw_analyzer_sarif")
+    unknown_dedupe = dedupe_verdicts.get("DEDUPE_UNKNOWN", 0) > 0
+    raw_report_warnings = [str(warning) for warning in cog6_summary.get("raw_analyzer_warnings", [])]
+    incomplete_cog6 = unknown_dedupe or bool(raw_report_warnings)
+    run_state.finish_stage(
+        "cog6",
+        status="incomplete" if incomplete_cog6 else "succeeded",
+        artifacts=cog6_artifacts,
+        coverage={
+            "findings": int(cog6_summary.get("findings_count", 0) or 0),
+            "dedupe_verdicts": dedupe_verdicts,
+            "unknown_dedupe_count": dedupe_verdicts.get("DEDUPE_UNKNOWN", 0),
+        },
+        warnings=(
+            (["One or more dedupe checks are UNKNOWN; no clean conclusion is implied."] if unknown_dedupe else [])
+            + raw_report_warnings
+        ),
+    )
+
+    wire_optional_evidence(
+        out_dir=out_dir,
+        workspace=intake_result.workspace_path,
+        summary=summary,
+        php_texts=_shared_php_texts if "_shared_php_texts" in dir() else None,
+    )
+    _finalize_summary(summary, out_dir)
+    return summary

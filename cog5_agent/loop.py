@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import concurrent.futures
+import inspect
 import queue
 import re
 import threading
@@ -14,11 +15,12 @@ from typing import Any
 from .contracts import (
     BudgetExceededError,
     RetryExecutor,
+    contracts_digest_hash,
     format_contracts_digest,
     load_wp_helper_contracts,
 )
 from .db import latest_receipt_hash
-from .llm import TriageAdapter
+from .pattern_adapter import TriageAdapter
 from .primitives import Cog5Primitives, PrimitiveError
 from .ranking import rescore_open_paths
 
@@ -37,6 +39,7 @@ class RunResult:
     tokens_used: int = 0
     retries_used: int = 0
     receipt_chain_tip: str = ""
+    contracts_digest_hash: str = ""
     survivor_records: list[dict[str, Any]] = field(default_factory=list)
     review_records: list[dict[str, Any]] = field(default_factory=list)
     deferred_records: list[dict[str, Any]] = field(default_factory=list)  # budget-deferred, for review queue
@@ -55,6 +58,7 @@ class RunResult:
             "tokens_used": self.tokens_used,
             "retries_used": self.retries_used,
             "receipt_chain_tip": self.receipt_chain_tip,
+            "contracts_digest": self.contracts_digest_hash,
             "error_records": list(self.error_records),
         }
 
@@ -80,6 +84,8 @@ class Cog5Loop:
         self.graph_port = graph_port
         self.contracts = load_wp_helper_contracts()
         self.contracts_digest = format_contracts_digest(self.contracts)
+        # S6: consumed only as a provenance hash stamped on results, never threaded to adapters.
+        self.contracts_digest_hash = contracts_digest_hash(self.contracts)
 
     def _collect_helper_candidates(self) -> list[dict[str, Any]]:
         """Read base controller/trait/helper metadata from SQLite `files` and `call_edges`."""
@@ -143,14 +149,14 @@ class Cog5Loop:
             slice_result = reader.slice_path(path_id, context_lines=self.context_lines)
 
             def execute_verdict(_attempt: int) -> dict[str, Any]:
-                if hasattr(self.adapter, "deep_triage"):
-                    decision = self.adapter.deep_triage(
-                        summary, slice_result, self.contracts_digest, reader
-                    )
+                try:
+                    _nparams = len(inspect.signature(self.adapter.triage_path).parameters)
+                except (TypeError, ValueError):
+                    _nparams = 2
+                if _nparams > 2:
+                    decision = self.adapter.triage_path(summary, slice_result, self.contracts_digest)
                 else:
-                    decision = self.adapter.triage_path(
-                        summary, slice_result, self.contracts_digest
-                    )
+                    decision = self.adapter.triage_path(summary, slice_result)
                 if not isinstance(decision, dict):
                     raise PrimitiveError("Triage adapter returned a non-object decision.")
                 return decision
@@ -239,7 +245,7 @@ class Cog5Loop:
         writer.conn.close()
 
     def run(self) -> RunResult:
-        result = RunResult()
+        result = RunResult(contracts_digest_hash=self.contracts_digest_hash)
 
         # Rescore OPEN paths from all available signals before triage so
         # paging/order reflect real priority, not the bridged binary rank.
@@ -250,7 +256,7 @@ class Cog5Loop:
         # Step A: Adaptive Symbol-Resolution Pass
         helper_candidates = self._collect_helper_candidates()
         if helper_candidates:
-            proposals = self.adapter.propose_symbols(helper_candidates, self.contracts_digest)
+            proposals = self.adapter.propose_symbols(helper_candidates)
             for prop in proposals:
                 try:
                     self.retry_executor.run(

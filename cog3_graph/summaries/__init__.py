@@ -16,28 +16,24 @@ import re
 from pathlib import Path
 from typing import Any
 
+try:
+    from cog3_graph.php_parser_fallback import strip_comments_and_strings
+except Exception:  # pragma: no cover - import fallback keeps module standalone
+    def strip_comments_and_strings(code: str) -> str:  # type: ignore[no-redef]
+        return code
+
 SCHEMA_VERSION = "1.0.0"
 FEATURE_FLAG = "hook_mediated_summaries"
 FLAG_ENV = "WP_AUDIT_HOOK_MEDIATED_SUMMARIES"
 
 _CLASS_RE = re.compile(r"\b(?:class|trait|interface)\s+([A-Za-z_]\w*)")
 _FUNC_RE = re.compile(r"\bfunction\s+([A-Za-z_]\w*)\s*\(([^)]*)\)")
-_SINK_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
-    ("OPTIONS_UPDATE", re.compile(r"\b(?:update_option|update_site_option|add_option|add_site_option)\s*\(")),
-    ("FILE_READ", re.compile(r"\b(?:file_get_contents|readfile|fopen)\s*\(")),
-    ("FILE_WRITE", re.compile(r"\b(?:file_put_contents|fwrite)\s*\(")),
-    ("FILE_DELETE", re.compile(r"\b(?:unlink|wp_delete_file)\s*\(")),
-    ("FILE_UPLOAD", re.compile(r"\b(?:move_uploaded_file|wp_handle_upload)\s*\(")),
-    ("RCE", re.compile(r"\b(?:eval|system|shell_exec|passthru|exec)\s*\(")),
-    ("AUTH_SESSION", re.compile(r"\b(?:wp_set_auth_cookie|wp_set_current_user)\s*\(")),
-]
-_GUARD_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
-    ("capability", re.compile(r"current_user_can\s*\(\s*['\"]([^'\"]+)['\"]")),
-    ("nonce", re.compile(r"\b(?:wp_verify_nonce|check_admin_referer|check_ajax_referer)\s*\(")),
-]
-_SANITIZER_RE = re.compile(
-    r"\b(sanitize_[A-Za-z_]\w*|esc_[a-z_]+|intval|absint|floatval|basename|realpath|wp_kses[A-Za-z_]*)\s*\("
-)
+from policies.constants import SUMMARIES_SINK_PATTERNS as _SINK_PATTERNS
+
+from policies.constants import SUMMARIES_GUARD_PATTERNS as _GUARD_PATTERNS
+
+from policies.constants import SUMMARIES_SANITIZER_RE as _SANITIZER_RE
+
 _INPUT_RE = re.compile(r"\$_(?:GET|POST|REQUEST|FILES|COOKIE)\b|php://input")
 _ADD_HOOK_RE = re.compile(
     r"\b(add_action|add_filter)\s*\(\s*['\"]([^'\"]+)['\"]\s*,\s*(['\"]?[^,'\")]+['\"]?|[^,)]+)"
@@ -106,16 +102,19 @@ def _summarize_function(
 ) -> dict[str, Any]:
     start, end = func["start"], func["end"]
     body = "\n".join(lines[start - 1 : end])
+    # Regex evidence must not fire on comments/strings: scan masked body
+    # (offsets/newlines preserved), keep raw body only for line slicing.
+    scan_body = strip_comments_and_strings(body)
     name = func["name"]
     sink_effects = []
     for kind, pattern in _SINK_PATTERNS:
-        for match in pattern.finditer(body):
-            line = start + body.count("\n", 0, match.start())
+        for match in pattern.finditer(scan_body):
+            line = start + scan_body.count("\n", 0, match.start())
             sink_effects.append({"kind": kind, "line": line, "expr": match.group(0)})
     guard_effect = []
     for kind, pattern in _GUARD_PATTERNS:
-        for match in pattern.finditer(body):
-            line = start + body.count("\n", 0, match.start())
+        for match in pattern.finditer(scan_body):
+            line = start + scan_body.count("\n", 0, match.start())
             guard_effect.append(
                 {
                     "kind": kind,
@@ -125,8 +124,8 @@ def _summarize_function(
                 }
             )
     sanitizer_effect = [
-        {"sanitizer": m.group(1), "line": start + body.count("\n", 0, m.start())}
-        for m in _SANITIZER_RE.finditer(body)
+        {"sanitizer": m.group(1), "line": start + scan_body.count("\n", 0, m.start())}
+        for m in _SANITIZER_RE.finditer(scan_body)
     ]
     state_writes = [
         {"kind": item["kind"], "line": item["line"], "expr": item["expr"]}
@@ -136,14 +135,14 @@ def _summarize_function(
     return_lines = [
         start + i for i, line in enumerate(lines[start - 1 : end]) if re.search(r"\breturn\b", line)
     ]
-    input_lines = [start + body.count("\n", 0, m.start()) for m in _INPUT_RE.finditer(body)]
+    input_lines = [start + scan_body.count("\n", 0, m.start()) for m in _INPUT_RE.finditer(scan_body)]
     return_taint = {
         "tainted": bool(input_lines and return_lines),
         "lines": return_lines,
         "input_lines": input_lines,
     }
     calls = []
-    for match in _CALL_RE.finditer(body):
+    for match in _CALL_RE.finditer(scan_body):
         callee = match.group(1)
         if callee in {"if", "for", "foreach", "while", "function", "array", "isset", "empty", "return"}:
             continue
@@ -165,7 +164,10 @@ def _summarize_function(
         "state_writes": state_writes,
         "return_taint": return_taint,
         "calls": sorted(set(calls)),
-        "completeness": "complete",
+        # Regex extraction over masked text is heuristic, never "complete":
+        # dynamic dispatch, eval, variable functions and brace-nesting
+        # errors are invisible to it. Only widened_recursion overrides.
+        "completeness": "regex_heuristic",
     }
     body_canon = json.dumps({k: v for k, v in summary.items() if k != "receipt"}, sort_keys=True, separators=(",", ":"))
     summary["receipt"] = _sha256(body_canon)
@@ -209,17 +211,24 @@ def _extract_hook_edges(rel: str, text: str) -> list[dict[str, Any]]:
     return edges
 
 
-def analyze_workspace(workspace: Path | str) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
+def analyze_workspace(workspace: Path | str, php_texts: dict[str, str] | None = None) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
     root = Path(workspace).resolve()
     summaries: list[dict[str, Any]] = []
     hook_edges: list[dict[str, Any]] = []
-    for path in sorted(root.rglob("*.php")):
-        rel = path.relative_to(root).as_posix()
+    # Item 7: shared in-memory texts when supplied; else legacy disk reads.
+    _items = sorted(php_texts.items()) if php_texts is not None else None
+    if _items is None:
+        _items = []
+        for path in sorted(root.rglob("*.php")):
+            rel = path.relative_to(root).as_posix()
+            if rel.startswith(("vendor/", "node_modules/", "ac_vendor/")):
+                continue
+            try:
+                _items.append((rel, path.read_text(encoding="utf-8", errors="ignore")))
+            except OSError:
+                continue
+    for rel, text in _items:
         if rel.startswith(("vendor/", "node_modules/", "ac_vendor/")):
-            continue
-        try:
-            text = path.read_text(encoding="utf-8", errors="ignore")
-        except OSError:
             continue
         lines = text.splitlines()
         file_sha = _sha256(text)
@@ -269,6 +278,8 @@ def analyze_workspace(workspace: Path | str) -> tuple[list[dict[str, Any]], list
                 }
             )
     for summary in summaries:
+        if not summary.get("calls"):
+            summary["completeness"] = "regex_heuristic_no_calls"
         if summary["function_id"] in recursively_widened:
             summary["completeness"] = "widened_recursion"
         summary["receipt"] = _sha256(

@@ -38,7 +38,11 @@ class TestPerfOptimizations(unittest.TestCase):
             vendor_file.write_text("<?php echo $_GET['x'];\n", encoding="utf-8")
             app_file = ws / "plugin.php"
             app_file.write_text("<?php echo $_GET['y'];\n", encoding="utf-8")
-            flows = scan_workspace_cpg(ws)
+            # Item 3 dedupe: cog3_graph.cpg_analyzer.scan_workspace_cpg delegates
+            # to the adopted Cog4 engine, which scans rel_files/workspace
+            # without a vendor-dir exclusion (callers pass eligible rel_files).
+            # The vendor-skip behaviour was a property of the removed duplicate.
+            flows = scan_workspace_cpg(ws, rel_files=["plugin.php"])
             self.assertEqual(len(flows), 1)
             self.assertEqual(flows[0].sink_file, "plugin.php")
 

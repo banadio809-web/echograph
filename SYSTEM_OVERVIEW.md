@@ -169,13 +169,15 @@ Validates EchoSpider events, computes state fingerprints, labels exposure
 `activate -> explore -> validate -> label -> static join -> obligations -> claim graph`.
 CLI: `python -m cog7_seven.echospider_pipeline`.
 
-### Fast HTTP probe (`echospider_fast.py`)
+### Fast HTTP probe (`http_probe.py`)
 No-browser probe: activates plugin via the Go daemon, logs in as subscriber over
 HTTP, fetches pages, extracts candidate-matching forms/nonces, labels and joins,
 writes `joiners.jsonl` and bookmark. This is the current large-scale runner.
 
-### Playwright batch (`echospider_batch.py`)
-Full-browser resumable batch (slower; kept for deep JS/interaction coverage).
+### Playwright batch (`batch.py`)
+Full-browser resumable batch over scanner findings (slower; deep JS coverage).
+Note: batch activation requires snapshot/restore callbacks the batch runner
+does not yet supply, so batch runs fail closed with `blocked_setup`.
 
 ## 6. EchoSpider stack
 
@@ -184,13 +186,14 @@ Location: `tools/echospider/`
 ### Go daemon (`daemon/`, built `bin/echospider.exe`)
 - `activate` — Docker cp + WP-CLI install/activate (`--force`, activation fallback)
 - `introspect` — calls PHP introspection endpoint and emits surface events
-- `explore` — runs introspection + concurrent role workers (supports `--interact`)
+- `explore` — runs introspection + concurrent role workers (each worker killed
+  at its crawl budget + grace timeout)
 
 ### TypeScript + Playwright worker (`workers/src/worker.ts`)
 - per-role Chrome context, login, page extraction (`state.observed`, `action.discovered`, `nonce.observed`, `endpoint.called`, `exploration.completed`)
 - streams events incrementally to JSONL
-- optional canary interaction on non-destructive forms
-- destructive-form skipping
+- no form interaction: interactive canaries were removed (they required a
+  per-attempt reset provider that does not exist); the worker only observes
 
 ### PHP introspection mu-plugin (`php/echospider-introspection.php`)
 Local-lab REST endpoint (`/?rest_route=/echospider/v1/introspect`) returning
@@ -322,7 +325,7 @@ python -m cog7_seven.candidate_pipeline \
 
 Fast EchoSpider probe:
 ```bash
-python -m cog7_seven.echospider_fast \
+python -m cog7_seven.http_probe \
   --findings "C:/Users/ACER/Desktop/EchoGraph Testing/go_scan/findings.ndjson" \
   --plugins-dir "C:/Users/ACER/Desktop/EchoGraph Testing/plugins" \
   --out "C:/Users/ACER/Desktop/EchoGraph Testing/echospider_fast" \
@@ -409,7 +412,8 @@ not a merge, finding confirmation, or report submission.
 - **P1 — Static semantics and class coverage:** expand WordPress entrypoint, hook/registration, permission mapping, nonce-as-CSRF, sanitizer context, SQL placeholder, shared-code, second-order, and cross-request models; connect the source-evidence thesaurus to rules, obligations, labels, and candidate contracts. Treat heuristic dominance as uncertain evidence, not proof.
 - **P1 — Variant and feedback loop:** connect patch/clone mining to evidence merge and queue ingestion; capture human labels and submission outcomes (duplicate/rejection/acceptance/payout/time), then evaluate precision, recall, and effort by rule/class/guard/entry/actor on held-out confirmed and refuted cases. Current benchmark helpers do not ingest bounty outcomes automatically.
 - **P2 — Report operations and contracts:** initial IDs/migrations and queue actions exist, including per-plugin report selection. Add complete cross-layer query, outcomes, packet completeness validation, and pending/embargo/patch/retest tracking; keep packet drafting human-reviewed and never auto-submit.
-- The legacy fast probe still visits only `/` and `/wp-admin/profile.php`. The browser worker now explores bounded same-origin links and introspected GET REST routes; it does not yet unlock configuration/setup states or reset the plugin database after opt-in canary interactions.
+- The HTTP fast probe (`http_probe.py`) discovers logged-in admin pages and
+same-site frontend pages, still without a browser. The browser worker now explores bounded same-origin links and introspected GET REST routes; it does not yet unlock configuration/setup states or reset the plugin database after opt-in canary interactions.
 - No DOM XSS / `postMessage` / general JavaScript taint oracle; read-side IDOR, business-logic state machines, and feature/config exploration are partial or adapter-only.
 - EchoSpider role coverage depends on the accounts map; missing credentials are recorded as `blocked_setup` and never relabeled anonymous. Baseline labs should include WordPress plus WooCommerce; the standalone CLI has no bundled database rollback provider. The newer sandbox has seeded administrator/editor/author/contributor/subscriber accounts and limited posts/options, narrower than the full role/object matrix.
 - Joiners only appear when a candidate action is actually rendered/observed; otherwise candidates remain unresolved. The fixture's nonce exposure label is not an authorization proof.

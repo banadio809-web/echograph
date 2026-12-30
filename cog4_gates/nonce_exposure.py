@@ -164,11 +164,11 @@ def _resolve_expr(expr: str, domains: dict[str, list[str]]) -> list[str]:
     return []
 
 
-def analyze_workspace(workspace: Path | str) -> list[dict[str, Any]]:
+def analyze_workspace(workspace: Path | str, php_texts: dict[str, str] | None = None) -> list[dict[str, Any]]:
     root = Path(workspace).resolve()
     from cog3_graph.actor_lattice import analyze_plugin
 
-    actor_records, _stats = analyze_plugin(root)
+    actor_records, _stats = analyze_plugin(root, php_texts=php_texts)
     actors_by_function: dict[str, list[dict[str, Any]]] = {}
     for record in actor_records:
         cb = record.get("callback_ref") or {}
@@ -178,13 +178,20 @@ def analyze_workspace(workspace: Path | str) -> list[dict[str, Any]]:
 
     mints: list[dict[str, Any]] = []
     verifies: list[dict[str, Any]] = []
-    for path in sorted(root.rglob("*.php")):
-        rel = path.relative_to(root).as_posix()
+    if php_texts is not None:
+        _items = sorted(php_texts.items())
+    else:
+        _items = []
+        for _path in sorted(root.rglob("*.php")):
+            _rel = _path.relative_to(root).as_posix()
+            if _rel.startswith(("vendor/", "node_modules/", "ac_vendor/")):
+                continue
+            try:
+                _items.append((_rel, _path.read_text(encoding="utf-8", errors="ignore")))
+            except OSError:
+                continue
+    for rel, text in _items:
         if rel.startswith(("vendor/", "node_modules/", "ac_vendor/")):
-            continue
-        try:
-            text = path.read_text(encoding="utf-8", errors="ignore")
-        except OSError:
             continue
         domains = _string_domains(text)
         lines = text.splitlines()

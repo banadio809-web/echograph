@@ -164,8 +164,10 @@ def _caller_guards_for_sink(
     call_edges: list[dict[str, Any]],
     sink_summary: dict[str, Any] | None,
     candidate_id: str,
+    _cache: dict[str, str | None] | None = None,
+    _php_texts: dict[str, str] | None = None,
 ) -> list[dict[str, Any]] | None:
-    if workspace is None or sink_summary is None:
+    if sink_summary is None or (workspace is None and _php_texts is None):
         return None
     name = str(sink_summary.get("name") or "")
     for edge in hook_edges:
@@ -188,9 +190,8 @@ def _caller_guards_for_sink(
         caller = next((s for s in summaries if s.get("function_id") == ce.get("caller")), None)
         if caller is None:
             return None
-        try:
-            caller_source = (workspace / caller["file"]).read_text(encoding="utf-8", errors="ignore")
-        except OSError:
+        caller_source, _fp = _read_source(workspace, {"file_path": caller["file"]}, _cache, _php_texts)
+        if caller_source is None:
             return None
         lines = caller_source.splitlines()
         call_line = None
@@ -236,20 +237,34 @@ def _survivor_source(out_dir: Path) -> tuple[Path | None, list[dict[str, Any]]]:
     return None, []
 
 
-def _read_source(workspace: Path | None, candidate: dict[str, Any]) -> tuple[str | None, str]:
+def _read_source(workspace: Path | None, candidate: dict[str, Any], _cache: dict[str, str | None] | None = None, _php_texts: dict[str, str] | None = None) -> tuple[str | None, str]:
     file_path = str(
         candidate.get("file_path") or candidate.get("file")
         or candidate.get("canonical_file") or ""
     )
-    if workspace is None or not file_path:
+    if not file_path:
+        return None, file_path
+    if _cache is not None and file_path in _cache:
+        return _cache[file_path], file_path
+    if _php_texts is not None and file_path in _php_texts:
+        text = _php_texts[file_path]
+        if _cache is not None:
+            _cache[file_path] = text
+        return text, file_path
+    if workspace is None:
         return None, file_path
     path = workspace / file_path
     if not path.is_file():
+        if _cache is not None:
+            _cache[file_path] = None
         return None, file_path
     try:
-        return path.read_text(encoding="utf-8", errors="ignore"), file_path
+        text = path.read_text(encoding="utf-8", errors="ignore")
     except OSError:
-        return None, file_path
+        text = None
+    if _cache is not None:
+        _cache[file_path] = text
+    return text, file_path
 
 
 def wire_optional_evidence(
@@ -257,6 +272,7 @@ def wire_optional_evidence(
     out_dir: Path,
     workspace: Path | None,
     summary: Any,
+    php_texts: dict[str, str] | None = None,
 ) -> None:
     """Run enabled Wave 1 evidence modules and attach artifacts/counts."""
     from cog3_graph.actor_lattice import analyze_plugin, feature_enabled as actor_enabled
@@ -271,7 +287,7 @@ def wire_optional_evidence(
 
     actor_records = None
     if actor_enabled() and workspace is not None and workspace.is_dir():
-        actor_records, stats = analyze_plugin(workspace, slug=getattr(summary, "plugin_slug", None))
+        actor_records, stats = analyze_plugin(workspace, slug=getattr(summary, "plugin_slug", None), php_texts=php_texts)
         actor_path = out_dir / "cog3" / "actor_lattice.jsonl"
         _write_jsonl(actor_path, actor_records)
         summary.artifacts["actor_lattice"] = str(actor_path)
@@ -282,7 +298,7 @@ def wire_optional_evidence(
     hook_edges: list[dict[str, Any]] = []
     call_edges: list[dict[str, Any]] = []
     if (summaries_enabled() or guard_enabled()) and workspace is not None and workspace.is_dir():
-        summaries, hook_edges, call_edges = analyze_workspace(workspace)
+        summaries, hook_edges, call_edges = analyze_workspace(workspace, php_texts=php_texts)
         if summaries_enabled():
             summary_path = out_dir / "cog3" / "function_summaries.jsonl"
             _write_jsonl(summary_path, summaries)
@@ -294,7 +310,7 @@ def wire_optional_evidence(
             summary.counts["call_edges"] = len(call_edges)
 
     if mass_enabled() and workspace is not None and workspace.is_dir():
-        mass_records = analyze_mass_assignment(workspace)
+        mass_records = analyze_mass_assignment(workspace, php_texts=php_texts)
         mass_path = out_dir / "cog4" / "mass_assignment.jsonl"
         _write_jsonl(mass_path, mass_records)
         summary.artifacts["mass_assignment"] = str(mass_path)
@@ -306,7 +322,7 @@ def wire_optional_evidence(
         )
 
     if nonce_enabled() and workspace is not None and workspace.is_dir():
-        nonce_records = analyze_nonce_graph(workspace)
+        nonce_records = analyze_nonce_graph(workspace, php_texts=php_texts)
         nonce_path = out_dir / "cog4" / "nonce_graph.jsonl"
         _write_jsonl(nonce_path, nonce_records)
         summary.artifacts["nonce_graph"] = str(nonce_path)
@@ -318,6 +334,7 @@ def wire_optional_evidence(
 
     candidate_path, candidates = _survivor_source(out_dir)
 
+    _source_cache: dict[str, str | None] = {}
     proofs_by_id: dict[str, dict[str, Any]] = {}
     if guard_enabled() and candidate_path is not None:
         proofs: list[dict[str, Any]] = []
@@ -327,7 +344,7 @@ def wire_optional_evidence(
                 candidate.get("candidate_id") or candidate.get("finding_id")
                 or candidate.get("id") or "candidate"
             )
-            source, file_path = _read_source(workspace, candidate)
+            source, file_path = _read_source(workspace, candidate, _source_cache, php_texts)
             sink_line = int(candidate.get("line_start") or candidate.get("line") or 0)
             if source is not None and sink_line > 0:
                 attribution = attribute_sink_line(
@@ -362,7 +379,7 @@ def wire_optional_evidence(
                 if record["verdict"] != "dominating_guard" and summaries:
                     sink_summary = _summary_for_sink(summaries, file_path, sink_line)
                     caller_guards = _caller_guards_for_sink(
-                        workspace, summaries, hook_edges, call_edges, sink_summary, cid
+                        workspace, summaries, hook_edges, call_edges, sink_summary, cid, _source_cache, php_texts
                     )
                     if caller_guards:
                         record["verdict"] = "dominating_guard"
@@ -390,12 +407,13 @@ def wire_optional_evidence(
         unknown_actor = 0
         detector_records: dict[str, list[dict[str, Any]]] = {
             "value_domain": [], "file_model": [], "sql_context": [], "state_flow": [],
+            "taint_map": [], "escaping_state": [], "template_engine": [], "ssrf_gate": [],
             "type_juggling": [], "closure": [], "chain_synth": [],
             "sibling_diff": [], "variant_miner": [],
             "source_evidence": [],
         }
         for candidate in candidates:
-            source, file_path = _read_source(workspace, candidate)
+            source, file_path = _read_source(workspace, candidate, _source_cache, php_texts)
             sink_line = int(candidate.get("line_start") or candidate.get("line") or 0)
             sink_expr = str(candidate.get("sink_type") or candidate.get("sink_symbol") or "")
             if source is not None and sink_line > 0:

@@ -1,11 +1,17 @@
-"""Phase A (pre-audit) and Phase B (post-triage) eligibility evaluation engine."""
+"""Phase A (pre-audit) and Phase B (post-triage) eligibility evaluation engine.
+
+Routing unknowns (mVDP cache MISSING/CORRUPT/STALE, installs unknown
+offline) yield REVIEW, never a default PARK: PARK is reserved for
+plugins/findings known to be out of scope on fresh, complete evidence.
+"""
 
 from __future__ import annotations
 
 from typing import Any
 
 from .decision import (
-    EligibilityDecision, ReportRoutingRevalidation, validate_decision_dict)
+    MVDP_UNKNOWN_STATUSES, EligibilityDecision, ReportRoutingRevalidation,
+    validate_decision_dict)
 from .policy_loader import PolicyBundle, parse_iso_date
 
 # Canonical role ordering from lowest privilege to highest.
@@ -314,6 +320,41 @@ def _wordfence_slowdown_impact_ok(
     return True
 
 
+def _routing_unknown_reason(manifest: dict[str, Any], mvdp_status: str) -> str | None:
+    """Why routing is REVIEW (not PARK): unknown cache/installs evidence.
+
+    Returns None when both mVDP membership and installs are known, so
+    the caller can PARK on the merits. When evidence is unknown the
+    plugin must surface as REVIEW instead of defaulting to PARK.
+    """
+    parts: list[str] = []
+    if mvdp_status in MVDP_UNKNOWN_STATUSES:
+        parts.append(f"mvdp_status={mvdp_status} (cache missing/corrupt/stale)")
+    if installs_unknown_reason(manifest):
+        parts.append("installs unknown offline (no WP.org metadata)")
+    if not parts:
+        return None
+    return ("ROUTING_UNKNOWN: " + "; ".join(parts) + "; refresh mVDP index / "
+            "supply installs metadata before relying on this routing.")
+
+
+def installs_unknown_reason(manifest: dict[str, Any]) -> str | None:
+    """Return INSTALLS_UNKNOWN_OFFLINE reason when installs were never resolved.
+
+    True when both active_installs and active_installs_live are absent/None
+    (offline zip run without WP.org metadata), as opposed to a real 0.
+    """
+    if manifest.get("active_installs") is None and manifest.get("active_installs_live") is None:
+        offline = manifest.get("offline", True)
+        return (
+            "INSTALLS_UNKNOWN_OFFLINE: active installs unknown "
+            f"(offline={offline}; no WP.org metadata override); "
+            "install-based eligibility gates evaluated against 0; re-run "
+            "with --online or a metadata override before relying on install floors."
+        )
+    return None
+
+
 def _extract_manifest_fields(
     manifest: dict[str, Any],
 ) -> tuple[str, int, bool]:
@@ -322,7 +363,9 @@ def _extract_manifest_fields(
         raise ValueError("Manifest missing non-empty 'slug'.")
     raw_installs = manifest.get("active_installs")
     if raw_installs is None:
-        raw_installs = manifest.get("active_installs_live", 0)
+        raw_installs = manifest.get("active_installs_live")
+    # Quick-wins S8.3: installs unknown (offline) must be distinguishable
+    # from a genuine 0; callers append installs_unknown_reason().
     if raw_installs is None:
         raw_installs = 0
     if isinstance(raw_installs, bool) or not isinstance(
@@ -371,6 +414,10 @@ def evaluate_plugin(
 
     if bundle.mvdp_cache.warning:
         reasons.append(bundle.mvdp_cache.warning)
+
+    _unknown_installs = installs_unknown_reason(manifest)
+    if _unknown_installs:
+        reasons.append(_unknown_installs)
 
     reasons.append(
         f"WINDOW_ACTIVE: {bundle.wordfence_window_name} as of {bundle.as_of.isoformat()}."
@@ -500,11 +547,21 @@ def evaluate_plugin(
         decision = "AUDIT"
         max_role = _max_role_label(allowed_roles)
     else:
-        decision = "PARK"
-        max_role = "NONE"
-        reasons.append(
-            "PHASE_A_PARK: no eligible program/tier can accept any class for this plugin."
-        )
+        _unknown = _routing_unknown_reason(manifest, mvdp_status)
+        if _unknown:
+            decision = "REVIEW"
+            max_role = "NONE"
+            reasons.append(_unknown)
+            reasons.append(
+                "PHASE_A_REVIEW: no route established and routing evidence "
+                "unknown; not parked, not eligible -- refresh evidence, re-evaluate."
+            )
+        else:
+            decision = "PARK"
+            max_role = "NONE"
+            reasons.append(
+                "PHASE_A_PARK: no eligible program/tier can accept any class for this plugin."
+            )
 
     return EligibilityDecision(
         phase="PHASE_A",
@@ -551,6 +608,10 @@ def evaluate_finding(
 
     if bundle.mvdp_cache.warning:
         reasons.append(bundle.mvdp_cache.warning)
+
+    _unknown_installs = installs_unknown_reason(manifest)
+    if _unknown_installs:
+        reasons.append(_unknown_installs)
 
     reasons.append(
         f"WINDOW_ACTIVE: {bundle.wordfence_window_name} as of {bundle.as_of.isoformat()}."
@@ -673,14 +734,21 @@ def evaluate_finding(
         )
 
     # Contributor is strictly rejected outside valid mVDP-listed slugs.
+    # Unknown cache: REVIEW, not PARK (membership may hold once refreshed).
     if attacker_role == "contributor":
+        _contrib_unknown = mvdp_status in MVDP_UNKNOWN_STATUSES
         reasons.append(
             "CONTRIBUTOR_OUTSIDE_MVDP: Contributor role is excluded outside "
             "fresh Patchstack mVDP-listed slugs (program page governs)."
         )
+        if _contrib_unknown:
+            reasons.append(
+                f"CONTRIBUTOR_ROUTING_UNKNOWN: mvdp_status={mvdp_status}; "
+                "listing unconfirmed -- refresh cache before PARK-ing."
+            )
         return EligibilityDecision(
             phase="PHASE_B",
-            decision="PARK",
+            decision="REVIEW" if _contrib_unknown else "PARK",
             eligible_classes=(),
             max_attacker_role="NONE",
             install_risk_flag="NONE",
@@ -885,12 +953,19 @@ def evaluate_finding(
         active_installs, applicable_floors
     )
     reasons.extend(risk_reasons)
+    _unknown_b = _routing_unknown_reason(manifest, mvdp_status)
+    _decision_b = "REVIEW" if _unknown_b else "PARK"
+    if _unknown_b:
+        reasons.append(_unknown_b)
     reasons.append(
         "PHASE_B_PARK: finding did not satisfy any active program route."
+        if _decision_b == "PARK"
+        else "PHASE_B_REVIEW: no route satisfied and routing evidence unknown; "
+             "not parked -- refresh evidence, re-evaluate."
     )
     return EligibilityDecision(
         phase="PHASE_B",
-        decision="PARK",
+        decision=_decision_b,
         eligible_classes=(),
         max_attacker_role="NONE",
         install_risk_flag=install_risk_flag,

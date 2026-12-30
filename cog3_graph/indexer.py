@@ -24,7 +24,30 @@ from .php_parser_fallback import compute_content_hash, parse_php_file_fallback
 from .stub_generator import generate_entry_stubs
 from .tree_sitter_fallback import parse_tree_sitter_fallback, tree_sitter_php_version
 
+
+class BridgeRequiredError(RuntimeError):
+    """Raised when require_php_bridge (fail-closed mode) cannot get a
+    successful canonical bridge parse for a file."""
+
+
+def _env_flag(name: str) -> bool:
+    return os.environ.get(name, "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+_DEGRADED_LABEL = "degraded"
+
 CONTRACT_PATH = Path(__file__).with_name("wp_stubs_contract.json")
+
+
+def _ast_cache_enabled() -> bool:
+    # Same flag that gates the sieve: zip_stream_sieve_ast_cache.
+    return os.environ.get("WP_AUDIT_ZIP_STREAM_SIEVE_AST_CACHE", "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _ast_parser_version(bridge_result: Any) -> str:
+    if bridge_result is not None and getattr(bridge_result, "parser", None):
+        return str(bridge_result.parser)
+    return "python-fallback-v1"
 PHP_BRIDGE_SCRIPT = Path(__file__).with_name("php_bridge") / "parse_plugin.php"
 PHP_BRIDGE_AUTOLOAD = Path(__file__).with_name("php_bridge") / "vendor" / "autoload.php"
 
@@ -66,6 +89,14 @@ class IndexResult:
     cache_invalidation_reason: str = ""
     cache_fingerprint_components: Dict[str, str] = field(default_factory=dict)
     bridge_status: str = "not_requested"
+    # Section 9 item 3: single degraded-fallback label. True whenever ANY
+    # file was produced without a successful canonical bridge parse
+    # (partial/error per-file, startup failure, unavailable bridge, or an
+    # explicitly requested Python fallback). Receipts and run summaries
+    # must check this flag rather than re-deriving it from bridge_status.
+    degraded: bool = False
+    degraded_reasons: List[str] = field(default_factory=list)
+    degraded_files: List[str] = field(default_factory=list)
     bridge_protocol_version: str = "not_used"
     bridge_php_version: str = "not_used"
     bridge_parser_version: str = "not_used"
@@ -162,6 +193,9 @@ class Cog3Indexer:
         stubs_dir: str | Path,
         prefer_php_bridge: bool = True,
         php_worker_count: int | None = None,
+        allow_python_fallback: bool = True,
+        allow_tree_sitter_fallback: bool = False,
+        require_php_bridge: bool = False,
         graph_port: Any | None = None,
         indexed_at: str | None = None,
         receipt_dir: str | Path | None = None,
@@ -173,6 +207,16 @@ class Cog3Indexer:
         self.stubs_dir = Path(stubs_dir)
         self.prefer_php_bridge = prefer_php_bridge
         self.php_worker_count = php_worker_count
+        # Section 9 item 3: fallbacks are opt-in and always labelled degraded.
+        # Python fallback defaults ON only so local/dev runs without PHP still
+        # work; tree-sitter requires an explicit opt-in; require_php_bridge
+        # fails closed (raises) instead of falling back.
+        self.allow_python_fallback = allow_python_fallback
+        self.allow_tree_sitter_fallback = allow_tree_sitter_fallback
+        self.require_php_bridge = require_php_bridge
+        self._degraded_files: List[str] = []
+        self._degraded_lock = threading.Lock()
+        self._fallback_files: List[Dict[str, Any]] = []
         self.indexed_at = indexed_at
         self.receipt_dir = Path(receipt_dir) if receipt_dir is not None else self.db_path.parent
         self.contract_roles = _load_contract_roles()
@@ -649,6 +693,28 @@ class Cog3Indexer:
     ) -> Dict[str, Any]:
         source = source_bytes if source_bytes is not None else abs_path.read_bytes()
         code = source.decode("utf-8", errors="replace")
+        # WIRED 2026-12-29: AstCache consult (flagged, advisory only).
+        # Only a hash+parser-version-matched JSON hit short-circuits the
+        # live parse; any cache error falls through to the normal path.
+        _cache = None
+        if _ast_cache_enabled():
+            try:
+                from wp_audit_harness.cache.ast_cache import AstCache
+
+                _cache_root = os.environ.get("WP_AUDIT_AST_CACHE_DIR") or str(self.db_path.parent / "ast_cache")
+                _cache = AstCache(_cache_root)
+                _hit, _is_hit = _cache.lookup(
+                    hashlib.sha256(source).hexdigest(),
+                    parser_version=_ast_parser_version(bridge_result),
+                    stub_version="v1",
+                )
+                if _is_hit and isinstance(_hit, dict) and _hit.get("file") == rel_path and not (self.prefer_php_bridge and bridge_result is not None):
+                    _hit = dict(_hit)
+                    _hit["bridge_parser"] = str(_hit.get("bridge_parser") or "ast-cache")
+                    _hit["ast_cache_hit"] = True
+                    return _hit
+            except Exception:  # noqa: BLE001 - cache is advisory
+                _cache = None
         if worker is not None and bridge_result is None:
             bridge_result = worker.parse_file(
                 plugin_slug=plugin_slug,
@@ -679,18 +745,18 @@ class Cog3Indexer:
                         "PHP parser returned partial syntax coverage.",
                         bridge_result.stderr_summary,
                     )
-                    fallback, tree_sitter_status, tree_sitter_error = parse_tree_sitter_fallback(rel_path, source)
-                    if fallback is None:
-                        fallback = parse_php_file_fallback(rel_path, code)
-                        fallback["bridge_parser"] = "python-fallback-ast"
-                    else:
-                        fallback["bridge_parser"] = "tree-sitter-php+python-fallback-ast"
-                        fallback["tree_sitter_status"] = tree_sitter_status
-                        fallback["tree_sitter_version"] = tree_sitter_php_version()
-                        fallback["tree_sitter_error"] = (
-                            None if tree_sitter_status == "syntax_valid"
-                            else _redact_bridge_text(tree_sitter_error or "syntax error")[:500]
-                        )
+                    fallback = self._resolve_fallback(rel_path, code, source, tree_sitter_allowed=True)
+                    self._mark_degraded_file(rel_path, f"bridge_partial:{bridge_result.error_code or 'E_PARSE_SYNTAX'}")
+                    # Quick-wins S8.6: merge the partial nikic AST instead of
+                    # discarding it and re-parsing with the weakest parser.
+                    _partial_keys = ("symbols", "inheritance", "hooks", "calls", "includes", "superglobals")
+                    _merged_partial = False
+                    for _k in _partial_keys:
+                        if parsed.get(_k):
+                            fallback.setdefault(_k, parsed.get(_k))
+                            _merged_partial = True
+                    if _merged_partial:
+                        fallback["bridge_parser"] = str(fallback.get("bridge_parser") or "python-fallback-ast") + "+nikic-partial-ast"
                     fallback["bridge_status"] = "partial"
                     fallback["bridge_error_code"] = bridge_result.error_code or "E_PARSE_SYNTAX"
                     fallback["bridge_request_id"] = bridge_result.request_id
@@ -705,21 +771,14 @@ class Cog3Indexer:
                     bridge_result.error or "PHP worker did not return an analysis result.",
                     bridge_result.stderr_summary,
                 )
-            if bridge_result.error_code in {"E_PARSE_SYNTAX", "E_RECURSION_LIMIT"}:
-                fallback, tree_sitter_status, tree_sitter_error = parse_tree_sitter_fallback(rel_path, source)
-            else:
-                fallback, tree_sitter_status, tree_sitter_error = None, "not_requested", None
-            if fallback is None:
-                fallback = parse_php_file_fallback(rel_path, code)
-                fallback["bridge_parser"] = "python-fallback-ast"
-            else:
-                fallback["bridge_parser"] = "tree-sitter-php+python-fallback-ast"
-                fallback["tree_sitter_status"] = tree_sitter_status
-                fallback["tree_sitter_version"] = tree_sitter_php_version()
-                fallback["tree_sitter_error"] = (
-                    None if tree_sitter_status == "syntax_valid"
-                    else _redact_bridge_text(tree_sitter_error or "syntax error")[:500]
-                )
+            _ts_allowed = bridge_result.error_code in {"E_PARSE_SYNTAX", "E_RECURSION_LIMIT"}
+            fallback = self._resolve_fallback(rel_path, code, source, tree_sitter_allowed=_ts_allowed)
+            self._mark_degraded_file(rel_path, f"bridge_error:{bridge_result.error_code or 'E_PHP_FATAL'}")
+            # S8.6 (error branch): preserve any partial nikic surface too.
+            if isinstance(bridge_result.analysis, dict):
+                for _k in ("symbols", "inheritance", "hooks", "calls", "includes", "superglobals"):
+                    if bridge_result.analysis.get(_k):
+                        fallback.setdefault(_k, bridge_result.analysis.get(_k))
             fallback["bridge_status"] = "error"
             fallback["bridge_error_code"] = bridge_result.error_code
             fallback["bridge_request_id"] = bridge_result.request_id
@@ -731,7 +790,57 @@ class Cog3Indexer:
                 else []
             )
             return fallback
-        return parse_php_file_fallback(rel_path, code)
+        # No bridge result at all: bridge unavailable/not requested/failed to start.
+        if self.require_php_bridge:
+            raise BridgeRequiredError(
+                f"require_php_bridge: {rel_path} has no PHP bridge result; refusing to fall back."
+            )
+        _fb = self._resolve_fallback(rel_path, code, source, tree_sitter_allowed=False)
+        self._mark_degraded_file(
+            rel_path,
+            "bridge_unavailable" if self._bridge_startup_error else "python_fallback_not_requested",
+        )
+        return _fb
+
+    def _mark_degraded_file(self, path: str, reason: str) -> None:
+        with self._degraded_lock:
+            if path not in self._degraded_files:
+                self._degraded_files.append(path)
+            if len(self._fallback_files) < 500:
+                self._fallback_files.append({"path": path.replace("\\", "/"), "reason": reason})
+
+    def _resolve_fallback(self, rel_path: str, code: str, source: bytes, *, tree_sitter_allowed: bool) -> Dict[str, Any]:
+        """Single funnel for every non-bridge parse (section 9 item 3).
+
+        Tree-sitter is tried only when explicitly enabled; the Python
+        fallback is the last resort. In fail-closed mode (require_php_bridge)
+        this raises instead, so no degraded result can be produced.
+        """
+        if self.require_php_bridge:
+            raise BridgeRequiredError(
+                f"require_php_bridge: {rel_path} was not parsed by the canonical PHP bridge; refusing to fall back."
+            )
+        fallback = None
+        if tree_sitter_allowed and self.allow_tree_sitter_fallback:
+            fallback, ts_status, ts_error = parse_tree_sitter_fallback(rel_path, source)
+            if fallback is not None:
+                fallback["bridge_parser"] = "tree-sitter-php+python-fallback-ast"
+                fallback["tree_sitter_status"] = ts_status
+                fallback["tree_sitter_version"] = tree_sitter_php_version()
+                fallback["tree_sitter_error"] = (
+                    None if ts_status == "syntax_valid"
+                    else _redact_bridge_text(ts_error or "syntax error")[:500]
+                )
+        if fallback is None:
+            if not self.allow_python_fallback and not self.require_php_bridge:
+                raise BridgeRequiredError(
+                    f"{rel_path}: PHP bridge unavailable and Python fallback disabled (allow_python_fallback=False)."
+                )
+            fallback = parse_php_file_fallback(rel_path, code, source_bytes=source)
+            fallback["bridge_parser"] = "python-fallback-ast"
+        fallback["degraded"] = True
+        fallback["degraded_label"] = _DEGRADED_LABEL
+        return fallback
 
     def _record_bridge_file_error(self, path: str, code: str, message: str, stderr: str = "") -> None:
         with self._bridge_error_lock:
@@ -746,7 +855,10 @@ class Cog3Indexer:
                 )
 
     def _append_bridge_receipt(self, event: Dict[str, Any]) -> None:
-        if not self.prefer_php_bridge:
+        # Item 3: receipts must be written for degraded runs too, not only
+        # when the bridge was preferred. prefer_php_bridge=False runs that
+        # used the Python fallback are degraded and still get receipts.
+        if not self.prefer_php_bridge and not event.get("degraded"):
             return
         if len(self._bridge_receipts) >= 50000:
             self._bridge_receipts_truncated = True
@@ -997,10 +1109,27 @@ class Cog3Indexer:
                     plugin_slug=slug,
                     plugin_version=version,
                 )
+                if _ast_cache_enabled() and isinstance(parsed, dict) and not parsed.get("ast_cache_hit"):
+                    try:
+                        from wp_audit_harness.cache.ast_cache import AstCache
+
+                        _src = task["source_bytes"]
+                        _croot = os.environ.get("WP_AUDIT_AST_CACHE_DIR") or str(self.db_path.parent / "ast_cache")
+                        with AstCache(_croot) as _cache:
+                            _cache.get_or_parse(
+                                _src,
+                                lambda _b, _p=parsed: _p,
+                                parser_version=_ast_parser_version(bridge_result),
+                                stub_version="v1",
+                            )
+                    except Exception:  # noqa: BLE001 - cache is advisory
+                        pass
                 if parsed.get("bridge_status") == "partial":
                     result.bridge_partial_files += 1
-                if parsed.get("bridge_parser") == "tree-sitter-php+python-fallback-ast":
+                if str(parsed.get("bridge_parser") or "").startswith("tree-sitter-php"):
                     result.bridge_tree_sitter_fallback_files += 1
+                if parsed.get("degraded"):
+                    self._mark_degraded_file(task["rel_path"], f"fallback_parser:{parsed.get('bridge_parser')}")
                 if task.get("quarantined"):
                     if bridge_result is None:
                         self._record_bridge_file_error(
@@ -1008,7 +1137,7 @@ class Cog3Indexer:
                             "E_WORKER_EXITED",
                             "Source hash was quarantined after repeated PHP worker crashes/timeouts.",
                         )
-                if self.prefer_php_bridge:
+                if self.prefer_php_bridge or parsed.get("degraded"):
                     receipt_status = (
                         "quarantined" if task.get("quarantined")
                         else str(parsed.get("bridge_status", "unavailable" if self._bridge_startup_error else "fallback"))
@@ -1021,6 +1150,8 @@ class Cog3Indexer:
                             "path": task["rel_path"],
                             "source_sha256": source_sha256,
                             "status": receipt_status,
+                            "degraded": bool(parsed.get("degraded")) or receipt_status not in {"ok"},
+                            "fallback_parser": parsed.get("bridge_parser"),
                             "error_code": bridge_result.error_code if bridge_result else "E_WORKER_EXITED" if self._bridge_startup_error else None,
                             "attempts": bridge_result.attempts if bridge_result else 1,
                             "exit_status": bridge_result.exit_status if bridge_result else self._bridge_startup_exit_status,
@@ -1409,7 +1540,7 @@ class Cog3Indexer:
                 db.sync_stable_entity_ids(self.graph_port.run_id_str, self.graph_port.artifact_id)
                 db.rebuild_fts()
 
-        if self.prefer_php_bridge:
+        if self.prefer_php_bridge or self._bridge_receipts:
             self.receipt_dir.mkdir(parents=True, exist_ok=True)
             receipt_path = self.receipt_dir / "php_bridge_receipts.jsonl"
             try:
@@ -1471,4 +1602,34 @@ class Cog3Indexer:
                 result.bridge_errors.append(
                     {"error_code": "E_WORKER_EXITED", "error": _redact_bridge_text(f"Bridge receipt write failed: {exc}")}
                 )
+        # Section 9 item 3: single degraded label, derived in exactly one place.
+        # Any result not produced by a fully successful bridge parse is degraded.
+        _reasons: List[str] = []
+        if result.bridge_status == "complete" and not result.bridge_partial_files and not self._degraded_files and not self._fallback_files:
+            result.degraded = False
+        else:
+            result.degraded = True
+            if result.bridge_status in {"incomplete", "unavailable"}:
+                _reasons.append(f"bridge_status:{result.bridge_status}")
+            if result.bridge_partial_files:
+                _reasons.append(f"partial_files:{result.bridge_partial_files}")
+            if result.bridge_tree_sitter_fallback_files:
+                _reasons.append(f"tree_sitter_fallback_files:{result.bridge_tree_sitter_fallback_files}")
+            if self._bridge_startup_error:
+                _reasons.append("bridge_startup_failed")
+            if not self.prefer_php_bridge:
+                _reasons.append("python_fallback_requested_no_bridge")
+            if result.bridge_quarantined_files:
+                _reasons.append(f"quarantined_files:{result.bridge_quarantined_files}")
+            if not _reasons:
+                # Invariant: degraded=True must always carry a reason, or
+                # downstream surfaces (batch/dashboard/receipts) cannot say
+                # why a run was degraded.
+                _reasons.append("degraded_no_specific_reason")
+        result.degraded_reasons = _reasons
+        result.degraded_files = list(self._degraded_files)[:500]
+        if getattr(result, "bridge_metrics", None) is not None:
+            result.bridge_metrics["degraded"] = result.degraded
+            result.bridge_metrics["degraded_label"] = _DEGRADED_LABEL if result.degraded else "canonical"
+            result.bridge_metrics["fallback_files"] = list(self._fallback_files)[:200]
         return result

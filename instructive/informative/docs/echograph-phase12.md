@@ -1,4 +1,4 @@
-# EchoGraph Phase 12: triage the survivor
+﻿# EchoGraph Phase 12: triage the survivor
 
 Phase 11 corpus result: 248 candidates, 1 in_scope,
 196 in_scope_weak, 51 out_of_scope_actor. Name control:
@@ -20,7 +20,7 @@ profile/frontend screen, it is live.
 
 ## Triage extractor
 
-    py -m wp_audit_harness.echograph.triage \
+    py -m wp_audit_harness.echograph.candidate_extractor \
         --plugins-dir ..\..\plugins \
         --candidates candidates.jsonl \
         --candidate-id cand-39869398caeb0f5f
@@ -58,7 +58,7 @@ Merge zip, then:
 
     py -m unittest discover -s tests -p "test_echograph_*.py" -v
     py -m wp_audit_harness.echograph.candidates --plugins-dir ..\..\plugins --installs installs.json --out candidates.jsonl
-    py -m wp_audit_harness.echograph.triage --plugins-dir ..\..\plugins --candidates candidates.jsonl --slug xagio-seo --entrypoint xagio_import_options
+    py -m wp_audit_harness.echograph.candidate_extractor --plugins-dir ..\..\plugins --candidates candidates.jsonl --slug xagio-seo --entrypoint xagio_import_options
 
 Expect 185 tests. Candidate IDs may shift for entries
 whose option name now resolves; slug+entrypoint lookup

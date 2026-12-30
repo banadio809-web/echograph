@@ -11,7 +11,7 @@ tools/echospider/
   fixtures/echospider-fixture/     # subscriber-visible nonce on admin action
   daemon/ (Go)                     # echospider introspect | explore
   workers/ (TS + Playwright)       # per-role browser crawl -> JSONL events
-  bin/echospider.exe               # built daemon
+  bin/echospider[.exe]           # built daemon (gitignored; build below)
 ```
 
 EchoGraph ingestion lives at `cog7_seven/echospider.py`:
@@ -25,7 +25,7 @@ EchoGraph ingestion lives at `cog7_seven/echospider.py`:
 Deploy mu-plugin + fixture into the lab WordPress container, then:
 
 ```bash
-echospider.exe explore \
+echospider explore \
   --base-url http://localhost:8089 \
   --plugin echospider-fixture --version 1.0.0 \
   --roles anonymous,subscriber,administrator \
@@ -61,7 +61,7 @@ python -m cog7_seven.echospider_pipeline \
   --base-url http://localhost:8089 \
   --plugin echospider-fixture --version 1.0.0 \
   --accounts accounts.json \
-  --daemon tools/echospider/bin/echospider.exe \
+  --daemon tools/echospider/bin/echospider  # omit to auto-resolve (WP_AUDIT_ECHOSPIDER_BIN > PATH > bin/)
   --worker tools/echospider/workers/dist/worker.js \
   --out echospider_out \
   --plugin-zip /path/plugin.zip \

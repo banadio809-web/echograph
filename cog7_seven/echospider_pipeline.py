@@ -24,6 +24,7 @@ from .echospider import (
     attribute_events_to_baseline, label_events, load_events,
     summarize_events, validate_events)
 from .obligations import ObligationSpec, obligation_candidate
+from .resolver import resolve_container, resolve_daemon, resolve_worker
 from wp_audit_harness.echograph.safety import SafetyGovernor
 
 
@@ -42,8 +43,8 @@ class EchoSpiderConfig:
     plugin_slug: str = "unknown"
     plugin_version: str = "0.0.0"
     out_dir: Path = Path("echospider_out")
-    daemon_path: Path = Path(__file__).resolve().parents[1] / "tools" / "echospider" / "bin" / "echospider.exe"
-    worker_path: Path = Path(__file__).resolve().parents[1] / "tools" / "echospider" / "workers" / "dist" / "worker.js"
+    daemon_path: Path | None = None  # resolved via cog7_seven.resolver if None
+    worker_path: Path | None = None
     roles: tuple[str, ...] = (
         "anonymous", "subscriber", "contributor", "author", "editor",
         "customer", "shop_manager", "administrator")
@@ -55,7 +56,6 @@ class EchoSpiderConfig:
     state_snapshot: Callable[[], dict[str, Any]] | None = None
     state_restore: Callable[[dict[str, Any]], dict[str, Any]] | None = None
     wp_root: Path | None = None
-    container: str = "eglab-wordpress-1"
     plugin_zip: Path | None = None
     findings_path: Path | None = None
     # Cog4 OPEN candidates (audit P0-2): SQLite gates.db path and/or
@@ -65,6 +65,19 @@ class EchoSpiderConfig:
     cog4_db_path: Path | None = None
     cog4_candidates: Sequence[Mapping[str, Any]] | None = None
     exclude_candidate_ids: frozenset[str] = frozenset()
+    container: str | None = None  # resolved via cog7_seven.resolver if None
+    plugin_zip: Path | None = None
+    findings_path: Path | None = None
+    # Optional isolated-lab results (JSON list or {"results": [...]}) used for
+    # closure. When supplied, obligations are passed through
+    # close_from_lab_results and closure.json is written; promotion to
+    # verified still requires a receipt + explicit subject match.
+    lab_results_path: Path | None = None
+    lab_bindings: tuple[Mapping[str, str], ...] = ()
+    # Trusted lab receipt keyring {key_id: material}; None -> ECHOLAB_KEY_* env.
+    # Without trusted keys, closure fails closed (no verified promotions).
+    lab_trusted_keys: Mapping[str, str] | None = None
+    lab_max_receipt_age_seconds: int | None = None
     node_bin: str = "node"
 
 
@@ -268,8 +281,6 @@ def _join_strength(candidate: Mapping[str, Any], label: Mapping[str, Any], quali
     else:
         level = "weak_match"
     return round(float(strength), 3), level, verdict
-
-
 def _load_static_candidates(findings_path: Path | None) -> tuple[list[dict[str, Any]], list[str]]:
     if findings_path is None or not Path(findings_path).is_file():
         return [], []
@@ -744,9 +755,54 @@ def _write_jsonl(path: Path, records: Iterable[Mapping[str, Any]]) -> None:
             fh.write(json.dumps(record, sort_keys=True) + "\n")
 
 
+def _specs_for_labels(labels, static_candidates) -> list[ObligationSpec]:
+    """Rebuild the ObligationSpecs join_labels_with_static would emit."""
+    specs: list[ObligationSpec] = []
+    for label in labels:
+        matches = [c for c in static_candidates
+                   if candidate_matches_label(c, label)]
+        specs.append(_obligation_for_label(
+            str(label.get("plugin_slug") or ""),
+            str(label.get("plugin_version") or ""),
+            label, matches[0] if matches else None))
+    return specs
+
+
+def _bindings_for_lab(lab_results, specs, explicit_bindings=()):
+    """Explicit bindings win; otherwise bind by subject fingerprint match."""
+    from .closure import _lab_subject_fingerprint, _spec_fingerprint
+    bindings = [dict(b) for b in explicit_bindings]
+    bound = {str(b.get("lab_id") or "") for b in bindings}
+    spec_by_fp = {}
+    for spec in specs:
+        spec_by_fp.setdefault(_spec_fingerprint(spec), spec)
+    for index, result in enumerate(lab_results):
+        lab_id = str(result.get("lab_id") or f"result[{index}]")
+        if lab_id in bound:
+            continue
+        spec = spec_by_fp.get(_lab_subject_fingerprint(result))
+        if spec is not None:
+            bindings.append({"lab_id": lab_id,
+                             "obligation_id": spec.obligation_id})
+            bound.add(lab_id)
+    return bindings
+
+
 def run_echospider_pipeline(config: EchoSpiderConfig) -> EchoSpiderResult:
     out_dir = Path(config.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
+    _resolved = resolve_daemon(config.daemon_path)
+    if _resolved is None:
+        _s: dict[str, Any] = {"plugin_slug": config.plugin_slug, "plugin_version": config.plugin_version,
+            "status": "unavailable", "echospider": "unavailable",
+            "reason": "echospider daemon not found: set WP_AUDIT_ECHOSPIDER_BIN, put echospider on PATH, or build tools/echospider/daemon from source (see tools/echospider/README.md)", "steps": []}
+        _path = out_dir / "summary.json"
+        _path.write_text(json.dumps(_s, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        return EchoSpiderResult(summary=_s, artifacts={"summary": str(_path), "out_dir": str(out_dir)})
+    config.daemon_path = _resolved
+    if config.worker_path is None:
+        config.worker_path = resolve_worker()
+    config.container = resolve_container(config.container)
     governor = SafetyGovernor()
     governor.check_target(config.base_url)
     if config.baseline_url:
@@ -1041,6 +1097,30 @@ def run_echospider_pipeline(config: EchoSpiderConfig) -> EchoSpiderResult:
         if c is not None
     }
     summary["cog4_join_annotations"] = cog4_annotations
+    # Optional closure: bind supplied isolated-lab results to the obligations
+    # above. Only runs when lab results are explicitly provided; obligations
+    # written WITHOUT closure remain candidate signals.
+    closure_summary: dict[str, Any] | None = None
+    if config.lab_results_path is not None and Path(config.lab_results_path).is_file():
+        try:
+            from .closure import close_from_lab_results
+            raw_lab = json.loads(Path(config.lab_results_path).read_text(encoding="utf-8"))
+            lab_list = raw_lab.get("results") if isinstance(raw_lab, dict) else raw_lab
+            if isinstance(lab_list, list) and lab_list:
+                specs = _specs_for_labels(labels, static_candidates)
+                bindings = _bindings_for_lab(lab_list, specs, config.lab_bindings)
+                _graph, _records, closure = close_from_lab_results(
+                    lab_list, specs, bindings,
+                    trusted_keys=config.lab_trusted_keys,
+                    max_receipt_age_seconds=config.lab_max_receipt_age_seconds)
+                closure_summary = dict(closure.summary)
+                closure_path = out_dir / "closure.json"
+                closure_path.write_text(
+                    json.dumps(closure.to_dict(), indent=2, sort_keys=True) + "\n",
+                    encoding="utf-8")
+                artifacts["closure"] = str(closure_path)
+        except Exception as exc:  # closure failure must not lose artifacts
+            closure_summary = {"error": "%s: %s" % (type(exc).__name__, exc)}
     joined_path = out_dir / "joined_candidates.jsonl"
     obligations_path = out_dir / "obligations.jsonl"
     _write_jsonl(joined_path, joined)
@@ -1074,7 +1154,10 @@ def run_echospider_pipeline(config: EchoSpiderConfig) -> EchoSpiderResult:
         "corroborated_joins": sum(1 for j in joined if j.get("signal_level") == "corroborated"),
         "lab_results": len(lab_results),
         "obligations": len(obligations),
+        "closure_verified": (closure_summary or {}).get("verified", 0),
+        "closure_refuted": (closure_summary or {}).get("refuted", 0),
         "unknown_static": unknown[:10],
+        "echospider": "ran", "daemon_path": str(config.daemon_path), "container": config.container,
     })
     summary_path = out_dir / "summary.json"
     summary_path.write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n", encoding="utf-8")
@@ -1105,7 +1188,7 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--budget-ms", type=int, default=60000)
     p.add_argument("--interact", action="store_true", default=False,
                    help="allow bounded canary form interactions in the disposable lab")
-    p.add_argument("--container", default="eglab-wordpress-1")
+    p.add_argument("--container", default=None, help="lab container (default: WP_AUDIT_ECHOSPIDER_CONTAINER or resolver default)")
     p.add_argument("--plugin-zip", default=None)
     p.add_argument("--wp-root", default=None,
                    help="local WordPress root (non-Docker lab): enables filesystem snapshot/restore + local activation")
@@ -1116,6 +1199,10 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--findings", default=None)
     p.add_argument("--cog4-db", default=None,
                    help="Cog4 gates.db; OPEN candidate_paths join alongside Go findings (P0-2)")
+    p.add_argument("--lab-results", default=None,
+                   help="isolated-lab results JSON for closure (optional)")
+    p.add_argument("--lab-max-age-seconds", type=int, default=None,
+                   help="max lab receipt age in seconds (default 30 days)")
     return p
 
 
@@ -1150,6 +1237,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         plugin_zip=Path(args.plugin_zip) if args.plugin_zip else None,
         findings_path=Path(args.findings) if args.findings else None,
         cog4_db_path=Path(args.cog4_db) if args.cog4_db else None,
+        lab_results_path=Path(args.lab_results) if args.lab_results else None,
+        lab_max_receipt_age_seconds=args.lab_max_age_seconds,
         accounts_path=Path(args.accounts) if args.accounts else None,
         wp_root=Path(args.wp_root) if args.wp_root else None,
     )

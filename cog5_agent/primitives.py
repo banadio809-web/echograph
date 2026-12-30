@@ -428,7 +428,7 @@ class Cog5Primitives:
         reg_re = re.compile(
             r"\b(add_action|add_filter|register_rest_route|add_shortcode)\s*\("
         )
-        for reg_line in range(max(1, anchor - 6), min(anchor, len(entry_lines) + 1)):
+        for reg_line in range(1, min(anchor + 1, len(entry_lines) + 1)):
             if reg_re.search(entry_lines[reg_line - 1]):
                 _add_segment("entry_registration", entry_file, reg_line, reg_line)
         # Also scan above the sink when entry and sink share a file but
@@ -436,7 +436,7 @@ class Cog5Primitives:
         if sink_file == entry_file and sink_line != entry_line:
             sink_method = self._find_enclosing_method_range(entry_lines, sink_line)
             sink_anchor = sink_method[0] if sink_method is not None else sink_line
-            for reg_line in range(max(1, sink_anchor - 6), min(sink_anchor, len(entry_lines) + 1)):
+            for reg_line in range(1, min(sink_anchor + 1, len(entry_lines) + 1)):
                 if reg_re.search(entry_lines[reg_line - 1]):
                     _add_segment("entry_registration", entry_file, reg_line, reg_line)
 
@@ -458,6 +458,10 @@ class Cog5Primitives:
         if not worker_slice_used:
             _add_segment("sink", sink_file, sink_start, sink_end)
 
+        # Sink-first under the token cap: appended last, the sink was
+        # amputated first when the budget broke -> REVIEW inflation.
+        # Order sink segments ahead of context so trimming drops context.
+        raw_segments.sort(key=lambda s: (0 if s.get("role") == "sink" else 1,))
         # Enforce hard per-slice token cap
         cap = self.slice_token_cap
         token_count = 0
@@ -526,27 +530,6 @@ class Cog5Primitives:
                 (path_id,),
             )
             self.conn.commit()
-
-    # ------------------------------------------------------------------
-    # Primitive 2b: query_data_flow(symbol_fqname)
-    # ------------------------------------------------------------------
-    def query_data_flow(self, symbol_fqname: str) -> list[dict[str, Any]]:
-        """Retrieve intra-procedural data flow edges for a given function/method."""
-        # Note: We need code_graph.db for this, but Cog 5 usually only has agent.db.
-        # However, Cog 5's RealTriageAdapter often has access to the full context.
-        # For simplicity in this 'superpower' update, I'll assume agent.db 
-        # has been seeded with data flow edges if available.
-        
-        rows = self.conn.execute(
-            """
-            SELECT df.* FROM data_flow_edges df
-            JOIN symbols s ON s.symbol_id = df.symbol_id
-            WHERE s.fqname = ?
-            """,
-            (symbol_fqname,)
-        ).fetchall()
-        
-        return [dict(r) for r in rows]
 
     # ------------------------------------------------------------------
     # Primitive 3: register_symbol(fqname, role, evidence_line, confidence)
@@ -710,6 +693,17 @@ class Cog5Primitives:
             "resolved_symbols": sorted(set(resolved_sym_ids)),
             "rationale": payload["rationale"],
         }
+        # Item 6: carry dynamic/lab verdict fields into the survivor record
+        # so Cog6 packets can consume lab receipts instead of rendering TODOs.
+        for _k in ("hypothesis_id", "dynamic_verdict", "lab_receipt", "poc_text", "poc_environment"):
+            if payload.get(_k) is not None:
+                survivor_record[_k] = payload[_k]
+        if "dynamic_verdict" not in survivor_record and annotations.get("echograph_dynamic_verdict"):
+            survivor_record["dynamic_verdict"] = str(annotations.get("echograph_dynamic_verdict")).lower()
+        if "hypothesis_id" not in survivor_record and annotations.get("hypothesis_id"):
+            survivor_record["hypothesis_id"] = str(annotations.get("hypothesis_id"))
+        if "lab_receipt" not in survivor_record and annotations.get("echograph_lab_receipt") is not None:
+            survivor_record["lab_receipt"] = annotations.get("echograph_lab_receipt")
         validate_schema(survivor_record, SURVIVOR_FINDING_SCHEMA)
 
         record_id = f"surv_{hashlib.sha256(path_id.encode('utf-8')).hexdigest()[:8]}"

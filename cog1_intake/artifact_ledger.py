@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import uuid
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -13,26 +14,92 @@ from typing import Any
 from .errors import Cog1Error
 
 LEDGER_SCHEMA_VERSION = "1.0.0"
+HEAD_BYTES = 65536
+
+
+@dataclass(frozen=True)
+class FileRecord:
+    rel_path: str
+    size: int
+    sha256: str
+    head_bytes: bytes = b""
+
+
+@dataclass(frozen=True)
+class TreeScan:
+    records: tuple[FileRecord, ...] = ()
+    symlink_warnings: tuple[str, ...] = ()
+    dirs: tuple[str, ...] = ()
+    total_size: int = 0
+    tree_sha256: str = ""
+
+    @property
+    def by_rel(self) -> dict[str, FileRecord]:
+        return {r.rel_path: r for r in self.records}
+
+
+def scan_tree(root: Path, *, strict: bool = False) -> TreeScan:
+    """Single discovery+hash pass: one open per file, streamed once.
+
+    Per file (in tree_sha256's sorted-by-rel order) chunks feed both the
+    per-file SHA-256 and the tree digest with the historical framing
+    (8-byte len(rel) || rel || 8-byte size || raw bytes), so the tree
+    digest stays byte-identical to the previous implementation. The
+    first HEAD_BYTES are retained as head_bytes for header/vendor scans.
+
+    Symlinks: strict=True (tree_sha256 path) raises ERR_UNSAFE_ARCHIVE;
+    strict=False (intake) records skip warnings like noise_filter does.
+    """
+    records: list[FileRecord] = []
+    warnings: list[str] = []
+    dirs: list[str] = []
+    total = 0
+    tree = hashlib.sha256()
+    root = Path(root)
+    if root.is_dir():
+        paths = sorted(root.rglob("*"), key=lambda p: p.relative_to(root).as_posix())
+        for path in paths:
+            rel = path.relative_to(root).as_posix()
+            if path.is_symlink():
+                if strict:
+                    raise Cog1Error(f"Symlink rejected while hashing artifact: {path}", code="ERR_UNSAFE_ARCHIVE")
+                warnings.append(f"Skipped symlink {'directory' if path.is_dir() else 'file'}: {rel}")
+                continue
+            if path.is_dir():
+                dirs.append(rel)
+                continue
+            if not path.is_file():
+                continue
+            relative = rel.encode("utf-8")
+            size = path.stat().st_size
+            tree.update(len(relative).to_bytes(8, "big"))
+            tree.update(relative)
+            tree.update(size.to_bytes(8, "big"))
+            digest = hashlib.sha256()
+            head = bytearray()
+            with path.open("rb") as fh:
+                while True:
+                    chunk = fh.read(65536)
+                    if not chunk:
+                        break
+                    digest.update(chunk)
+                    tree.update(chunk)
+                    if len(head) < HEAD_BYTES:
+                        head.extend(chunk[: HEAD_BYTES - len(head)])
+            total += size
+            records.append(FileRecord(rel, size, digest.hexdigest(), bytes(head)))
+    return TreeScan(tuple(records), tuple(warnings), tuple(dirs), total, tree.hexdigest())
 
 
 def tree_sha256(root: Path) -> str:
     """Hash a directory's file paths and bytes deterministically."""
-    digest = hashlib.sha256()
-    for path in sorted(root.rglob("*"), key=lambda item: item.relative_to(root).as_posix()):
-        if path.is_symlink():
-            raise Cog1Error(f"Symlink rejected while hashing artifact: {path}", code="ERR_UNSAFE_ARCHIVE")
-        if not path.is_file():
-            continue
-        relative = path.relative_to(root).as_posix().encode("utf-8")
-        size = path.stat().st_size
-        digest.update(len(relative).to_bytes(8, "big"))
-        digest.update(relative)
-        digest.update(size.to_bytes(8, "big"))
-        with path.open("rb") as handle:
-            for chunk in iter(lambda: handle.read(65536), b""):
-                digest.update(chunk)
-    return digest.hexdigest()
+    return scan_tree(Path(root), strict=True).tree_sha256
 
+
+def tree_sha256_and_size(root: Path) -> tuple[str, int]:
+    """Single-pass tree hash + total byte size (same pass as scan_tree)."""
+    scan = scan_tree(Path(root), strict=True)
+    return scan.tree_sha256, scan.total_size
 
 def _read_events(ledger_path: Path) -> list[dict[str, Any]]:
     if not ledger_path.exists():

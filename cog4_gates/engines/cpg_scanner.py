@@ -58,52 +58,30 @@ SOURCE_RE = re.compile(
 NON_AUTH_GATE_FUNCTIONS = frozenset({"is_admin", "is_network_admin", "is_user_admin"})
 IDOR_CLASSES = frozenset({"idor", "broken_access_control", "arbitrary_file_deletion"})
 
-# Per-class sanitizers (paper Section 3.3).
-SANITIZER_RE = re.compile(
-    r"\b(?:mysql_real_escape_string|pg_escape_string|sqlite_escape_string|"
-    r"escapeshellcmd|escapeshellarg|htmlspecialchars|htmlentities|strip_tags)\s*\(",
-    re.IGNORECASE,
-)
+# Per-class sanitizers (paper Section 3.3) PLUS the WordPress escaping/
+# sanitizing surface. The pre-WP list made every esc_html()/esc_attr() call
+# look unsanitized -> false positives on correctly-escaped WP code.
+# Mirrors cog3_graph/cpg_analyzer._SANITIZERS_BY_CLASS (keep in sync).
+# Single policy plane: patterns live in policies/echograph/pattern_policies.json.
+from policies.constants import CPG_SCANNER_SANITIZER_RE as SANITIZER_RE
+# Sanitizers clear taint only for their own sink class: sanitize_text_field
+# does NOT make SQL safe; esc_html does NOT make a JS/attr context safe.
+from policies.constants import CPG_SCANNER_SANITIZER_BY_CLASS as _SANITIZER_BY_CLASS
+
+def _stmt_sanitizes(code: str, sink_class: str | None) -> bool:
+    pat = _SANITIZER_BY_CLASS.get(sink_class or "", SANITIZER_RE)
+    return bool(pat.search(code))
 
 # Security-critical sinks per vulnerability class (paper Sections 3.3.2 / 3.3.3).
-_SINKS: dict[str, list[re.Pattern]] = {
-    "sql_injection": [
-        re.compile(p, re.IGNORECASE)
-        for p in (
-            r"\bmysql_query\s*\(",
-            r"\bpg_query\s*\(",
-            r"\bsqlite_query\s*\(",
-            r"\$wpdb\s*->\s*(?:query|get_results|get_var|get_row|get_col)\s*\(",
-        )
-    ],
-    "exec": [
-        re.compile(p, re.IGNORECASE)
-        for p in (
-            r"\bpopen\s*\(",
-            r"\bshell_exec\s*\(",
-            r"\bpassthru\s*\(",
-            r"\bsystem\s*\(",
-            r"\bexec\s*\(",
-        )
-    ],
-    "code_injection": [
-        re.compile(p, re.IGNORECASE)
-        for p in (
-            r"\beval\s*\(",
-            r"\b(?:include|include_once|require|require_once)\s*\(?\s*\$",
-        )
-    ],
-    "arbitrary_file_read": [
-        re.compile(r"\bfopen\s*\(", re.IGNORECASE),
-    ],
-    "xss": [
-        re.compile(p, re.IGNORECASE)
-        for p in (r"\becho\s+", r"\bprint\s+", r"\b(?:printf|vprintf)\s*\(")
-    ],
-    "session_fixation": [
-        re.compile(r"\bsetcookie\s*\(", re.IGNORECASE),
-    ],
-}
+from policies.constants import CPG_SCANNER_SINKS as _SINKS
+
+# Fast prefilter: a strict superset of every _SINKS pattern, shaped like real
+# call sites. Statements that do not match cannot be sinks, so the per-class
+# regex loops only run on genuine candidates. This is much tighter than plain
+# keyword substrings (which match "display", "requirement", HTML prose, ...)
+# and avoids the backtracking cost of searching every sink regex separately.
+from policies.constants import CPG_SCANNER_SINK_PREFILTER_RE as _SINK_PREFILTER_RE
+_CALL_PAREN_SCAN_RE = re.compile(r"[()']|\"")
 
 MAX_DEPTH = 10
 
@@ -138,11 +116,16 @@ def _analyze_stmt(code: str, line: int) -> _StmtInfo:
     calls = [m.group(1) for m in _CALL_RE.finditer(code)]
     calls += [m.group(1) for m in _METHOD_CALL_RE.finditer(code)]
     sink_class: Optional[str] = None
-    for cls, pats in _SINKS.items():
-        if any(p.search(code) for p in pats):
-            sink_class = cls
-            break
+    if _SINK_PREFILTER_RE.search(code):
+        for cls, pats in _SINKS.items():
+            if any(p.search(code) for p in pats):
+                sink_class = cls
+                break
     return _StmtInfo(line, code, defs, uses, calls, sink_class)
+
+
+_PHP_OPEN_TAG_RE = re.compile(r"^\s*<\?(?:php|=)?\b\s*")
+_CPG_DELIM_RE = re.compile(r"['\"()\[\]{}]")
 
 
 def _split_statements(lines: list[str]) -> list[tuple[int, str, list[tuple[int, str]]]]:
@@ -158,15 +141,24 @@ def _split_statements(lines: list[str]) -> list[tuple[int, str, list[tuple[int, 
     start = None
     depth = 0
     sq = dq = False
+    # Track the last non-whitespace character of the buffered statement so the
+    # terminator check never has to re-join the (possibly huge) buffer on
+    # every physical line. Joining a growing buffer per line was quadratic in
+    # multi-line statements and dominated scan time on large plugins.
+    last_char = ""
     for i, raw in enumerate(lines):
-        line = re.sub(r"^\s*<\?(?:php|=)?\b\s*", "", raw.rstrip("\n"))
-        if not line.strip() and not buf:
+        line = _PHP_OPEN_TAG_RE.sub("", raw.rstrip("\n"))
+        stripped = line.strip()
+        if not stripped and not buf:
             continue
         if start is None:
             start = i + 1
         buf.append(line)
+        if stripped:
+            last_char = stripped[-1]
         line_map.append((i + 1, line))
-        for ch in line:
+        for match in _CPG_DELIM_RE.finditer(line):
+            ch = match.group(0)
             if sq:
                 if ch == "'":
                     sq = False
@@ -182,12 +174,12 @@ def _split_statements(lines: list[str]) -> list[tuple[int, str, list[tuple[int, 
                     depth += 1
                 elif ch in ")]}":
                     depth = max(0, depth - 1)
-        joined = " ".join(buf).strip()
-        if depth == 0 and not sq and not dq and (joined.endswith(";") or joined.endswith("}")):
-            statements.append((start, joined, line_map))
+        if depth == 0 and not sq and not dq and last_char in (";", "}"):
+            statements.append((start, " ".join(buf).strip(), line_map))
             buf = []
             line_map = []
             start = None
+            last_char = ""
     if buf:
         joined = " ".join(buf).strip()
         if joined:
@@ -306,28 +298,28 @@ def _call_args(code: str) -> list[str]:
     start = m.end()
     depth = 1
     i = start
-    sq = dq = False
-    while i < len(code):
-        ch = code[i]
-        if sq:
-            if ch == "'":
-                sq = False
-        elif dq:
-            if ch == '"':
-                dq = False
-        else:
-            if ch == "'":
-                sq = True
-            elif ch == '"':
-                dq = True
-            elif ch == "(":
-                depth += 1
-            elif ch == ")":
-                depth -= 1
-                if depth == 0:
-                    inner = code[start:i]
-                    return [a.strip() for a in inner.split(",") if a.strip()]
-        i += 1
+    length = len(code)
+    while i < length:
+        token = _CALL_PAREN_SCAN_RE.search(code, i)
+        if token is None:
+            return []
+        ch = token.group(0)
+        i = token.end()
+        if ch == "'" or ch == '"':
+            # Skip the quoted string in C-speed find (no escape handling,
+            # matching the previous character scanner).
+            close = code.find(ch, i)
+            if close == -1:
+                return []
+            i = close + 1
+            continue
+        if ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+            if depth == 0:
+                inner = code[start:token.start()]
+                return [a.strip() for a in inner.split(",") if a.strip()]
     return []
 
 
@@ -459,7 +451,7 @@ def _taint(
 
     j, dcode, dinfo = defn
 
-    if SANITIZER_RE.search(dcode):
+    if _stmt_sanitizes(dcode, functions[f_idx].get("_sink_class")):
         return _TaintResult("sanitized", None, None, None, [var])
 
     if SOURCE_RE.search(dcode):
@@ -503,6 +495,7 @@ def scan_workspace_cpg(
     *,
     eligible_classes: Optional[set[str]] = None,
     rel_files: Optional[list[str]] = None,
+    php_texts: Optional[dict[str, str]] = None,
 ) -> list[CandidatePath]:
     """CPG-style taint scan of PHP files in `workspace`.
 
@@ -520,13 +513,21 @@ def scan_workspace_cpg(
     candidates: list[CandidatePath] = []
     for php_file in targets:
         content = None
-        for _attempt in range(3):
-            try:
-                rel = canonicalize_path(str(php_file.relative_to(workspace)))
-                content = php_file.read_text(encoding="utf-8", errors="ignore")
-                break
-            except OSError:
-                time.sleep(0.05)
+        _raw_rel = str(php_file.relative_to(workspace)).replace("\\", "/")
+        if php_texts is not None and _raw_rel in php_texts:
+            content = php_texts[_raw_rel]
+            rel = canonicalize_path(_raw_rel)
+        elif php_texts is not None and canonicalize_path(_raw_rel) in php_texts:
+            rel = canonicalize_path(_raw_rel)
+            content = php_texts[rel]
+        else:
+            for _attempt in range(3):
+                try:
+                    rel = canonicalize_path(str(php_file.relative_to(workspace)))
+                    content = php_file.read_text(encoding="utf-8", errors="ignore")
+                    break
+                except OSError:
+                    time.sleep(0.05)
         if content is None:
             continue
 
@@ -539,6 +540,7 @@ def scan_workspace_cpg(
             for (s_idx, line, code, info) in func["stmts"]:
                 if info.sink_class is None:
                     continue
+                func["_sink_class"] = info.sink_class
                 if eligible_classes and not (
                     ELIGIBILITY_ALIASES.get(
                         info.sink_class, frozenset({info.sink_class})

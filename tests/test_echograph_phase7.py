@@ -321,7 +321,7 @@ class TestAuthzComposeOverrides(unittest.TestCase):
     def test_overrides_mount_only_own_slug(self):
         for slug in ("eg-fixture-authz-vuln",
                      "eg-fixture-authz-safe"):
-            text = (ROOT / "runtime_lab/echograph"
+            text = (ROOT / "experimental" / "echograph-lab"
                     / f"docker-compose.{slug}.yml").read_text(
                         encoding="utf-8")
             self.assertIn(slug, text)

@@ -8,7 +8,7 @@ token budget, and context lines for different audit use cases.
 
 | Mode | Stops After | Engines | Best For |
 |------|-------------|---------|----------|
-| `full` | cog6 | builtin + CPG + PHP worker + Psalm + Opengrep + PHPStan | Thorough audits, all classes |
+| `full` | cog6 | builtin + CPG + PHP worker + EchoGraph + Psalm + Opengrep + PHPStan | Thorough audits, all classes |
 | `quick` | cog4 | builtin only | Rapid screening of high-impact classes |
 | `decjan` | cog6 | builtin + CPG + PHP worker + Opengrep | Wordfence Dec 15–Jan 15 high-threat window |
 | `rest-api` | cog5 | builtin + CPG + PHP worker + Opengrep | REST API endpoints (`register_rest_route`) |
@@ -110,6 +110,7 @@ The `run_audit` MCP tool also accepts a `scan_mode` parameter:
 | PHP worker | ✅ | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | Builtin | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | CPG | ✅ | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| EchoGraph | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | Dec-Jan mode | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | Max tokens | 100k | 5k | 50k | 30k | 30k | 20k | 40k | 40k | 30k | 30k | 50k |
 | Context lines | 20 | 8 | 16 | 16 | 16 | 12 | 16 | 16 | 14 | 14 | 20 |
@@ -131,5 +132,7 @@ Each component scan targets specific vulnerability classes:
 
 - **Dec-Jan mode** enables Cog 4 G0 scope gate (fail-closed): only the seven Wordfence Standard high-threat classes are accepted; all other classes are auto-killed.
 - **Quick mode** stops at Cog 4 (kill gates) — no Cog 5 triage or Cog 6 packet export.
-- Individual flags (`--run-psalm`, `--run-opengrep`, `--run-phpstan`, `--run-php-worker`) still override scan mode settings when provided explicitly.
+- **EchoGraph** runs by default in `full` mode and can be enabled in any mode with `--run-echograph`. Its candidates go through the same Cog 4 gates and are written to `cog4/echograph_candidates.jsonl` plus `cog4/echograph_summary.json`. Within EchoGraph, repeated entrypoints to one sink are collapsed; across engines, the same sink site is kept once as an `OPEN` primary with the other engines listed as `MERGED` corroboration (see `merged_duplicate_paths` / `merged_duplicates` in the Cog 4 stage summary).
+- Individual flags (`--run-psalm`, `--run-opengrep`, `--run-phpstan`, `--run-php-worker`, `--run-echograph`) still override scan mode settings when provided explicitly.
+- The PHP worker timeout is recorded as `completed_partial` with the raw `incomplete` status preserved in `coverage_details`; a hard worker failure remains incomplete.
 - All modes respect `--offline` (default) — no live-site probing, no exploit generation, no auto-submission.

@@ -88,8 +88,28 @@ def consolidate_duplicate_findings(findings: list[dict[str, Any]]) -> list[dict[
     return sorted(by_key.values(), key=lambda x: (-float(x.get("priority_score", 0.0)), str(x.get("plugin_slug", ""))))
 
 
+def _packet_to_flat(packet: dict[str, Any]) -> dict[str, Any]:
+    """Adapt a disclosure packet dict to the flat gate schema."""
+    fields = packet.get("form_fields") if isinstance(packet.get("form_fields"), dict) else {}
+    return {
+        "plugin_slug": packet.get("software_slug") or fields.get("software_slug"),
+        "version": packet.get("affected_version") or fields.get("affected_versions"),
+        "vuln_class": packet.get("vulnerability_type") or fields.get("vulnerability_type") or packet.get("vuln_class") or (packet.get("fields") or {}).get("vuln_class") if isinstance(packet.get("fields"), dict) else (packet.get("vulnerability_type") or fields.get("vulnerability_type")),
+        "file_path": (packet.get("code_references") or [None])[0] if packet.get("code_references") else (fields.get("code_reference") or packet.get("file_path") or ""),
+        "remediation": fields.get("remediation") or packet.get("fields", {}).get("demonstrated_security_impact") if isinstance(packet.get("fields"), dict) else fields.get("remediation"),
+        "dedupe_status": packet.get("dedupe_verdict"),
+    }
+
+
 def check_packet_quality_gate(packet: dict[str, Any]) -> tuple[bool, list[str]]:
-    """Verify minimum required fields before disclosure-packet export (Item #86)."""
+    """Verify minimum required fields before disclosure-packet export (Item #86).
+
+    Accepts both the flat finding schema (plugin_slug/vuln_class/
+    file_path/remediation/dedupe_status) and the disclosure-packet schema
+    (software_slug/software_version/form_fields...), adapting packet keys.
+    """
+    if packet.get("program") and ("form_fields" in packet or packet.get("vulnerability_description") or packet.get("software_slug")):
+        packet = _packet_to_flat(packet)
     required = ("plugin_slug", "version", "vuln_class", "file_path", "remediation")
     missing = [k for k in required if not str(packet.get(k) or "").strip()]
     if not str(packet.get("dedupe_status") or "").strip():

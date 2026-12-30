@@ -71,6 +71,15 @@ def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+def _file_sha256(path: Path) -> str:
+    """Streamed hash (never loads a whole zip into memory)."""
+    digest = hashlib.sha256()
+    with path.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(65536), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
 def _validate_entry(name: str, info: zipfile.ZipInfo) -> str | None:
     normalized = name.replace("\\", "/")
     if normalized.startswith("/") or re.match(r"^[A-Za-z]:", normalized):
@@ -164,7 +173,7 @@ def sieve_plugin_zip(zip_path: Path | str) -> tuple[dict[str, Any], list[dict[st
         "schema_version": SCHEMA_VERSION,
         "slug": slug,
         "version": version,
-        "zip_sha256": _sha256(path.read_bytes()),
+        "zip_sha256": _file_sha256(path),
         "php_files": 0,
         "php_bytes": 0,
         "entrypoint_hits": [],

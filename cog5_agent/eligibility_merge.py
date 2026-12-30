@@ -113,8 +113,21 @@ def merge_eligibility(
     programs: tuple[str, ...] = ()
     min_role = reachability.min_role
 
+    # Canonicalise: accept both the Cog6 DedupeVerdict values
+    # (DEDUPE_CLEAR / DEDUPE_PUBLIC_ISSUE / DEDUPE_INCOMPLETE_PATCH_TAIL /
+    # DEDUPE_UNKNOWN) and the legacy short forms (CLEAR/DUPLICATE/UNKNOWN)
+    # so Cog5 and Cog6 share one vocabulary (item 3).
+    if dedupe_status is not None:
+        _ds = str(dedupe_status).strip().upper()
+        dedupe_status = {
+            "DEDUPE_CLEAR": "DEDUPE_CLEAR", "CLEAR": "DEDUPE_CLEAR",
+            "DEDUPE_PUBLIC_ISSUE": "DEDUPE_PUBLIC_ISSUE",
+            "DUPLICATE": "DEDUPE_PUBLIC_ISSUE",
+            "DEDUPE_INCOMPLETE_PATCH_TAIL": "DEDUPE_INCOMPLETE_PATCH_TAIL",
+            "DEDUPE_UNKNOWN": "DEDUPE_UNKNOWN", "UNKNOWN": "DEDUPE_UNKNOWN",
+        }.get(_ds, _ds)
     # Leg 3 first: a known duplicate stamps regardless of other legs.
-    if dedupe_status == "DUPLICATE":
+    if dedupe_status in ("DEDUPE_PUBLIC_ISSUE", "DEDUPE_INCOMPLETE_PATCH_TAIL"):
         return MergedEligibility(
             "DO-NOT-SUBMIT", (), min_role,
             ("dedupe found a public duplicate / incomplete-patch tail",),
@@ -151,7 +164,15 @@ def merge_eligibility(
                 (f"unrecognized eligibility decision {decision!r}; fail-closed",),
                 dedupe_status or "NOT_CHECKED", decision,
             )
-        programs = _DECISION_PROGRAMS[decision]
+        programs = _DECISION_PROGRAMS.get(decision, ())
+        if decision == "REVIEW":
+            return MergedEligibility(
+                "REVIEW", (), min_role,
+                ("Cog 2 decision REVIEW: routing evidence unknown "
+                 "(mVDP cache missing/stale or installs unknown); "
+                 "refresh evidence and re-evaluate, do not PARK/submit",),
+                dedupe_status or "NOT_CHECKED", decision,
+            )
         if not programs:
             return MergedEligibility(
                 "PARK", (), min_role,
@@ -199,13 +220,13 @@ def merge_eligibility(
             reasons.append("install-eligibility risk flagged by Cog 2; verify installs before filing")
 
     # Dedupe unknown parks even when the other legs pass.
-    if dedupe_status == "UNKNOWN":
+    if dedupe_status == "DEDUPE_UNKNOWN":
         return MergedEligibility(
             "REVIEW", (), min_role,
             (*reasons, "dedupe UNKNOWN (missing/stale/corrupt source); fail-closed, no packet"),
             dedupe_status, decision,
         )
-    if dedupe_status not in (None, "CLEAR"):
+    if dedupe_status not in (None, "DEDUPE_CLEAR"):
         return MergedEligibility(
             "REVIEW", (), min_role,
             (*reasons, f"unrecognized dedupe status {dedupe_status!r}; fail-closed"),

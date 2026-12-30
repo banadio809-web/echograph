@@ -1,5 +1,7 @@
 """Cross-request privilege boundary crossing detection.
 
+QUARANTINED (wire-or-quarantine 2026-12-29) -- see experimental/README.md. Needs actor-tagged workspace writer->reader pairs; candidate-local wiring would fabricate one end.
+
 Detects scenarios where a low-privilege actor (Subscriber/Contributor) performs
 a state write (option/meta/transient/file/cron) that is later consumed by a
 higher-privilege or differently-privileged context (Admin screen, cron job,

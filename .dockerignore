@@ -43,6 +43,9 @@ cmake-build-*/
 build/
 dist/
 
+# Tests are never imported by the production entrypoint
+/tests/
+
 # Third-party installed dependencies (reinstalled in image)
 cog3_graph/php_bridge/vendor/
 npm_leg/node_modules/

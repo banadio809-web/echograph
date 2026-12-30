@@ -2,7 +2,7 @@ import json
 import tempfile
 from pathlib import Path
 
-import cog7_seven.echospider_batch as batch
+import cog7_seven.batch as batch
 import cog7_seven.echospider_pipeline as pipeline
 from cog7_seven.echospider import load_events
 

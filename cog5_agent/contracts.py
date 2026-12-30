@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import threading
 from dataclasses import dataclass, field
@@ -58,6 +59,11 @@ def format_contracts_digest(contracts: dict[str, Any] | None = None) -> str:
         flag_str = ",".join(flags) if flags else "none"
         lines.append(f"- {name} [{info.get('category', 'helper')} | mitigates: {flag_str}]: {info.get('note', '')}")
     return "\n".join(lines)
+
+
+def contracts_digest_hash(contracts: dict[str, Any] | None = None) -> str:
+    """Stable provenance hash of the rendered contracts digest (S6 Option A: consumed as a stamp)."""
+    return hashlib.sha256(format_contracts_digest(contracts).encode("utf-8")).hexdigest()
 
 
 @dataclass

@@ -10,7 +10,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from cog6_export.scope_routing import evaluate_scope_routing
-from scope import Ledger, RouteDecision
+from cog6_export.scope_engine import Ledger, RouteDecision
 
 
 def _finding(**overrides):
@@ -40,6 +40,7 @@ FULL_EVIDENCE = {
         "active_installs": 5000,
         "last_updated_at": "2026-11-01",
         "patchstack_mvdp": "no",
+        "tested_version_is_latest": True,
     },
     "finding": {
         "xss_auto_execute": True,

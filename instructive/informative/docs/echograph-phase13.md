@@ -1,4 +1,4 @@
-# EchoGraph Phase 13: allowlist resolution
+﻿# EchoGraph Phase 13: allowlist resolution
 
 ## Why
 
@@ -84,6 +84,6 @@ triage.py
 py -m unittest tests.test_echograph_phase13 -v
 py -m wp_audit_harness.echograph.candidates --plugins-dir ..\..\plugins --installs installs.json --out candidates.jsonl
 py -m wp_audit_harness.echograph.scope --candidates candidates.jsonl
-py -m wp_audit_harness.echograph.triage --plugins-dir ..\..\plugins --candidates candidates.jsonl --slug xagio
-py -m wp_audit_harness.echograph.triage --plugins-dir ..\..\plugins --candidates candidates.jsonl --slug add-to-cart-button-labels-for-woocommerce
+py -m wp_audit_harness.echograph.candidate_extractor --plugins-dir ..\..\plugins --candidates candidates.jsonl --slug xagio
+py -m wp_audit_harness.echograph.candidate_extractor --plugins-dir ..\..\plugins --candidates candidates.jsonl --slug add-to-cart-button-labels-for-woocommerce
 ```

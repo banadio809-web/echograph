@@ -29,6 +29,7 @@ class ScanModeConfig:
     run_opengrep: bool = False
     run_phpstan: bool = False
     run_php_worker: bool = False
+    run_echograph: bool = False
     use_builtin: bool = True
     use_cpg: bool = True
     wordfence_decjan_mode: bool = False
@@ -41,6 +42,9 @@ class ScanModeConfig:
     focus_components: tuple[str, ...] | None = None
     max_tokens: int = 20000
     context_lines: int = 12
+    # WP_AUDIT_* feature flags this mode enables (set as env vars before the
+    # pipeline runs -- see wp_audit_harness/__main__.py apply_env_flags).
+    env_flags: tuple[str, ...] = ()
 
 
 # ---------------------------------------------------------------------------
@@ -148,8 +152,8 @@ SCAN_MODES: dict[str, ScanModeConfig] = {}
 SCAN_MODES["full"] = ScanModeConfig(
     name="full",
     description=(
-        "Complete audit: all six cogs, builtin + CPG + PHP worker engines, "
-        "Psalm / Opengrep / PHPStan optional tools, every vulnerability "
+        "Complete audit: all six cogs, builtin + CPG + PHP worker + EchoGraph "
+        "engines, Psalm / Opengrep / PHPStan optional tools, every vulnerability "
         "class, full token budget. Best for thorough audits."
     ),
     stop_after="cog6",
@@ -157,6 +161,7 @@ SCAN_MODES["full"] = ScanModeConfig(
     run_opengrep=True,
     run_phpstan=True,
     run_php_worker=True,
+    run_echograph=True,
     use_builtin=True,
     use_cpg=True,
     wordfence_decjan_mode=False,
@@ -399,6 +404,95 @@ SCAN_MODES["deserialization"] = ScanModeConfig(
     context_lines=20,
 )
 
+
+# ---------------------------------------------------------------------------
+# Env-flag surface (the ~26 FLAG_ENV modules + pipeline feature_flags)
+# ---------------------------------------------------------------------------
+
+# Every WP_AUDIT_* feature flag the analysis reads, grouped by cog. These are
+# reachable without raw env via --enable-env-flag / scan modes (see __main__).
+# Registry completeness is enforced by tests/test_env_flag_registry.py:
+# every WP_AUDIT_* literal in the Python sources must appear here.
+KNOWN_ENV_FLAGS: dict[str, tuple[str, ...]] = {
+    "harness": (
+        # runtime/lab wiring and operator knobs (not analysis features)
+        "WP_AUDIT_ALLOWED_ROOTS",
+        "WP_AUDIT_ADMIN_PASSWORD",
+        "WP_AUDIT_DB_IMAGE",
+        "WP_AUDIT_DB_PASSWORD",
+        "WP_AUDIT_DB_ROOT_PASSWORD",
+        "WP_AUDIT_LAB_NETWORK",
+        "WP_AUDIT_LAB_SCRIPT",
+        "WP_AUDIT_PHP_INI",
+        "WP_AUDIT_PLUGIN_DIR",
+        "WP_AUDIT_PLUGIN_FILE",
+        "WP_AUDIT_PLUGIN_SLUG",
+        "WP_AUDIT_REGISTRY_URL",
+        "WP_AUDIT_RUNTIME_LAB_ENABLED",
+        "WP_AUDIT_URL",
+        "WP_AUDIT_WORDPRESS_IMAGE",
+        "WP_AUDIT_MAX_PAGES",
+    ),
+    "cog3": (
+        "WP_AUDIT_ZIP_STREAM_SIEVE_AST_CACHE",
+        "WP_AUDIT_AST_CACHE_DIR",
+        "WP_AUDIT_ACTOR_LATTICE_REGISTRATION_SOLVER",
+        "WP_AUDIT_HOOK_MEDIATED_SUMMARIES",
+        "WP_AUDIT_SECOND_ORDER_STATE_FLOW",
+    ),
+    "cog4": (
+        "WP_AUDIT_SSRF_GATE",
+        "WP_AUDIT_PRIVILEGE_CROSSING",
+        "WP_AUDIT_GUARD_DOMINANCE_PROVER",
+        "WP_AUDIT_ACTIVE_LEARNING_TRIAGE_SLICE",
+        "WP_AUDIT_NONCE_EXPOSURE_GRAPH",
+        "WP_AUDIT_MASS_ASSIGNMENT_KEY_CONTROL",
+        "WP_AUDIT_SANITIZER_CONTEXT_VALUE_DOMAIN",
+        "WP_AUDIT_UPLOAD_EXECUTABILITY_PATH_MODEL",
+        "WP_AUDIT_SQL_QUERY_CONTEXT_SOLVER",
+        "WP_AUDIT_TYPE_JUGGLING_ORACLE",
+        "WP_AUDIT_TEMPLATE_ENGINE",
+        "WP_AUDIT_TAINT_MAP_TRIE",
+        "WP_AUDIT_ESCAPING_STATE",
+        "WP_AUDIT_ARTIFACT_LEDGER",
+        "WP_AUDIT_ECOSYSTEM_FEED",
+        "WP_AUDIT_DUCKDB",
+        "WP_AUDIT_DUCKDB_PARQUET",
+        "WP_AUDIT_MOTHERDUCK",
+    ),
+    "cog5": (
+        "WP_AUDIT_CHAIN_SYNTHESIZER",
+        "WP_AUDIT_CLOSURE_COMPLETENESS_SOLVER",
+        "WP_AUDIT_SIBLING_ASYMMETRY",
+        "WP_AUDIT_PATCH_VARIANT_MINER",
+    ),
+    "pipeline": (
+        "WP_AUDIT_SCANNER_BRIDGE",
+        "WP_AUDIT_ECHOSPIDER",
+        "WP_AUDIT_DOCKER_BIN",
+        "WP_AUDIT_ECHOSPIDER_BIN",
+        "WP_AUDIT_ECHOSPIDER_CONTAINER",
+        "WP_AUDIT_ECHOSPIDER_DB_CONTAINER",
+        "WP_AUDIT_TRACE_FILE",
+        "WP_AUDIT_TRACE_PLUGIN",
+    ),
+}
+ALL_ENV_FLAGS: tuple[str, ...] = tuple(
+    flag for flags in KNOWN_ENV_FLAGS.values() for flag in flags
+)
+
+def apply_env_flags(flags: Any = None, *, environ: dict | None = None) -> dict[str, str]:
+    """Set WP_AUDIT_* flags in environ (default os.environ); return {flag: prior-or-''}."""
+    import os as _os
+    env = _os.environ if environ is None else environ
+    prior: dict[str, str] = {}
+    for flag in (flags or ()):
+        flag = str(flag).strip()
+        if not flag:
+            continue
+        prior[flag] = env.get(flag, "")
+        env[flag] = "1"
+    return prior
 
 def get_scan_mode(mode_name: str) -> ScanModeConfig:
     """Return the scan mode config for ``mode_name``, defaulting to ``full``."""

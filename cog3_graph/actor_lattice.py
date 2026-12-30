@@ -384,12 +384,20 @@ def _assign_rest_actor(options_expr: str) -> tuple[str, str | None, str, str | N
     return expr, literal, UNKNOWN, "rest_permission_callback_unresolved"
 
 
-def analyze_plugin(plugin_dir: Path | str, *, slug: str | None = None) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+def analyze_plugin(plugin_dir: Path | str, *, slug: str | None = None, php_texts: dict[str, str] | None = None) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     root = Path(plugin_dir).resolve()
     slug = slug or root.name
-    php_texts: dict[str, str] = {}
-    for path in sorted(root.rglob("*.php")):
+    _shared = php_texts is not None
+    if _shared:
+        # Item 7: shared in-memory texts; keep this analyser's vendor rule.
+        php_texts = {rel: text for rel, text in php_texts.items()
+                     if not rel.startswith(("vendor/", "node_modules/"))}
+    elif php_texts is None:
+        php_texts = {}
+    for path in sorted(root.rglob("*.php")) if not _shared else []:
         rel = path.relative_to(root).as_posix()
+        if rel in php_texts:
+            continue
         if rel.startswith(("vendor/", "node_modules/")):
             continue
         try:

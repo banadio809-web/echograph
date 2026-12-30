@@ -62,5 +62,32 @@
         "html_text": "escaped"
       }
     }
-  ]
+  ],
+  "evidence_by_class": {
+    "sql": {
+      "absint": "clears",
+      "intval": "clears",
+      "sanitize_text_field": "does_not_clear"
+    },
+    "xss": {
+      "esc_html": "clears",
+      "esc_attr": "clears",
+      "sanitize_text_field": "does_not_clear"
+    },
+    "shortcode": {
+      "esc_html": "does_not_clear",
+      "sanitize_text_field": "does_not_clear"
+    },
+    "path": {
+      "basename": "basename_partial_evidence",
+      "sanitize_text_field": "does_not_clear"
+    },
+    "open_redirect_host": {
+      "esc_url": "does_not_clear",
+      "wp_safe_redirect": "clears"
+    },
+    "option_key": {
+      "sanitize_key": "option_key_evidence"
+    }
+  }
 }

@@ -26,7 +26,6 @@ class MockTriageProvisionalEvidenceTests(unittest.TestCase):
                     }
                 ]
             },
-            "test-contracts",
         )
 
         self.assertEqual(decision["tool"], "emit_finding")
@@ -60,7 +59,6 @@ class MockTriageProvisionalEvidenceTests(unittest.TestCase):
                      "code": "10| function handler() {\n11| check_ajax_referer('save');\n12| update_option('fixed_key', $value);\n13| }"},
                 ]
             },
-            "test-contracts",
         )
         citation = decision["payload"]["citations"][0]
         self.assertEqual(citation["line"], 12)

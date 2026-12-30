@@ -102,6 +102,10 @@ def obligation_status(
         return "candidate_signal"
     if not verification.get("receipt"):
         return "candidate_signal"
+    # Recorded authentication is required: a present-but-unverified receipt
+    # (unsigned, forged, expired, replayed) cannot promote or refute.
+    if verification.get("receipt_authenticated") is not True:
+        return "candidate_signal"
     verdict = str(verification.get("verdict") or "").lower()
     if verdict in {"confirmed", "verified_violation"}:
         if verification.get("matches_obligation") is True:

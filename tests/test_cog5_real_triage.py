@@ -342,7 +342,6 @@ class TestRealAdapter(unittest.TestCase):
                 (10, "add_action('wp_ajax_nopriv_save', 'save');"),
                 (12, "check_ajax_referer('n');"),
             ]), ("sink", "a.php", [(14, "update_option('x', $_POST['v']);")])),
-            "",
         )
         self.assertEqual(decision["tool"], "emit_finding")
         self.assertEqual(decision["payload"]["auth_context"], "unauthenticated")
@@ -357,7 +356,6 @@ class TestRealAdapter(unittest.TestCase):
                     (10, "add_action('wp_ajax_save', 'save');"),
                     (12, "if (!current_user_can('manage_options')) { wp_die(); }"),
                 ]), ("sink", "a.php", [(14, "update_option('x', $_POST['v']);")])),
-                "",
             )
         self.assertEqual(ctx.exception.disposition, "PARK")
         self.assertNotEqual(ctx.exception.disposition, "DISPROVED")
@@ -372,7 +370,6 @@ class TestRealAdapter(unittest.TestCase):
             ]), ("sink", "view.php", [
                 (14, "echo $_POST['content'];"),
             ])),
-            "",
         )
         self.assertEqual(decision["tool"], "emit_finding")
         self.assertEqual(decision["payload"]["verdict"], "SURVIVOR")
@@ -385,7 +382,6 @@ class TestRealAdapter(unittest.TestCase):
                 _slice(("entry_callback", "a.php", [
                     (10, "add_action('wp_ajax_nopriv_save', 'save');"),
                 ]), ("sink", "a.php", [(14, "update_option('x', $_POST['v']);")])),
-                "",
             )
         self.assertEqual(ctx.exception.disposition, "REVIEW")
         self.assertEqual(len(adapter.review_queue), 1)
@@ -398,7 +394,6 @@ class TestRealAdapter(unittest.TestCase):
             adapter.triage_path(
                 _summary("wp_ajax_nopriv_save", auth="unauth"),
                 _slice(("sink", "a.php", [(14, "update_option('x', $_POST['v']);")])),
-                "",
             )
 
 

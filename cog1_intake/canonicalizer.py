@@ -13,7 +13,7 @@ from .errors import (
     VersionMismatchError,
 )
 
-HEADER_READ_BYTES = 8192
+HEADER_READ_BYTES = 65536  # WP core reads 8 KiB; get_plugin_data() also scans 8 KiB, but real headers sitting after a long license preamble were missed. 64 KiB keeps identity cheap while covering observed preambles.
 
 # Generic directory basenames that must never become canonical plugin slugs
 # (prevents slug-collapse bugs observed in the 1,075 FP receipts).
@@ -134,13 +134,20 @@ def _clean_header_value(raw: str) -> str:
     return value.strip()
 
 
-def parse_plugin_header(file_path: Path) -> PluginHeader | None:
-    """Parse genuine WordPress plugin header fields from the first 8 KiB of a PHP file."""
-    try:
-        with file_path.open("rb") as fh:
-            chunk = fh.read(HEADER_READ_BYTES)
-    except OSError:
-        return None
+def parse_plugin_header(file_path: Path, *, head_bytes: bytes | None = None) -> PluginHeader | None:
+    """Parse genuine WordPress plugin header fields from the first 8 KiB of a PHP file.
+
+    ``head_bytes`` (from the single intake scan) skips the file open;
+    legacy callers keep the on-disk read.
+    """
+    if head_bytes is not None:
+        chunk = head_bytes[:HEADER_READ_BYTES]
+    else:
+        try:
+            with file_path.open("rb") as fh:
+                chunk = fh.read(HEADER_READ_BYTES)
+        except OSError:
+            return None
 
     text = chunk.decode("utf-8", errors="ignore")
     # Require a docblock/comment header containing Plugin Name.
@@ -277,11 +284,44 @@ def discover_plugin_candidates(
     workspace_root: Path,
     *,
     requested_slug: str | None = None,
-    max_depth: int = 2,
+    max_depth: int = 3,
+    heads: dict[str, bytes] | None = None,
+    scan: object | None = None,
 ) -> list[PluginCandidate]:
-    """Scan PHP files up to max_depth (relative to workspace_root) for plugin headers."""
+    """Scan PHP files up to max_depth (relative to workspace_root) for plugin headers.
+
+    With ``scan`` (TreeScan) or ``heads`` ({rel: head_bytes}) from the single
+    intake pass, no files are re-opened; otherwise legacy rglob+read.
+    """
     candidates: list[PluginCandidate] = []
     root_name = workspace_root.name
+
+    if scan is not None:
+        entries = [(r.rel_path, r.head_bytes) for r in scan.records if r.rel_path.lower().endswith(".php")]  # type: ignore[attr-defined]
+    elif heads is not None:
+        entries = [(rel, hb) for rel, hb in sorted(heads.items()) if rel.lower().endswith(".php")]
+    else:
+        entries = None  # type: ignore[assignment]
+
+    if entries is not None:
+        for rel_posix, head_bytes in entries:
+            parts = tuple(rel_posix.split("/"))
+            depth = len(parts) - 1
+            if depth > max_depth:
+                continue
+            if _is_in_skipped_dir(parts):
+                continue
+            if parts[-1].lower().endswith("test.php"):
+                continue
+            header = parse_plugin_header(workspace_root / rel_posix, head_bytes=head_bytes)
+            if header is None:
+                continue
+            if header.plugin_name.strip().lower() in BUNDLED_SDK_NAMES:
+                continue
+            score = _score_candidate(rel_posix, depth, header, requested_slug=requested_slug, root_dir_name=root_name)
+            candidates.append(PluginCandidate(rel_path=rel_posix, depth=depth, header=header, score=score))
+        candidates.sort(key=lambda c: (-c.score, c.depth, c.rel_path))
+        return candidates
 
     for path in sorted(workspace_root.rglob("*.php")):
         if path.is_symlink() or not path.is_file():
@@ -336,7 +376,9 @@ def resolve_canonical_plugin(
     *,
     requested_slug: str | None = None,
     expected_version: str | None = None,
-    max_depth: int = 2,
+    max_depth: int = 3,
+    heads: dict[str, bytes] | None = None,
+    scan: object | None = None,
 ) -> tuple[str, PluginCandidate, list[str]]:
     """Resolve canonical (slug, main_candidate, warnings) with strict version-lock."""
     warnings: list[str] = []
@@ -345,7 +387,7 @@ def resolve_canonical_plugin(
         validate_slug(requested_slug)
 
     candidates = discover_plugin_candidates(
-        workspace_root, requested_slug=requested_slug, max_depth=max_depth
+        workspace_root, requested_slug=requested_slug, max_depth=max_depth, heads=heads, scan=scan
     )
     if not candidates:
         raise HeaderNotFoundError(
@@ -356,7 +398,7 @@ def resolve_canonical_plugin(
     # and neither uniquely matches requested_slug.
     if len(candidates) >= 2:
         top, second = candidates[0], candidates[1]
-        same_top_score = top.score == second.score and top.depth == 0 and second.depth == 0
+        same_top_score = top.score == second.score
         distinct_names = top.header.plugin_name.lower() != second.header.plugin_name.lower()
         if same_top_score and distinct_names:
             raise MultiPluginError(

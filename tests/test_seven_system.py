@@ -96,13 +96,13 @@ def test_obligation_stays_candidate_without_verification():
     assert record["status"] == "candidate_signal"
     assert record["signal_level"] == "candidate"
     assert obligation_status(record) == "candidate_signal"
-    assert obligation_status(record, verification={"source": "isolated_lab", "receipt": "r",
+    assert obligation_status(record, verification={"source": "isolated_lab", "receipt": "r", "receipt_authenticated": True,
                                                   "verdict": "confirmed",
                                                   "matches_obligation": True}) == "verified_violation"
-    assert obligation_status(record, verification={"source": "live_site", "receipt": "r",
+    assert obligation_status(record, verification={"source": "live_site", "receipt": "r", "receipt_authenticated": True,
                                                   "verdict": "confirmed",
                                                   "matches_obligation": True}) == "candidate_signal"
-    assert obligation_status(record, verification={"source": "isolated_lab", "receipt": "r",
+    assert obligation_status(record, verification={"source": "isolated_lab", "receipt": "r", "receipt_authenticated": True,
                                                   "verdict": "refuted",
                                                   "matches_obligation": True}) == "refuted"
 
@@ -116,15 +116,22 @@ def test_closure_promotes_only_confirmed_bound_lab_result():
         requirement="admin must authorize update_option",
         signal="scanner_finding",
     )
-    lab = seal({
-        "lab_id": "lab-1", "verdict": "confirmed",
+    lab = {
+        "lab_id": "lab-1", "receipt": "r1", "verdict": "confirmed",
         "plugin_slug": "p", "plugin_version": "1.0",
         "entrypoint": {"kind": "rest", "id": "p/v1/x"},
         "source": {"path": "a.php"},
         "sink": {"target": "update_option"},
         "effect": {"option": "wlwp_access_token"},
-    })
-    graph, obligations, result = close_from_lab_results([lab], [spec], [{"lab_id": "lab-1", "obligation_id": "obl-1"}])
+    }
+    from cog7_seven.closure import _spec_fingerprint
+    from cog7_seven.lab_receipts import sign_result_receipt
+    lab = sign_result_receipt(
+        lab, obligation_fingerprint=_spec_fingerprint(spec),
+        key_id="lab1", key_material="test-secret")
+    graph, obligations, result = close_from_lab_results(
+        [lab], [spec], [{"lab_id": "lab-1", "obligation_id": "obl-1"}],
+        trusted_keys={"lab1": "test-secret"})
     assert result.summary["verified"] == 1
     assert obligations[0]["status"] == "candidate_signal"  # candidate record keeps signal
     nodes, edges = parse_graph(graph)
@@ -139,12 +146,12 @@ def test_closure_without_binding_does_not_promote():
         subject_refs=("p", "1.0", "{}", "{}", "{}"),
         requirement="x", signal="s",
     )
-    lab = seal({
-        "lab_id": "lab-2", "verdict": "confirmed",
+    lab = {
+        "lab_id": "lab-2", "receipt": "r2", "verdict": "confirmed",
         "plugin_slug": "p", "plugin_version": "1.0",
         "entrypoint": {"kind": "rest", "id": "p/v1/x"},
         "source": {"path": "a.php"}, "sink": {"target": "update_option"},
-    })
+    }
     _, _, result = close_from_lab_results([lab], [spec])
     assert result.summary["verified"] == 0
     assert any("no binding" in r for r in result.summary["unknown_reasons"])

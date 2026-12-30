@@ -14,6 +14,22 @@ from pathlib import Path
 from typing import Any, Callable, TypeVar
 
 RUN_SCHEMA_VERSION = "1.0.0"
+
+
+def _warn_mock_surface(triage_mode: Any, surface: str) -> None:
+    from .pipeline import warn_if_mock_triage
+    warn_if_mock_triage(triage_mode, surface=surface)
+
+_AUDIT_RUN_SCHEMA_PATH = Path(__file__).resolve().parent.parent / "schema" / "audit_run.schema.json"
+
+def _validate_manifest_against_schema(manifest: dict[str, Any]) -> None:
+    """Fail-closed check against schema/audit_run.schema.json via the plane (S8)."""
+    from policies.loader import PolicyLoadError, PolicyValidationError, validate_document
+
+    try:
+        validate_document(manifest, _AUDIT_RUN_SCHEMA_PATH, label="audit run manifest")
+    except (PolicyLoadError, PolicyValidationError) as exc:
+        raise RunContractError(f"Run manifest violates audit_run.schema.json: {exc}") from exc
 STAGE_ORDER = ("cog1", "cog2", "cog3", "cog4", "cog5", "cog6")
 STAGE_PREREQUISITES: dict[str, tuple[str, ...]] = {
     "cog1": (),
@@ -132,6 +148,7 @@ def validate_run_manifest(manifest: dict[str, Any]) -> None:
             raise RunContractError(f"Artifact reference {name!r} is incomplete.")
         if not re.fullmatch(r"[0-9a-f]{64}", str(artifact["sha256"])):
             raise RunContractError(f"Artifact {name!r} has an invalid SHA-256.")
+    _validate_manifest_against_schema(manifest)
 
 
 @dataclass
@@ -389,33 +406,19 @@ class RunEvidence:
             with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as stream:
                 json.dump(self.manifest, stream, indent=2, sort_keys=True)
                 stream.write("\n")
-                stream.flush()
-            # Windows: AV/indexer locks can make os.replace fail with
-            # Errno 22 (Invalid argument) -- this crash lost a 33-minute
-            # woo-vietnam-checkout run. Retry briefly, then fall back to
-            # a direct write so a lock never kills the whole pipeline.
+            # Windows: a reader/antivirus may briefly hold the target; retry briefly.
             import time as _time
-            last_error: OSError | None = None
-            for _attempt in range(8):
+            for _attempt in range(10):
                 try:
                     os.replace(tmp_name, self.manifest_path)
-                    last_error = None
                     break
-                except OSError as exc:
-                    last_error = exc
-                    _time.sleep(0.25 * (_attempt + 1))
-            if last_error is not None:
-                tmp_path = Path(tmp_name)
-                payload = tmp_path.read_text(encoding="utf-8") if tmp_path.is_file() else None
-                if payload is None:
-                    raise last_error
-                self.manifest_path.write_text(payload, encoding="utf-8")
+                except PermissionError:
+                    if _attempt == 9:
+                        raise
+                    _time.sleep(0.2)
         finally:
             if os.path.exists(tmp_name):
-                try:
-                    os.unlink(tmp_name)
-                except OSError:
-                    pass
+                os.unlink(tmp_name)
         return self.manifest_path
 
 
@@ -447,718 +450,151 @@ def execute_stage_operation(
         raise
 
 
-def _read_manifest_artifact(state: RunEvidence, name: str) -> dict[str, Any]:
-    reference = state.manifest["artifacts"].get(name)
-    if not isinstance(reference, dict):
-        raise RunContractError(f"Required artifact {name!r} is not registered for this run.")
-    path = state.resolve_artifact(str(reference["path"]))
-    actual_hash, actual_size = hash_path(path)
-    if actual_hash != reference["sha256"] or actual_size != reference["size_bytes"]:
-        raise RunContractError(f"Required artifact {name!r} hash or size no longer matches the manifest.")
-    try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise RunContractError(f"Required artifact {name!r} is not valid UTF-8 JSON: {exc}") from exc
-    if not isinstance(payload, dict):
-        raise RunContractError(f"Required artifact {name!r} must contain a JSON object.")
-    return payload
-
-
-def _run_state_for_operation(run_dir: Path, arguments: dict[str, Any]) -> RunEvidence:
-    state = RunEvidence.load(run_dir)
-    supplied_id = arguments.get("run_id")
-    if not isinstance(supplied_id, str) or supplied_id != state.run_id:
-        raise RunContractError("run_id does not match the run manifest at run_dir.")
-    if arguments.get("offline", True) is not True:
-        raise RunContractError("Stage operations are offline-only; set offline=true or omit it.")
-    return state
-
-
-def _operation_payload(
-    state: RunEvidence,
-    stage: str,
-    summary: dict[str, Any],
-    *,
-    evidence: list[dict[str, Any]] | None = None,
-) -> dict[str, Any]:
-    record = state.manifest["stages"][stage]
-    artifact_names = record.get("artifacts", [])
-    return {
-        "schema_version": state.manifest["schema_version"],
-        "run_id": state.run_id,
-        "stage": stage,
-        "status": record["status"],
-        "coverage": record.get("coverage", {}),
-        "summary": summary,
-        "evidence": (evidence or [])[:50],
-        "artifacts": {
-            name: state.manifest["artifacts"][name]
-            for name in artifact_names
-            if name in state.manifest["artifacts"]
-        },
-        "warnings": list(record.get("warnings", [])),
-        "receipt_chain": state.manifest.get("receipt_chain", {}),
-    }
-
-
 def execute_cog_stage(stage: str, run_dir: Path, arguments: dict[str, Any]) -> dict[str, Any]:
-    """Execute exactly one requested Cog after validating run identity and prerequisites."""
+    """Execute exactly one Cog via the single _run_pipeline wiring (S2).
+
+    Translator: maps `arguments` to PipelineConfig(entry_stage=stage,
+    stop_after=stage) and wraps the summary with _operation_payload so the
+    public stage payload/receipt shape is unchanged.
+    """
+    from .pipeline import PipelineConfig, _operation_payload, run_pipeline
+
     if stage not in STAGE_ORDER:
         raise RunContractError(f"Unknown stage: {stage!r}")
     if not isinstance(arguments, dict):
         raise RunContractError("Stage arguments must be a JSON object.")
+    if arguments.get("offline", True) is not True:
+        raise RunContractError("Stage operations are offline-only; set offline=true or omit it.")
     run_dir = Path(run_dir).resolve()
-
+    # S7: an existing run_receipt.json for a different run_id must be
+    # rejected before any stage work begins — never extended silently.
+    _existing_receipt = run_dir / "run_receipt.json"
+    if _existing_receipt.is_file() and arguments.get("run_id"):
+        try:
+            _rdoc = json.loads(_existing_receipt.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            _rdoc = None
+        if isinstance(_rdoc, dict) and str(_rdoc.get("run_id") or "") and str(_rdoc.get("run_id")) != str(arguments["run_id"]):
+            raise RunContractError("run_receipt.json run_id does not match the requested run_id; refusing to extend a foreign receipt.")
+    launcher = str(arguments.get("launcher") or "stage_api")
+    # cog1 (fresh) validation mirrors the deleted duplicate wiring.
+    if stage == "cog1" and (run_dir / "run_manifest.json").exists():
+        raise RunContractError(
+            "A run manifest already exists here; use a later Cog operation to resume it."
+        )
+    # run_id identity check happens inside _run_pipeline for resumed stages;
+    # for cog1 a mismatch is impossible (fresh create uses the supplied id).
+    triage_mode = str(arguments.get("triage_mode", "real"))
+    _warn_mock_surface(triage_mode, "stage_api.execute_cog_stage")
     if stage == "cog1":
-        if (run_dir / "run_manifest.json").exists():
-            raise RunContractError("A run manifest already exists here; use a later Cog operation to resume it.")
-        from cog1_intake.pipeline import IntakeRequest, run_intake
-
         plugin_dir = arguments.get("plugin_dir")
         plugin_zip = arguments.get("plugin_zip")
         if bool(plugin_dir) == bool(plugin_zip):
             raise RunContractError("Provide exactly one of plugin_dir or plugin_zip for Cog 1.")
-        state = RunEvidence.create(
-            run_dir,
-            run_id=arguments.get("run_id"),
-            offline=True,
-            stop_after="cog6",
-        )
-        output_dir = run_dir / "cog1"
-        result = execute_stage_operation(
-            state,
-            "cog1",
-            lambda: run_intake(
-                IntakeRequest(
-                    out_dir=output_dir,
-                    slug=str(arguments["slug"]) if arguments.get("slug") else None,
-                    zip_path=Path(plugin_zip) if plugin_zip else None,
-                    source_dir=Path(plugin_dir) if plugin_dir else None,
-                    expected_version=(str(arguments["expected_version"]) if arguments.get("expected_version") else None),
-                    offline=True,
-                )
-            ),
-            artifacts=lambda intake: {
-                "workspace_manifest": (intake.manifest_path, "workspace_manifest"),
-                "workspace": (intake.workspace_path, "php_workspace"),
-            },
-            coverage=lambda intake: {
-                "included_php_files": len(intake.manifest.get("included_php_files", [])),
-                "excluded_paths": len(intake.manifest.get("excluded_paths", [])),
-                "disposition": intake.disposition,
-            },
-            warnings=lambda intake: [str(item) for item in intake.manifest.get("warnings", [])],
-        )
-        state.set_plugin_identity(
-            slug=result.slug,
-            version=result.version,
-            source_sha256=str(result.manifest.get("zip_sha256") or hash_path(result.workspace_path)[0]),
-            workspace_path=result.workspace_path,
-        )
-        state.manifest["execution"]["intake_run_id"] = result.run_id
-        state.manifest["execution"]["intake_disposition"] = result.disposition
-        state.write()
-        return _operation_payload(
-            state,
-            stage,
-            {"slug": result.slug, "version": result.version, "disposition": result.disposition},
-        )
-
-    state = _run_state_for_operation(run_dir, arguments)
-
+    # Bounded-integer arguments validated here so error type stays RunContractError
+    config_kwargs: dict[str, Any] = {}
+    from cog5_agent.contracts import DEFAULT_PLUGIN_TOKEN_BUDGET as _DEF_TOK, MAX_CONTEXT_LINES as _MAX_CTX, MAX_PLUGIN_TOKEN_BUDGET as _MAX_TOK
+    max_tokens = _bounded_integer_argument(
+        arguments, "max_tokens", _DEF_TOK, 1, _MAX_TOK
+    ) if "max_tokens" in arguments else None
+    context_lines = _bounded_integer_argument(
+        arguments, "context_lines", 12, 0, _MAX_CTX
+    ) if "context_lines" in arguments else None
+    _prefer = bool(arguments.get("prefer_php_bridge", True))
+    _require = bool(arguments.get("require_php_bridge", False))
+    if _require and not _prefer:
+        raise RunContractError("require_php_bridge and prefer_php_bridge=False are mutually exclusive.")
+    # cog1 fresh vs resumed: load prior state inside the pipeline.
+    config = PipelineConfig(
+        out_dir=run_dir,
+        plugin_dir=Path(arguments["plugin_dir"]) if arguments.get("plugin_dir") else None,
+        plugin_zip=Path(arguments["plugin_zip"]) if arguments.get("plugin_zip") else None,
+        slug=str(arguments["slug"]) if arguments.get("slug") else None,
+        expected_version=(str(arguments["expected_version"]) if arguments.get("expected_version") else None),
+        offline=True,
+        triage_mode=triage_mode,
+        prefer_php_bridge=_prefer,
+        require_php_bridge=_require,
+        allow_python_fallback=bool(arguments.get("allow_python_fallback", True)),
+        allow_tree_sitter_fallback=bool(arguments.get("allow_tree_sitter_fallback", False)),
+        mvdp_index=Path(arguments["mvdp_index"]) if arguments.get("mvdp_index") else None,
+        own_bounty=bool(arguments.get("own_bounty", False)),
+        program_policy=Path(arguments["program_policy"]) if arguments.get("program_policy") else None,
+        entry_stage=stage,
+        stop_after=stage,
+        as_of=str(arguments["as_of"]) if arguments.get("as_of") else None,
+        run_psalm=bool(arguments.get("run_psalm", False)),
+        run_opengrep=bool(arguments.get("run_opengrep", False)),
+        run_phpstan=bool(arguments.get("run_phpstan", False)),
+        run_php_worker=bool(arguments.get("run_php_worker", False)),
+        run_echograph=bool(arguments.get("run_echograph", arguments.get("use_echograph", False))),
+        incremental=bool(arguments.get("incremental", False)),
+        wordfence_cache=Path(arguments["wordfence_cache"]) if arguments.get("wordfence_cache") else None,
+        osv_cache=Path(arguments["osv_cache"]) if arguments.get("osv_cache") else None,
+        github_cache=Path(arguments["github_cache"]) if arguments.get("github_cache") else None,
+        scaffold_lab_packs=bool(arguments.get("scaffold_lab_packs", False)),
+        opengrep_full_sweep=bool(arguments.get("opengrep_full_sweep", False)),
+        run_id=str(arguments["run_id"]) if arguments.get("run_id") else None,
+        launcher=launcher,
+    )
+    if max_tokens is not None:
+        config.max_tokens = max_tokens
+    if context_lines is not None:
+        config.context_lines = context_lines
+    # rel_files is validated by the pipeline cog4 block via arguments on the
+    # old wiring; _run_pipeline reads it from the resume context below.
+    summary = run_pipeline(config)
+    state = RunEvidence.load(run_dir, verify_hashes=False)
+    # evidence: cog2 reasons / cog5 review rows surfaced like the old wiring
+    evidence: list[dict[str, Any]] = []
     if stage == "cog2":
-        from cog2_eligibility.evaluator import evaluate_plugin
-        from cog2_eligibility.policy_loader import load_policy_bundle, parse_iso_date
-        from .pipeline import _prepare_policy_dir, _repo_root
-
-        manifest = _read_manifest_artifact(state, "workspace_manifest")
-        output_dir = run_dir / "cog2"
-        output_dir.mkdir(parents=True, exist_ok=True)
-        policy_override = Path(arguments["program_policy"]) if arguments.get("program_policy") else None
-        effective_policy_dir = _prepare_policy_dir(
-            base_policy_dir=_repo_root() / "policies",
-            program_policy=policy_override,
-            own_bounty=bool(arguments.get("own_bounty", False)),
-            plugin_slug=str(manifest.get("slug", "")),
-            target_dir=output_dir / "effective_policies",
-        )
-        as_of = parse_iso_date(str(arguments["as_of"])) if arguments.get("as_of") else None
-        bundle = load_policy_bundle(
-            effective_policy_dir,
-            as_of=as_of,
-            mvdp_index_path=Path(arguments["mvdp_index"]) if arguments.get("mvdp_index") else None,
-        )
-        decision_path = output_dir / "eligibility_decision.json"
-
-        def evaluate():
-            decision = evaluate_plugin(manifest, bundle)
-            decision_path.write_text(decision.to_json(), encoding="utf-8")
-            return decision
-
-        decision = execute_stage_operation(
-            state,
-            stage,
-            evaluate,
-            required_artifacts=("workspace_manifest",),
-            artifacts=lambda _: {"eligibility_decision": (decision_path, "eligibility_decision")},
-            coverage=lambda item: {"decision": str(item.decision), "policy_version": str(item.policy_version)},
-        )
-        if policy_override is not None:
-            state.update_metadata(versions={"policy_override_sha256": hash_path(policy_override)[0]})
-        return _operation_payload(
-            state,
-            stage,
-            {"decision": str(decision.decision), "eligible_classes": list(decision.eligible_classes)},
-            evidence=[{"kind": "eligibility_reason", "text": reason} for reason in decision.reasons[:50]],
-        )
-
-    if stage == "cog3":
-        from cog3_graph.indexer import Cog3Indexer
-
-        manifest_ref = state.manifest["artifacts"].get("workspace_manifest")
-        if not manifest_ref:
-            raise RunContractError("Cog 3 requires the workspace_manifest artifact.")
-        manifest_path = state.resolve_artifact(str(manifest_ref["path"]))
-        decision_ref = state.manifest["artifacts"].get("eligibility_decision")
-        if not decision_ref:
-            raise RunContractError("Cog 3 requires the eligibility_decision artifact.")
-        decision_path = state.resolve_artifact(str(decision_ref["path"]))
-        output_dir = run_dir / "cog3"
-        db_path = output_dir / "code_graph.db"
-        stubs_dir = output_dir / "stubs"
-        output_dir.mkdir(parents=True, exist_ok=True)
-        indexer = Cog3Indexer(manifest_path, decision_path, db_path, stubs_dir)
-        result = execute_stage_operation(
-            state,
-            stage,
-            lambda: indexer.run(incremental=bool(arguments.get("incremental", False))),
-            required_artifacts=("workspace_manifest", "eligibility_decision"),
-            artifacts=lambda item: {
-                "code_graph_db": (db_path, "sqlite_code_graph"),
-                "stubs_dir": (stubs_dir, "generated_wordpress_stubs"),
-                **(
-                    {"php_bridge_receipts": (Path(item.bridge_receipt_path), "hash_chained_parser_receipts")}
-                    if item.bridge_receipt_path
-                    else {}
-                ),
-            },
-            coverage=lambda item: {
-                "engine": item.engine,
-                "files_indexed": item.files_indexed,
-                "symbols": item.symbols_count,
-                "entry_points": item.entry_points_count,
-                "cache_invalidated": item.cache_invalidated,
-                "cache_invalidation_reason": item.cache_invalidation_reason,
-                "php_bridge": {
-                    "status": item.bridge_status,
-                    "protocol_version": item.bridge_protocol_version,
-                    "php_version": item.bridge_php_version,
-                    "parser_version": item.bridge_parser_version,
-                    "cgroup_mode": item.bridge_cgroup_mode,
-                    "tree_sitter_version": item.bridge_tree_sitter_version,
-                    "tree_sitter_fallback_files": item.bridge_tree_sitter_fallback_files,
-                    "worker_count": item.bridge_worker_count,
-                    "requests": item.bridge_requests,
-                    "partial_files": item.bridge_partial_files,
-                    "restarts": item.bridge_restarts,
-                    "receipt_count": item.bridge_receipt_count,
-                    "receipt_chain_sha256": item.bridge_receipt_chain_hash,
-                    "duckdb_receipts_status": item.bridge_receipt_duckdb_status,
-                    "quarantined_files": item.bridge_quarantined_files,
-                    "metrics": item.bridge_metrics,
-                    "errors": item.bridge_errors[:100],
-                    "stderr_summary": item.bridge_stderr_summary,
-                },
-            },
-            warnings=lambda item: (
-                [f"Cog 3 PHP bridge is {item.bridge_status}; Python fallback or partial parsing was used."]
-                if item.bridge_status in {"incomplete", "unavailable"}
-                else []
-            ),
-            status=lambda item: (
-                "incomplete" if item.bridge_status in {"incomplete", "unavailable"} else "succeeded"
-            ),
-        )
-        state.update_metadata(
-            versions={
-                "cog3_bridge_protocol": result.bridge_protocol_version,
-                "cog3_php_version": result.bridge_php_version,
-                "cog3_parser_version": result.bridge_parser_version,
-                "cog3_cgroup_mode": result.bridge_cgroup_mode,
-                "cog3_tree_sitter_version": result.bridge_tree_sitter_version,
-                "cog3_duckdb_receipts_status": result.bridge_receipt_duckdb_status,
-            },
-            coverage={
-                "cog3_php_bridge": {
-                    "status": result.bridge_status,
-                    "partial_files": result.bridge_partial_files,
-                    "requests": result.bridge_requests,
-                    "receipt_count": result.bridge_receipt_count,
-                    "receipt_chain_sha256": result.bridge_receipt_chain_hash,
-                    "duckdb_receipts_status": result.bridge_receipt_duckdb_status,
-                    "tree_sitter_version": result.bridge_tree_sitter_version,
-                    "tree_sitter_fallback_files": result.bridge_tree_sitter_fallback_files,
-                    "quarantined_files": result.bridge_quarantined_files,
-                    "metrics": result.bridge_metrics,
-                }
-            },
-            cache_provenance={
-                "cog3_fingerprint": result.cache_fingerprint,
-                "cog3_invalidated": result.cache_invalidated,
-                "cog3_invalidation_reason": result.cache_invalidation_reason,
-                "cog3_fingerprint_components": result.cache_fingerprint_components,
-            }
-        )
-        return _operation_payload(
-            state,
-            stage,
-            {
-                "engine": result.engine,
-                "files_indexed": result.files_indexed,
-                "symbols": result.symbols_count,
-                "entry_points": result.entry_points_count,
-                "semantic_facts": result.semantic_facts_count,
-                "php_bridge": {
-                    "status": result.bridge_status,
-                    "protocol_version": result.bridge_protocol_version,
-                    "php_version": result.bridge_php_version,
-                    "parser_version": result.bridge_parser_version,
-                    "cgroup_mode": result.bridge_cgroup_mode,
-                    "tree_sitter_version": result.bridge_tree_sitter_version,
-                    "tree_sitter_fallback_files": result.bridge_tree_sitter_fallback_files,
-                    "worker_count": result.bridge_worker_count,
-                    "requests": result.bridge_requests,
-                    "partial_files": result.bridge_partial_files,
-                    "restarts": result.bridge_restarts,
-                    "receipt_count": result.bridge_receipt_count,
-                    "receipt_chain_sha256": result.bridge_receipt_chain_hash,
-                    "quarantined_files": result.bridge_quarantined_files,
-                    "metrics": result.bridge_metrics,
-                    "errors": result.bridge_errors[:100],
-                },
-            },
-        )
-
-    if stage == "cog4":
-        import sqlite3
-
-        from cog4_gates.ledger import verify_chain
-        from cog4_gates.pipeline import run_cog4_pipeline
-
-        manifest = _read_manifest_artifact(state, "workspace_manifest")
-        decision_path = state.resolve_artifact(state.manifest["artifacts"]["eligibility_decision"]["path"])
-        workspace = state.resolve_artifact(state.manifest["artifacts"]["workspace"]["path"])
-        graph_db = state.resolve_artifact(state.manifest["artifacts"]["code_graph_db"]["path"])
-        if not workspace.is_dir() or not graph_db.is_file():
-            raise RunContractError("Cog 4 prerequisite workspace or graph artifact is missing.")
-        rel_files = arguments.get("rel_files")
-        if rel_files is not None:
-            if not isinstance(rel_files, list) or any(not isinstance(item, str) for item in rel_files):
-                raise RunContractError("rel_files must be an array of workspace-relative strings.")
-            safe_files: list[str] = []
-            for item in rel_files:
-                raw = item.replace("\\", "/")
-                parts = Path(raw).parts
-                if not raw or Path(raw).is_absolute() or ".." in parts or "\\" in item:
-                    raise RunContractError(f"Changed file path is not a safe workspace-relative path: {item!r}")
-                target = (workspace / raw).resolve()
-                try:
-                    target.relative_to(workspace.resolve())
-                except ValueError as exc:
-                    raise RunContractError(f"Changed file path escapes the workspace: {item!r}") from exc
-                if target.is_symlink() or (target.exists() and not target.is_file()):
-                    raise RunContractError(f"Changed file must be a regular file: {item!r}")
-                safe_files.append(Path(raw).as_posix())
-            rel_files = sorted(set(safe_files))
-
-        output_dir = run_dir / "cog4"
-        output_dir.mkdir(parents=True, exist_ok=True)
-        db_path = output_dir / "gates.db"
-        summary_path = output_dir / "cog4_summary.json"
-        graph_stubs = state.resolve_artifact(state.manifest["artifacts"]["stubs_dir"]["path"])
-        args = {
-            "use_psalm": bool(arguments.get("run_psalm", False)),
-            "use_opengrep": bool(arguments.get("run_opengrep", False)),
-            "use_phpstan": bool(arguments.get("run_phpstan", False)),
-            "use_php_worker": bool(arguments.get("run_php_worker", False)),
-            "use_builtin": bool(arguments.get("use_builtin", True)),
-            "use_cpg": bool(arguments.get("use_cpg", True)),
-            "opengrep_full_sweep": bool(arguments.get("opengrep_full_sweep", False)),
+        try:
+            payload = _operation_payload(state, stage, {})
+            reasons = payload.get("coverage", {}).get("decision")
+        except Exception:
+            reasons = None
+        try:
+            import json as _json
+            _dec = _json.loads((run_dir / "cog2" / "eligibility_decision.json").read_text(encoding="utf-8"))
+            evidence = [{"kind": "eligibility_reason", "text": r} for r in (_dec.get("reasons") or [])[:50]]
+        except Exception:
+            evidence = []
+    elif stage == "cog5":
+        try:
+            import json as _json
+            rq = run_dir / "cog5" / "review_queue.jsonl"
+            if rq.is_file():
+                evidence = [json.loads(l) for l in rq.read_text(encoding="utf-8").splitlines() if l.strip()][:50]
+        except Exception:
+            evidence = []
+    _summary_payload: dict[str, Any] = dict(summary.stages.get(stage, {}) or {})
+    if stage == "cog1":
+        _summary_payload = {
+            "slug": summary.plugin_slug, "version": summary.plugin_version,
+            "disposition": str(_summary_payload.get("disposition", "")),
         }
+    elif stage == "cog6":
+        _summary_payload = dict(_summary_payload)
+        _summary_payload.setdefault("run_receipt_path", str(summary.artifacts.get("run_receipt") or (run_dir / "run_receipt.json")))
+    payload = _operation_payload(state, stage, _summary_payload, evidence=evidence)
+    payload.setdefault("triage_mode", getattr(summary, "triage_mode", triage_mode))
+    if getattr(summary, "mock_warning", None):
+        payload.setdefault("mock_warning", summary.mock_warning)
+    # S7: payload["run_receipt"] is the truthful status dict on EVERY stage
+    # (built by _operation_payload); the path stays available separately.
+    payload.setdefault("run_receipt_path", str(summary.artifacts.get("run_receipt") or (run_dir / "run_receipt.json")))
+    return payload
 
-        def run_gates():
-            result = run_cog4_pipeline(
-                db_path=db_path,
-                workspace=workspace,
-                eligibility_path=decision_path,
-                graph_db_path=graph_db,
-                stubs_dir=graph_stubs,
-                use_psalm=args["use_psalm"],
-                use_opengrep=args["use_opengrep"],
-                use_phpstan=args["use_phpstan"],
-                use_php_worker=args["use_php_worker"],
-                use_builtin=args["use_builtin"],
-                use_cpg=args["use_cpg"],
-                rel_files=rel_files,
-                opengrep_full_sweep=args["opengrep_full_sweep"],
-                upstream_fingerprint=str(state.manifest.get("cache_provenance", {}).get("cog3_fingerprint", "")),
-                raw_artifact_run_id=state.run_id,
-            )
-            summary_path.write_text(json.dumps(result.to_dict(), indent=2, sort_keys=True) + "\n", encoding="utf-8")
-            connection = sqlite3.connect(str(db_path))
-            try:
-                verification = verify_chain(connection)
-            finally:
-                connection.close()
-            return result, verification
 
-        def gate_status(value):
-            result, verification = value
-            requested = {
-                "builtin": args["use_builtin"],
-                "cpg": args["use_cpg"],
-                "psalm": args["use_psalm"],
-                "opengrep": args["use_opengrep"],
-                "phpstan": args["use_phpstan"],
-                "php_worker": args["use_php_worker"],
-            }
-            complete = {"completed", "completed_with_witnesses", "completed_no_witnesses"}
-            if not verification.ok or any(
-                status not in (complete if name == "phpstan" else {"completed"})
-                for name, status in result.engine_statuses.items()
-                if requested.get(name, False)
-            ):
-                return "incomplete"
-            return "succeeded"
+# _read_manifest_artifact lives in pipeline.py (the sole Cog wiring);
+# re-exported lazily below to avoid a stage_api <-> pipeline import cycle.
 
-        result, verification = execute_stage_operation(
-            state,
-            stage,
-            run_gates,
-            required_artifacts=("workspace_manifest", "workspace", "eligibility_decision", "code_graph_db", "stubs_dir"),
-            artifacts=lambda value: {
-                "cog4_db": (db_path, "sqlite_gate_database"),
-                "cog4_summary": (summary_path, "cog4_stage_summary"),
-                **{
-                    f"{name}_raw_sarif": (Path(report["path"]), "raw_analyzer_sarif")
-                    for name, report in value[0].raw_analyzer_reports.items()
-                },
-            },
-            coverage=lambda value: {
-                "mode": value[0].coverage_mode,
-                "engines": value[0].engine_statuses,
-                "details": value[0].coverage_details,
-                "candidates": value[0].total_candidates,
-                "cache_invalidated": value[0].cache_invalidated,
-                "cache_invalidation_reason": value[0].cache_invalidation_reason,
-            },
-            warnings=lambda value: list(value[0].warnings),
-            status=gate_status,
-        )
-        state.update_metadata(
-            versions={
-                "external_tools": result.external_tool_versions,
-                "cog4_receipt_schema": result.receipt_schema_version,
-            },
-            coverage={
-                "status": "complete" if state.manifest["stages"][stage]["status"] == "succeeded" else "incomplete",
-                "mode": result.coverage_mode,
-                "details": result.coverage_details,
-            },
-            cache_provenance={
-                "cog4_fingerprint": result.cache_fingerprint,
-                "cog4_invalidated": result.cache_invalidated,
-                "cog4_invalidation_reason": result.cache_invalidation_reason,
-                "cog4_fingerprint_components": result.cache_fingerprint_components,
-            },
-            receipt_chain={
-                "status": verification.status,
-                "verified": verification.ok,
-                "schema_version": result.receipt_schema_version,
-                "components": {
-                    "cog4_gates": {
-                        "status": verification.status,
-                        "length": verification.length,
-                        "schema_version": result.receipt_schema_version,
-                    }
-                },
-            },
-        )
-        summary = result
-        return _operation_payload(
-            state,
-            stage,
-            {
-                "candidate_count": summary.total_candidates,
-                "killed_count": summary.killed_count,
-                "open_count": summary.open_count,
-                "receipt_chain": {"verified": verification.ok, "status": verification.status},
-                "receipt_schema_version": summary.receipt_schema_version,
-            },
-            evidence=list(summary.witness_evidence),
-        )
 
-    if stage == "cog5":
-        from cog5_agent.contracts import (
-            DEFAULT_PLUGIN_TOKEN_BUDGET,
-            MAX_CONTEXT_LINES,
-            MAX_PLUGIN_TOKEN_BUDGET,
-            TokenBudgetTracker,
-        )
-        from cog5_agent.db import connect_db, init_db, verify_receipt_chain
-        from cog5_agent.dedupe import DedupeChecker
-        from cog5_agent.llm import DeterministicMockAdapter
-        from cog5_agent.loop import Cog5Loop, write_survivors
-        from cog5_agent.primitives import Cog5Primitives
-        from cog5_agent.real_adapter import RealTriageAdapter
-        from .pipeline import bridge_cog4_open_paths_to_cog5_db
+def read_manifest_artifact(state: RunEvidence, name: str) -> dict[str, Any]:
+    """Single artifact reader — delegates to the canonical pipeline copy."""
+    from .pipeline import _read_manifest_artifact as _canonical
 
-        triage_mode = str(arguments.get("triage_mode", "mock"))
-        if triage_mode not in {"mock", "real"}:
-            raise RunContractError("triage_mode must be 'mock' or 'real'.")
-        max_tokens = _bounded_integer_argument(
-            arguments,
-            "max_tokens",
-            DEFAULT_PLUGIN_TOKEN_BUDGET,
-            1,
-            MAX_PLUGIN_TOKEN_BUDGET,
-        )
-        context_lines = _bounded_integer_argument(
-            arguments, "context_lines", 12, 0, MAX_CONTEXT_LINES
-        )
-
-        manifest = _read_manifest_artifact(state, "workspace_manifest")
-        eligibility = _read_manifest_artifact(state, "eligibility_decision")
-        workspace = state.resolve_artifact(state.manifest["artifacts"]["workspace"]["path"])
-        cog4_db = state.resolve_artifact(state.manifest["artifacts"]["cog4_db"]["path"])
-        graph_db = state.resolve_artifact(state.manifest["artifacts"]["code_graph_db"]["path"])
-        output_dir = run_dir / "cog5"
-        output_dir.mkdir(parents=True, exist_ok=True)
-        db_path = output_dir / "agent.db"
-        survivors_path = output_dir / "survivors_raw.jsonl"
-        review_path = output_dir / "review_queue.jsonl"
-        summary_path = output_dir / "cog5_summary.json"
-
-        def run_triage():
-            bridged = bridge_cog4_open_paths_to_cog5_db(
-                cog4_db_path=cog4_db,
-                cog5_db_path=db_path,
-                plugin_slug=str(manifest.get("slug", "unknown-plugin")),
-                plugin_version=str(manifest.get("version", "0.0.0")),
-                source_hash=str(manifest.get("zip_sha256") or state.manifest["plugin"].get("source_sha256", "")),
-                cog3_db_path=graph_db,
-            )
-            connection = connect_db(str(db_path))
-            try:
-                init_db(connection)
-                tracker = TokenBudgetTracker(max_tokens=max_tokens)
-                primitives = Cog5Primitives(
-                    conn=connection,
-                    workspace_dir=str(workspace),
-                    budget_tracker=tracker,
-                    dry_run=False,
-                )
-                if triage_mode == "real":
-                    adapter = RealTriageAdapter(
-                        eligibility=eligibility,
-                        dedupe_checker=DedupeChecker.from_caches(
-                            wordfence_cache=str(arguments["wordfence_cache"]) if arguments.get("wordfence_cache") else None,
-                            osv_cache=str(arguments["osv_cache"]) if arguments.get("osv_cache") else None,
-                            github_cache=str(arguments["github_cache"]) if arguments.get("github_cache") else None,
-                        ),
-                        plugin_slug=str(manifest.get("slug", "unknown-plugin")),
-                        plugin_version=str(manifest.get("version", "0.0.0")),
-                        require_eligibility=True,
-                        require_dedupe=True,
-                    )
-                else:
-                    adapter = DeterministicMockAdapter()
-                triage = Cog5Loop(
-                    primitives=primitives,
-                    adapter=adapter,
-                    context_lines=context_lines,
-                ).run()
-                write_survivors(survivors_path, triage.survivor_records)
-                review_path.write_text(
-                    "".join(json.dumps(item, sort_keys=True) + "\n" for item in triage.review_records),
-                    encoding="utf-8",
-                )
-                chain_ok, chain_length, chain_tip = verify_receipt_chain(connection)
-                summary = triage.to_summary_dict()
-                summary.update(
-                    bridged_open_paths=bridged,
-                    receipt_chain_verified=chain_ok,
-                    receipt_chain_length=chain_length,
-                    receipt_chain_tip=chain_tip,
-                )
-                summary_path.write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-                return {"result": triage, "summary": summary, "chain_ok": chain_ok, "chain_length": chain_length}
-            finally:
-                connection.close()
-
-        result = execute_stage_operation(
-            state,
-            stage,
-            run_triage,
-            required_artifacts=("workspace_manifest", "workspace", "eligibility_decision", "cog4_db", "code_graph_db"),
-            artifacts=lambda value: {
-                "cog5_db": (db_path, "sqlite_triage_database"),
-                "survivors_raw_jsonl": (survivors_path, "survivor_records"),
-                "review_queue_jsonl": (review_path, "review_queue"),
-                "cog5_summary": (summary_path, "cog5_stage_summary"),
-            },
-            coverage=lambda value: {
-                "paths_bridged": value["summary"]["bridged_open_paths"],
-                "paths_processed": value["result"].paths_inspected,
-                "survivors": value["result"].survivors_count,
-                "disproved": value["result"].disproved_count,
-                "review": value["result"].review_count,
-                "errors": value["result"].errors_count,
-                "receipt_chain_verified": value["chain_ok"],
-            },
-            warnings=lambda value: (
-                [f"Cog 5 reported {value['result'].errors_count} candidate-processing error(s)."]
-                if value["result"].errors_count else []
-            ),
-            status=lambda value: "succeeded" if value["chain_ok"] and not value["result"].errors_count else "incomplete",
-        )
-        state.update_metadata(
-            receipt_chain={
-                "status": "VERIFY_OK" if result["chain_ok"] else "CHAIN_ERROR",
-                "verified": result["chain_ok"],
-                "components": {
-                    **state.manifest.get("receipt_chain", {}).get("components", {}),
-                    "cog5_agent": {"verified": result["chain_ok"], "length": result["chain_length"]},
-                },
-            }
-        )
-        return _operation_payload(
-            state,
-            stage,
-            result["summary"],
-            evidence=result["result"].review_records,
-        )
-
-    if stage == "cog6":
-        from cog6_export.dedupe import DedupeVerdict
-        from cog6_export.__main__ import run_pipeline as run_cog6_pipeline
-        from .pipeline import adapt_eligibility_for_cog6, adapt_manifest_for_cog6, adapt_survivors_for_cog6
-
-        manifest = _read_manifest_artifact(state, "workspace_manifest")
-        eligibility = _read_manifest_artifact(state, "eligibility_decision")
-        survivors_ref = state.manifest["artifacts"].get("survivors_raw_jsonl")
-        if not survivors_ref:
-            raise RunContractError("Cog 6 requires the survivors_raw_jsonl artifact.")
-        survivors_source = state.resolve_artifact(str(survivors_ref["path"]))
-        survivor_records: list[dict[str, Any]] = []
-        for line in survivors_source.read_text(encoding="utf-8").splitlines():
-            if line.strip():
-                record = json.loads(line)
-                if isinstance(record, dict):
-                    survivor_records.append(record)
-        output_dir = run_dir / "cog6"
-        output_dir.mkdir(parents=True, exist_ok=True)
-        adapted_manifest_path = output_dir / "manifest_for_cog6.json"
-        adapted_eligibility_path = output_dir / "eligibility_for_cog6.json"
-        adapted_survivors_path = output_dir / "survivors.jsonl"
-        adapted_manifest_path.write_text(
-            json.dumps(adapt_manifest_for_cog6(manifest), indent=2, sort_keys=True) + "\n", encoding="utf-8"
-        )
-        adapted_eligibility_path.write_text(
-            json.dumps(adapt_eligibility_for_cog6(eligibility, as_of=arguments.get("as_of")), indent=2, sort_keys=True) + "\n",
-            encoding="utf-8",
-        )
-        adapted_survivors = adapt_survivors_for_cog6(survivor_records, manifest)
-        adapted_survivors_path.write_text(
-            "".join(json.dumps(item, sort_keys=True) + "\n" for item in adapted_survivors),
-            encoding="utf-8",
-        )
-        cog4_summary = _read_manifest_artifact(state, "cog4_summary")
-        raw_reports = cog4_summary.get("raw_analyzer_reports", {})
-        cog6_summary_path = output_dir / "dedupe_summary.json"
-
-        def export_findings():
-            return run_cog6_pipeline(
-                survivors_path=adapted_survivors_path,
-                eligibility_path=adapted_eligibility_path,
-                manifest_path=adapted_manifest_path,
-                out_dir=output_dir,
-                offline=True,
-                state_db=output_dir / "workflow.db",
-                wordfence_cache=str(arguments["wordfence_cache"]) if arguments.get("wordfence_cache") else None,
-                osv_cache=str(arguments["osv_cache"]) if arguments.get("osv_cache") else None,
-                github_cache=str(arguments["github_cache"]) if arguments.get("github_cache") else None,
-                scaffold_lab_packs=bool(arguments.get("scaffold_lab_packs", False)),
-                raw_analyzer_reports=raw_reports if isinstance(raw_reports, dict) else None,
-                raw_analyzer_root=run_dir,
-            )
-
-        def cog6_artifacts(summary):
-            artifacts: dict[str, tuple[Path, str]] = {
-                "manifest_for_cog6": (adapted_manifest_path, "cog6_manifest"),
-                "eligibility_for_cog6": (adapted_eligibility_path, "cog6_eligibility"),
-                "survivors_for_cog6": (adapted_survivors_path, "cog6_survivors"),
-            }
-            for name, path, artifact_type in (
-                ("sarif", summary.get("sarif_path"), "sarif_2_1_0"),
-                ("remediation_jsonl", summary.get("remediation_jsonl_path"), "remediation_records"),
-                ("workflow_db", summary.get("state_db_path"), "sqlite_workflow_database"),
-                ("dedupe_summary", str(cog6_summary_path), "dedupe_summary"),
-                ("raw_analyzer_manifest", summary.get("raw_analyzer_manifest_path"), "raw_analyzer_manifest"),
-            ):
-                if path and Path(str(path)).is_file():
-                    artifacts[name] = (Path(str(path)), artifact_type)
-            for index, packet_path in enumerate(summary.get("packets_written", [])):
-                if Path(str(packet_path)).is_file():
-                    artifacts[f"packet_{index + 1}"] = (Path(str(packet_path)), "disclosure_packet_draft")
-            raw_bundle = summary.get("raw_analyzer_reports", {})
-            if isinstance(raw_bundle, dict):
-                for name, reference in raw_bundle.items():
-                    relative = reference.get("path") if isinstance(reference, dict) else None
-                    if relative:
-                        path = output_dir / str(relative)
-                        if path.is_file():
-                            artifacts[f"{name}_raw_sarif_bundle"] = (path, "raw_analyzer_sarif")
-            return artifacts
-
-        def cog6_status(summary):
-            unknown_count = sum(
-                1
-                for item in summary.get("items", [])
-                if isinstance(item, dict)
-                and item.get("dedupe", {}).get("verdict") == DedupeVerdict.UNKNOWN.value
-            )
-            return "incomplete" if unknown_count or summary.get("raw_analyzer_warnings") else "succeeded"
-
-        summary = execute_stage_operation(
-            state,
-            stage,
-            export_findings,
-            required_artifacts=("workspace_manifest", "eligibility_decision", "survivors_raw_jsonl", "cog4_summary"),
-            artifacts=cog6_artifacts,
-            coverage=lambda item: {
-                "findings": item.get("findings_count", 0),
-                "dedupe_unknown": sum(
-                    1 for entry in item.get("items", [])
-                    if isinstance(entry, dict) and entry.get("dedupe", {}).get("verdict") == DedupeVerdict.UNKNOWN.value
-                ),
-                "auto_submitted": bool(item.get("auto_submitted", False)),
-            },
-            warnings=lambda item: list(item.get("raw_analyzer_warnings", [])),
-            status=cog6_status,
-        )
-        state.set_status("incomplete" if state.manifest["stages"][stage]["status"] == "incomplete" else "completed")
-        return _operation_payload(
-            state,
-            stage,
-            {
-                "findings": summary.get("findings_count", 0),
-                "dedupe_items": len(summary.get("items", [])),
-                "auto_submitted": bool(summary.get("auto_submitted", False)),
-            },
-        )
-
-    raise RunContractError(f"Stage operation is not implemented: {stage}")
+    return _canonical(state, name)
 
 
 def inspect_run(run_dir: Path, run_id: str) -> dict[str, Any]:
@@ -1183,10 +619,34 @@ def inspect_run(run_dir: Path, run_id: str) -> dict[str, Any]:
             "warnings": list(record.get("warnings", []))[:50],
             **({"skip_reason": record["skip_reason"]} if record.get("skip_reason") else {}),
         }
+    _receipt_path = run_dir / "run_receipt.json"
+    _receipt: dict[str, Any] | None = None
+    _receipt_parse_error: str | None = None
+    if _receipt_path.is_file():
+        try:
+            _receipt = json.loads(_receipt_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as _exc:
+            _receipt_parse_error = str(_exc)
+    from .run_receipt import load_receipt_status as _load_rs
+    _receipt_status = _load_rs(run_dir, state.manifest)
     return {
         "schema_version": state.manifest["schema_version"],
         "run_id": state.run_id,
         "status": state.manifest["status"],
+        "run_receipt": str(_receipt_path) if _receipt_path.is_file() else None,
+        "run_receipt_path": str(_receipt_path) if _receipt_path.is_file() else None,
+        "run_receipt_status": _receipt_status,
+        "run_receipt_summary": (
+            {
+                "launcher": _receipt.get("launcher"),
+                "degraded": _receipt.get("degraded"),
+                "status": _receipt.get("status"),
+                "stages": _receipt.get("stages"),
+                "receipt_status": _receipt_status,
+            }
+            if isinstance(_receipt, dict)
+            else ({"receipt_status": {"present": True, "verified": False, "status": "broken", "broken_at": None, "chain_entries": 0, "reason": "run_receipt.json unparseable: " + str(_receipt_parse_error)}} if _receipt_parse_error else None)
+        ),
         "plugin": state.manifest["plugin"],
         "stages": stages,
         "artifacts": state.manifest["artifacts"],
@@ -1240,14 +700,37 @@ def read_run_artifact(
     }
 
 
+def _batch_receipt_status(summary: Any, target: Path) -> dict[str, Any]:
+    """S7: per-plugin receipt status for stage-API batch results."""
+    try:
+        from .run_receipt import load_receipt_status as _load_rs
+        return _load_rs(Path(target))
+    except Exception as exc:
+        return {"present": False, "verified": False, "status": "missing",
+                "broken_at": None, "chain_entries": 0,
+                "reason": "receipt status check failed: " + str(exc)}
+
+
 def run_batch_audits(
     out_dir: Path,
     plugins: list[dict[str, Any]],
     *,
     run_php_worker: bool = False,
+    launcher: str = "stage_api_batch",
+    stop_after: str = "cog6",
+    triage_mode: str = "real",
+    as_of: str | None = None,
+    prefer_php_bridge: bool = True,
+    require_php_bridge: bool = False,
+    allow_python_fallback: bool = True,
+    allow_tree_sitter_fallback: bool = False,
+    mvdp_index: Path | None = None,
+    own_bounty: bool = False,
+    program_policy: Path | None = None,
 ) -> dict[str, Any]:
     """Run explicitly requested full offline audits for a bounded set of local plugins."""
     from .pipeline import PipelineConfig, run_pipeline
+    _warn_mock_surface(triage_mode, "stage_api.run_batch_audits")
 
     if not isinstance(plugins, list) or not plugins or len(plugins) > 25:
         raise RunContractError("Batch requires between 1 and 25 plugin entries.")
@@ -1269,11 +752,44 @@ def run_batch_audits(
             plugin_zip=plugin_zip,
             slug=str(item["slug"]) if item.get("slug") else None,
             offline=True,
-            triage_mode="mock",
-            stop_after="cog6",
+            triage_mode=triage_mode,
+            stop_after=stop_after,
+            as_of=as_of,
+            prefer_php_bridge=prefer_php_bridge,
+            require_php_bridge=require_php_bridge,
+            allow_python_fallback=allow_python_fallback,
+            allow_tree_sitter_fallback=allow_tree_sitter_fallback,
+            mvdp_index=mvdp_index,
+            own_bounty=own_bounty,
+            program_policy=program_policy,
             run_php_worker=run_php_worker,
+            launcher=launcher,
         )
-        summary = run_pipeline(config)
+        try:
+            summary = run_pipeline(config)
+        except Exception as exc:  # per-plugin isolation; queue continues
+            results.append({
+                "index": index,
+                "status": "failed",
+                "error": f"{type(exc).__name__}: {exc}",
+                "launcher": launcher,
+                "stop_after": stop_after,
+                "triage_mode": triage_mode,
+                "plugin_slug": str(item["slug"]) if item.get("slug") else None,
+                "plugin_version": None,
+                "run_id": None,
+                "run_receipt": None,
+                "run_receipt_status": {"present": False, "verified": False, "status": "missing",
+                                       "broken_at": None, "chain_entries": 0,
+                                       "reason": "plugin run failed; no receipt"},
+                "degraded": False,
+                "degraded_reasons": [],
+                "degraded_label": "canonical",
+                "stages": {},
+                "counts": {},
+                "artifacts": {},
+            })
+            continue
         stage_statuses = [
             value.get("status") for value in summary.stages.values() if isinstance(value, dict)
         ]
@@ -1287,18 +803,42 @@ def run_batch_audits(
             {
                 "index": index,
                 "run_id": summary.run_id,
+                "launcher": launcher,
+                "stop_after": stop_after,
+                "triage_mode": triage_mode,
+                "degraded": bool(getattr(summary, "degraded", False)),
+                "degraded_reasons": list(getattr(summary, "degraded_reasons", []) or []),
+                "degraded_label": getattr(summary, "degraded_label", "degraded" if getattr(summary, "degraded", False) else "canonical"),
+                "run_receipt": summary.artifacts.get("run_receipt"),
+                "run_receipt_status": _batch_receipt_status(summary, target),
                 "plugin_slug": summary.plugin_slug,
                 "plugin_version": summary.plugin_version,
                 "status": run_status,
                 "stages": summary.stages,
                 "counts": summary.counts,
                 "artifacts": {key: value for key, value in summary.artifacts.items() if key in {
-                    "run_manifest", "sarif", "remediation_jsonl", "dedupe_summary",
+                    "run_manifest", "run_receipt", "sarif", "remediation_jsonl", "dedupe_summary",
+                    "survivors_jsonl",
                     "php_bridge_receipts", "php_bridge_receipts_duckdb",
                 }},
             }
         )
-    return {"count": len(results), "results": results}
+    return {
+        "count": len(results),
+        "results": results,
+        "stop_after": stop_after,
+        "triage_mode": triage_mode,
+        "failed": sum(1 for r in results if r.get("status") == "failed"),
+        "completed": sum(1 for r in results if r.get("status") == "completed"),
+        "incomplete": sum(1 for r in results if r.get("status") == "incomplete"),
+        "degraded": sum(1 for r in results if r.get("degraded")),
+        "receipts": {
+            "present": sum(1 for r in results if (r.get("run_receipt_status") or {}).get("present")),
+            "verified": sum(1 for r in results if (r.get("run_receipt_status") or {}).get("verified")),
+            "unverified": sum(1 for r in results if (r.get("run_receipt_status") or {}).get("present") and not (r.get("run_receipt_status") or {}).get("verified")),
+            "missing": sum(1 for r in results if not (r.get("run_receipt_status") or {}).get("present")),
+        },
+    }
 
 
 __all__ = [

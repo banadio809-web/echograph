@@ -96,7 +96,10 @@ class TestPHPWorker(unittest.TestCase):
                 use_cpg=False,
             )
 
-            self.assertEqual(summary.engine_statuses["php_worker"], "incomplete")
+            # Partial dynamic coverage is reported distinctly (completed_partial)
+            # so Cog4 rollups do not stamp INCOMPLETE for it; the raw worker
+            # status stays "incomplete" in coverage_details.
+            self.assertEqual(summary.engine_statuses["php_worker"], "completed_partial")
             self.assertEqual(summary.coverage_details["php_worker_analysis"]["status"], "incomplete")
             connection = sqlite3.connect(root / "cog4.db")
             try:

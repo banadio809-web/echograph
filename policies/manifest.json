@@ -1,0 +1,90 @@
+{
+  "schema_version": "1.0.0",
+  "policies": {
+    "wordfence-normal": {
+      "file": "policies/wordfence-normal.json",
+      "schema": "schema/policies/eligibility_policy.schema.json",
+      "loader": "cog2_eligibility.policy_loader:load_policy_bundle"
+    },
+    "wordfence-slowdown": {
+      "file": "policies/wordfence-slowdown.json",
+      "schema": "schema/policies/eligibility_policy.schema.json",
+      "loader": "cog2_eligibility.policy_loader:load_policy_bundle"
+    },
+    "patchstack-standard": {
+      "file": "policies/patchstack-standard.json",
+      "schema": "schema/policies/eligibility_policy.schema.json",
+      "loader": "cog2_eligibility.policy_loader:load_policy_bundle"
+    },
+    "patchstack-mvdp": {
+      "file": "policies/patchstack-mvdp.json",
+      "schema": "schema/policies/eligibility_policy.schema.json",
+      "loader": "cog2_eligibility.policy_loader:load_policy_bundle"
+    },
+    "own-bounty": {
+      "file": "policies/own-bounty.json",
+      "schema": "schema/policies/own_bounty.schema.json",
+      "loader": "cog2_eligibility.policy_loader:load_policy_bundle"
+    },
+    "automattic-prefixes": {
+      "file": "policies/automattic-prefixes.json",
+      "schema": "schema/policies/automattic_prefixes.schema.json",
+      "loader": "cog2_eligibility.policy_loader:load_policy_bundle"
+    },
+    "npm-scope-v2-stub": {
+      "file": "policies/npm-scope-v2-stub.json",
+      "schema": "schema/policies/npm_stub.schema.json",
+      "loader": "cog2_eligibility.policy_loader:load_policy_bundle"
+    },
+    "patchstack-npm-packages": {
+      "file": "policies/patchstack-npm-packages-2026-12-01.json",
+      "schema": "schema/policies/npm_packages.schema.json",
+      "loader": "npm_leg.scope:load_npm_scope"
+    },
+    "mvdp-index": {
+      "file": "policies/mvdp-index.json",
+      "schema": "schema/policies/mvdp_index.schema.json",
+      "loader": "cog2_eligibility.policy_loader:load_mvdp_cache"
+    },
+    "echograph/sources": {
+      "file": "policies/echograph/sources.json",
+      "schema": "schema/policies/sources.schema.json",
+      "loader": "policies.loader:load_echograph_policies"
+    },
+    "echograph/sanitizers": {
+      "file": "policies/echograph/sanitizers.json",
+      "schema": "schema/policies/sanitizers.schema.json",
+      "loader": "policies.loader:load_echograph_policies"
+    },
+    "echograph/sinks": {
+      "file": "policies/echograph/sinks.json",
+      "schema": "schema/policies/sinks.schema.json",
+      "loader": "policies.loader:load_echograph_policies"
+    },
+    "echograph/scope_sinks": {
+      "file": "policies/echograph/scope_sinks.json",
+      "schema": "schema/policies/scope_sinks.schema.json",
+      "loader": "policies.loader:load_echograph_policies"
+    },
+    "echograph/guard_models": {
+      "file": "policies/echograph/guard_models.json",
+      "schema": "schema/policies/guard_models.schema.json",
+      "loader": "policies.loader:load_echograph_policies"
+    },
+    "echograph/payload_families": {
+      "file": "policies/echograph/payload_families.json",
+      "schema": "schema/policies/payload_families.schema.json",
+      "loader": "policies.loader:load_echograph_policies"
+    },
+    "echograph/pattern_policies": {
+      "file": "policies/echograph/pattern_policies.json",
+      "schema": "schema/policies/pattern_policies.schema.json",
+      "loader": "policies.loader:load_echograph_policies"
+    },
+    "echograph/taint_lattice": {
+      "file": "policies/echograph/taint_lattice.json",
+      "schema": "schema/policies/taint_lattice.schema.json",
+      "loader": "policies.loader:load_echograph_policies"
+    }
+  }
+}

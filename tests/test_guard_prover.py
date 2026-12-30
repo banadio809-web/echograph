@@ -149,10 +149,13 @@ def test_prover_is_deterministic_and_validation_rejects_malformed() -> None:
         raise AssertionError("malformed proof accepted")
 
 
-def test_feature_flag_defaults_off(monkeypatch) -> None:
+def test_feature_flag_defaults_on(monkeypatch) -> None:
+    # Default ON (kill-path prover); explicit opt-out via =0.
     from cog4_gates.guard_prover import FLAG_ENV
 
     monkeypatch.delenv(FLAG_ENV, raising=False)
+    assert feature_enabled() is True
+    monkeypatch.setenv(FLAG_ENV, "0")
     assert feature_enabled() is False
     monkeypatch.setenv(FLAG_ENV, "1")
     assert feature_enabled() is True

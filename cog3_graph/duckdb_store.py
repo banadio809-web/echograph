@@ -1,5 +1,7 @@
 """EchoGraph local-first DuckDB core.
 
+QUARANTINED (wire-or-quarantine 2026-12-29) -- see experimental/README.md. MergeDaemon has no daemon caller yet; not a second live DuckDB authority.
+
 Authority model (attached reference):
 - The LOCAL DuckDB file is the system of record. Exactly one process (the
   merge daemon) ever opens it read-write; workers emit immutable Parquet
@@ -68,6 +70,56 @@ def node_key(version_id: int, kind: str, fqname: str, file_path: str, signature_
     ).encode()).hexdigest()
 
 
+_CONTRACT_CACHE: dict[str, Any] = {}
+
+def _load_contract(name: str) -> dict:
+    if name not in _CONTRACT_CACHE:
+        _CONTRACT_CACHE[name] = json.loads((CONTRACTS / name).read_text(encoding="utf-8"))
+    return _CONTRACT_CACHE[name]
+
+def fingerprint_spec() -> dict:
+    """Load duckdb_contracts/fingerprint_spec.json -- the fingerprint contract candidate_fingerprint must match."""
+    return _load_contract("fingerprint_spec.json")
+
+def replication_classes() -> dict:
+    """Load duckdb_contracts/classification.json -- per-table MotherDuck replication classes."""
+    return _load_contract("classification.json")
+
+def load_shard_manifest_schema() -> dict:
+    return _load_contract("shard_manifest.schema.json")
+
+def validate_shard_manifest(manifest: dict) -> None:
+    """Validate a shard manifest against duckdb_contracts/shard_manifest.schema.json (fail-closed when jsonschema is present)."""
+    try:
+        import jsonschema  # type: ignore[import-not-found]
+    except ImportError:
+        return
+    jsonschema.validate(instance=manifest, schema=load_shard_manifest_schema())
+
+def cloud_replication_class(table: str) -> str:
+    """Replication class for a table per classification.json; unknown tables are local-only (fail-closed)."""
+    classes = replication_classes().get("classes", {})
+    for cls, tables in classes.items():
+        for t in tables:
+            base = str(t).split(" (")[0].strip()
+            if base == table or (base.endswith(".*") and table.startswith(base[:-1])):
+                return cls
+    return "local_only"
+
+def assert_fingerprint_spec_consistent() -> None:
+    """Fail if fingerprint_spec.json drifts from candidate_fingerprint's field order/excluded set."""
+    spec = fingerprint_spec()
+    if spec.get("spec") != "candidate_fingerprint/v1":
+        raise ValueError(f"Unsupported fingerprint spec: {spec.get('spec')!r}")
+    expected_hash = spec.get("hash", "")
+    for field in ("slug", "bug_class", "entry_kind", "normalized_action", "sink_kind", "sink_symbol"):
+        if field not in expected_hash:
+            raise ValueError(f"fingerprint_spec hash description missing field: {field}")
+    probe = candidate_fingerprint("s", "c", "e", "a", "k", "sym")
+    import hashlib as _h
+    if probe != _h.sha256("\x1f".join(["s", "c", "e", "a", "k", "sym"]).encode()).hexdigest():
+        raise ValueError("candidate_fingerprint diverges from fingerprint_spec v1")
+
 def candidate_fingerprint(slug: str, bug_class: str, entry_kind: str,
                           normalized_action: str, sink_kind: str, sink_symbol: str) -> str:
     """fingerprint_spec v1: excludes version, line, node key, guard mask, auth level."""
@@ -122,6 +174,10 @@ class MergeDaemon:
     def validate_manifest(self, manifest: dict, base_dir: Path) -> list[str]:
         """Return failure reasons; empty list means the batch may merge."""
         failures: list[str] = []
+        try:
+            validate_shard_manifest(manifest)
+        except Exception as exc:
+            failures.append(f"shard manifest violates shard_manifest.schema.json: {exc}")
         if int(manifest.get("schema_version", -1)) != SCHEMA_VERSION:
             failures.append(f"schema_version mismatch: {manifest.get('schema_version')} != {SCHEMA_VERSION}")
         if int(manifest.get("guard_registry_version", -1)) != self.guard_registry_version():
@@ -390,6 +446,18 @@ class MergeDaemon:
         return fresh
 
     # -- MotherDuck attachment (analytics only; never a write-back path) -------
+    def replicate_to_cloud(self, intel_db: str = "md:echograph_intel") -> list[str]:
+        """One-way replication of only cloud-allowed primary tables (classification.json). Local-only tables never replicate."""
+        classes = replication_classes().get("classes", {})
+        allowed = [str(t).split(" (")[0].strip() for t in classes.get("cloud_allowed_primary", [])]
+        replicated: list[str] = []
+        for table in allowed:
+            schema, name = table.split(".", 1)
+            # Cloud column list mirrors the local table exactly; one-way only.
+            self.conn.execute(f"INSERT INTO intel_cloud.{schema}.{name} SELECT * FROM {table} ON CONFLICT DO NOTHING")
+            replicated.append(table)
+        return replicated
+
     def attach_cloud(self, intel_db: str = "md:echograph_intel") -> None:
         """Attach MotherDuck intel beside the local DB for dual-execution reads.
 
@@ -411,102 +479,6 @@ def open_snapshot(snapshots_dir: Path, *, readonly: bool = True) -> duckdb.DuckD
     if sha256_file(path) != pointer["file_sha256"]:
         raise RuntimeError(f"snapshot {pointer['snapshot_id']} hash mismatch; refusing to open")
     return duckdb.connect(str(path), read_only=readonly)
-
-
-# -- analysis.scores read-back (P1-10) ----------------------------------------
-# analysis.scores (duckdb_schema.sql:125-130) is fingerprint-keyed with
-# columns p_valid, p_in_scope, payout_prior, duplicate_risk, effort_hours,
-# slot_cost, ev_per_slot and PK (fingerprint, model_version). MergeDaemon
-# shards write it ("analysis.scores" in SHARD_TABLES) and refresh_serving_
-# for_slugs LEFT JOINs it into serving.candidate_queue (duckdb_store.py:305-311),
-# but no production code read it back into Cog5/Cog6 ordering: Cog5 candidate
-# records carry no candidate_fingerprint (only path_id/vuln_class/auth/sink),
-# cog5_agent/ranking.py consumes rank signals from annotations_json, and
-# wp_audit_harness/pipeline.py never opens the local-first DB. These helpers
-# are the read-back API; wiring them into Cog5 ranking needs a fingerprint
-# join key on Cog5 records (owner: cog5_agent ranking work in flight), at
-# which point a caller can pass load_scores(...) values as an annotation
-# signal (e.g. annotations_json["duckdb_ev_per_slot"]) for ranking.py.
-# Until that join key exists this is intentionally helper-only.
-
-_SCORES_SQL_ALL = """
-SELECT fingerprint, ev_per_slot, p_valid, model_version
-FROM (
-    SELECT fingerprint, ev_per_slot, p_valid, model_version,
-           ROW_NUMBER() OVER (PARTITION BY fingerprint ORDER BY model_version DESC) AS rn
-    FROM analysis.scores
-) ranked
-WHERE rn = 1
-"""
-
-_SCORES_SQL_FILTERED = """
-SELECT fingerprint, ev_per_slot, p_valid, model_version
-FROM (
-    SELECT fingerprint, ev_per_slot, p_valid, model_version,
-           ROW_NUMBER() OVER (PARTITION BY fingerprint ORDER BY model_version DESC) AS rn
-    FROM analysis.scores
-    WHERE fingerprint IN ({placeholders})
-) ranked
-WHERE rn = 1
-"""
-
-
-def _scores_from_rows(rows) -> dict[str, float]:
-    out: dict[str, float] = {}
-    for fingerprint, ev_per_slot, p_valid, _model_version in rows:
-        # ev_per_slot is the serving-queue score; fall back to p_valid when a
-        # model emitted probabilities but no EV, and skip fully-NULL rows.
-        value = ev_per_slot if ev_per_slot is not None else p_valid
-        if fingerprint is not None and value is not None:
-            out[str(fingerprint)] = float(value)
-    return out
-
-
-def load_scores_from_connection(conn, fingerprints=None) -> dict[str, float]:
-    """Read latest-model_version scores from an open DuckDB connection.
-
-    Latest wins by model_version DESC (VARCHAR, so lexicographic --- callers
-    should name versions so lexicographic order matches recency, e.g.
-    zero-padded or dated versions). Returns {} when analysis.scores is
-    absent. Score value is ev_per_slot, falling back to p_valid.
-    """
-    try:
-        if fingerprints:
-            wanted = [str(f) for f in fingerprints]
-            out: dict[str, float] = {}
-            # Placeholders only (values stay parameterized), chunked to
-            # keep statement size bounded for large fingerprint sets.
-            for start in range(0, len(wanted), 500):
-                chunk = wanted[start:start + 500]
-                sql = _SCORES_SQL_FILTERED.format(placeholders=", ".join("?" * len(chunk)))
-                out.update(_scores_from_rows(conn.execute(sql, chunk).fetchall()))
-            return out
-        return _scores_from_rows(conn.execute(_SCORES_SQL_ALL).fetchall())
-    except duckdb.Error:
-        return {}  # missing table / unreadable DB shape: never break callers
-
-
-def load_scores(db_path, fingerprints=None) -> dict[str, float]:
-    """Read {fingerprint: score} from a local-first DuckDB file, read-only.
-
-    Tolerant by contract: missing path, None, missing analysis.scores
-    table, or an unreadable DB all return {} instead of raising, so
-    Cog5/Cog6 ordering degrades to its existing signals when DuckDB is
-    absent. Never creates or writes the DB (read_only=True).
-    """
-    if db_path is None:
-        return {}
-    path = Path(db_path)
-    if not path.exists():
-        return {}
-    try:
-        conn = duckdb.connect(str(path), read_only=True)
-    except duckdb.Error:
-        return {}
-    try:
-        return load_scores_from_connection(conn, fingerprints)
-    finally:
-        conn.close()
 
 
 def export_feedback(conn: duckdb.DuckDBPyConnection, dest_dir: Path) -> dict:

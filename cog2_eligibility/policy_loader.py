@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime, timezone
 from pathlib import Path
+from functools import cached_property
 from typing import Any
 
 
@@ -26,14 +28,24 @@ class MvdpCacheState:
 
     def lookup_slug(self, slug: str) -> str:
         """Return mvdp_status enum value for a normalized plugin slug."""
-        if self.status != "OK":
-            return self.status
-        return "LISTED" if slug.strip().lower() in self.slugs else "UNLISTED"
+        if self.status == "OK":
+            return "LISTED" if slug.strip().lower() in self.slugs else "UNLISTED"
+        if self.status == "STALE":
+            # Preserve the last-known fact without granting eligibility.
+            return "STALE_LISTED" if slug.strip().lower() in self.slugs else "STALE"
+        return self.status
 
 
 @dataclass(frozen=True)
 class PolicyBundle:
-    """Loaded policy bundle pinned to an explicit evaluation date."""
+    """Loaded policy bundle pinned to an explicit evaluation date.
+
+    The policy dicts inside a bundle are immutable-by-convention:
+    ``policy_version`` is a cached_property over them, so mutating a dict
+    in place after first access leaves the cached version stale (no error).
+    Use ``dataclasses.replace(bundle, ...)`` to change a bundle — that
+    creates a fresh instance whose version recomputes once, then caches.
+    """
 
     as_of: date
     wordfence_active: dict[str, Any]
@@ -47,7 +59,7 @@ class PolicyBundle:
     mvdp_cache: MvdpCacheState
     npm_stub: dict[str, Any] | None = None
 
-    @property
+    @cached_property
     def policy_version(self) -> str:
         wf_id = self.wordfence_active.get("policy_id", "wf")
         wf_ver = self.wordfence_active.get("version", "unknown")
@@ -215,21 +227,26 @@ def load_mvdp_cache(
         )
 
     age_days = (as_of - updated_date).days
-    if age_days > max_age_days:
-        return MvdpCacheState(
-            status="STALE",
-            slugs=frozenset(),
-            updated_at=updated_date,
-            age_days=age_days,
-            warning=(
-                f"MVDP_CACHE_FAIL_CLOSED: cache is {age_days}d old "
-                f"(> {max_age_days}d TTL); assuming NO mVDP eligibility."
-            ),
-        )
-
     normalized_slugs = frozenset(
         s.strip().lower() for s in slugs_raw if s.strip()
     )
+    if age_days > max_age_days:
+        # Stale != absent: keep last-known slugs so evaluators can tell
+        # listed-in-stale-cache from never-listed and route via REVIEW
+        # instead of silently PARK-ing everything (offline cliff).
+        # Stale listings are never auto-eligible (lookup -> STALE_LISTED).
+        return MvdpCacheState(
+            status="STALE",
+            slugs=normalized_slugs,
+            updated_at=updated_date,
+            age_days=age_days,
+            warning=(
+                f"MVDP_CACHE_STALE: cache is {age_days}d old "
+                f"(> {max_age_days}d TTL); last-known listings kept for "
+                "provenance but NOT auto-eligible -- refresh mVDP index."
+            ),
+        )
+
     return MvdpCacheState(
         status="OK",
         slugs=normalized_slugs,
@@ -257,14 +274,96 @@ def select_wordfence_window(
     return wordfence_normal, "wordfence-normal"
 
 
+_BUNDLE_FILES = (
+    "wordfence-normal.json", "wordfence-slowdown.json",
+    "patchstack-standard.json", "patchstack-mvdp.json",
+    "own-bounty.json", "automattic-prefixes.json", "npm-scope-v2-stub.json",
+)
+
+_BUNDLE_CACHE: dict[tuple, PolicyBundle] = {}
+
+
+def _file_stamp_sha(path: Path) -> tuple:
+    try:
+        st = path.stat()
+        sha = hashlib.sha256(path.read_bytes()).hexdigest()
+        return (st.st_mtime_ns, st.st_size, sha)
+    except OSError:
+        return (None, None, None)
+
+
+def _copy_bundle(bundle: PolicyBundle) -> PolicyBundle:
+    return replace(
+        bundle,
+        wordfence_active=copy.deepcopy(bundle.wordfence_active),
+        wordfence_normal=copy.deepcopy(bundle.wordfence_normal),
+        wordfence_slowdown=copy.deepcopy(bundle.wordfence_slowdown),
+        patchstack_standard=copy.deepcopy(bundle.patchstack_standard),
+        patchstack_mvdp=copy.deepcopy(bundle.patchstack_mvdp),
+        own_bounty=copy.deepcopy(bundle.own_bounty),
+        automattic=copy.deepcopy(bundle.automattic),
+        npm_stub=copy.deepcopy(bundle.npm_stub),
+    )
+
+
+def clear_policy_bundle_cache() -> None:
+    _BUNDLE_CACHE.clear()
+
+
 def load_policy_bundle(
     policy_dir: Path | str,
     as_of: date | None = None,
     mvdp_index_path: Path | str | None = None,
 ) -> PolicyBundle:
-    """Load all declarative policy JSON files from ``policy_dir``."""
+    """Cached wrapper (S8 step 3): stamp+hash-keyed per (dir, as_of, mvdp path).
+
+    Returns a deep-copied bundle so callers may mutate policy dicts
+    without poisoning the cached pristine copy; any file edit changes
+    the key and reloads.
+    """
     base = Path(policy_dir)
     eval_date = as_of or date.today()
+    cache_path = (
+        Path(mvdp_index_path) if mvdp_index_path is not None
+        else base / "mvdp-index.json"
+    )
+    files_key = tuple(_file_stamp_sha(base / name) for name in _BUNDLE_FILES)
+    key = (str(base.resolve()), eval_date.isoformat(), str(cache_path.resolve())
+           if cache_path.is_file() else str(cache_path),
+           _file_stamp_sha(cache_path), files_key)
+    cached = _BUNDLE_CACHE.get(key)
+    if cached is not None:
+        return _copy_bundle(cached)
+    bundle = _load_policy_bundle_uncached(policy_dir, as_of, mvdp_index_path)
+    _BUNDLE_CACHE[key] = _copy_bundle(bundle)
+    return bundle
+
+
+def _load_policy_bundle_uncached(
+    policy_dir: Path | str,
+    as_of: date | None = None,
+    mvdp_index_path: Path | str | None = None,
+) -> PolicyBundle:
+    """Load all declarative policy JSON files from ``policy_dir``.
+
+    Every file is schema-validated fail-closed through the single policy
+    plane (policies/manifest.json + schema/policies/*.schema.json): a
+    typo'd key or missing required key raises PolicyLoadError instead of
+    being silently ignored.
+    """
+    base = Path(policy_dir)
+    eval_date = as_of or date.today()
+    from policies.loader import PolicyValidationError as _PlanePolicyValidationError
+    from policies.loader import load_policy as _plane_load_policy
+    _eligibility = ("wordfence-normal", "wordfence-slowdown",
+                    "patchstack-standard", "patchstack-mvdp")
+    try:
+        for _name in _eligibility:
+            _plane_load_policy(_name, policies_dir=base)
+        for _name in ("own-bounty", "automattic-prefixes"):
+            _plane_load_policy(_name, policies_dir=base)
+    except _PlanePolicyValidationError as exc:
+        raise PolicyLoadError(str(exc)) from exc
 
     wf_normal = _read_json_object(
         base / "wordfence-normal.json", "wordfence-normal"
@@ -300,6 +399,10 @@ def load_policy_bundle(
     npm_stub_path = base / "npm-scope-v2-stub.json"
     npm_stub: dict[str, Any] | None = None
     if npm_stub_path.is_file():
+        try:
+            _plane_load_policy("npm-scope-v2-stub", policies_dir=base)
+        except _PlanePolicyValidationError as exc:
+            raise PolicyLoadError(str(exc)) from exc
         npm_stub = _read_json_object(npm_stub_path, "npm-scope-v2-stub")
 
     return PolicyBundle(

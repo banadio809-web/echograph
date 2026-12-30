@@ -1,0 +1,292 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>EchoGraph — Control Panel</title>
+<link rel="stylesheet" href="styles.css"/>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='4' fill='%232dd4bf'/%3E%3Ccircle cx='16' cy='16' r='9' fill='none' stroke='%232dd4bf' stroke-width='2'/%3E%3Ccircle cx='16' cy='16' r='14' fill='none' stroke='%232dd4bf' stroke-width='2' opacity='.5'/%3E%3C/svg%3E"/>
+</head>
+<body>
+<div class="bg" aria-hidden="true"><div class="grid"></div><div class="glow g1"></div><div class="glow g2"></div><canvas id="sonarBg"></canvas></div>
+
+<!-- SIGN IN -->
+<section id="authView" class="auth-wrap">
+  <div class="auth-card">
+    <div class="brand"><div class="logo">◉</div><div><h1>EchoGraph</h1><p>CONTROL PANEL</p></div></div>
+    <div class="sonar-mini"><span></span><span></span><span></span><b></b></div>
+    <h2>Connect to EchoGraph</h2>
+    <p class="muted">Cog 1—6 defensive WordPress auditing — intake, graph, gates, triage &amp; export. Offline-first, evidence-first.</p>
+    <p class="tiny" id="authModeNote">Checking backend auth…</p>
+    <form id="loginForm">
+      <label>API base URL <input id="loginApiUrl" type="url" placeholder="https://your-render-service.onrender.com (blank = this origin / local)"/></label>
+      <label>ECHOGRAPH_API_TOKEN <input id="loginToken" type="password" autocomplete="off" placeholder="Only needed when the backend requires auth"/></label>
+      <button class="primary big" type="submit">Enter control panel →</button>
+    </form>
+    <div class="row between small"><span class="tiny" id="authNote">The token is sent as the <code>x-token</code> header and kept only in this tab's sessionStorage. There is no email/password account — the backend token is the only credential.</span><a href="#" id="demoLink">Demo shell (no backend, simulated scans)</a></div>
+    <div class="pipeline-strip" id="authPipeline"></div>
+  </div>
+  <aside class="auth-side">
+    <h3>PIPELINE AT A GLANCE</h3>
+    <div id="authStats"></div>
+    <p class="tiny">Static analysis is evidence, not proof. Unknown / stale evidence stays unresolved — never auto-promoted.</p>
+  </aside>
+</section>
+
+<!-- APP -->
+<section id="appView" class="app hidden">
+  <header class="topbar">
+    <div class="brand smallbrand"><div class="logo">◉</div><div><strong>EchoGraph</strong><span>CONTROL PANEL</span></div></div>
+    <nav class="tabs" id="tabs">
+      <button data-view="dashboard" class="active" data-tip="Overview: KPIs, pipeline state, severity chart and coverage caveats for your recent scans.">⬢ Dashboard</button>
+      <button data-view="newscan" data-tip="Build a scan: pick a target, choose engines (PHPStan, Psalm, OpenGrep, Semgrep, EchoGraph…) and what each looks for, then run it.">＋ New scan</button>
+      <button data-view="watch" data-tip="Live view of a running scan: each Cog lights up, events stream in, findings appear as gates produce them.">◎ Watch live <i id="liveDot" class="dot hidden"></i></button>
+      <button data-view="scans" data-tip="Full history of every scan with mode, status, finding counts and timestamps. Click Watch to revisit one.">≣ Scans</button>
+      <button data-view="trove" data-tip="The Vault: a storage trove keeping every scan — findings, survivors, kills, receipts and artifacts — with per-scan graphs and version diffing.">🗄 Vault</button>
+      <button data-view="settings" data-tip="Connect the real backend (Render URL + token), test its health, or clear demo data stored in this browser.">⚙ Settings</button>
+    </nav>
+    <div class="top-right">
+      <div class="health" id="healthPill" title="Backend health"><i></i><span id="healthText">Demo mode</span></div>
+      <div class="avatar" id="avatar" title="Operator">OP</div>
+      <button id="logoutBtn" class="ghost">Sign out</button>
+    </div>
+  </header>
+
+  <!-- DASHBOARD -->
+  <main id="view-dashboard" class="view">
+    <div class="hero">
+      <div><p class="eyebrow">SITUATION · LIVE</p><h2 id="greeting">Good evening, Operator</h2><p class="muted" id="heroSub">The harness is idle and ready. Queue a scan to light up the pipeline.</p></div>
+      <button class="primary big" data-goto="newscan">＋ Launch a scan</button>
+    </div>
+    <div class="kpis" id="kpis"></div>
+    <div class="grid2">
+      <div class="card"><div class="card-h"><h3>Pipeline — Cog 1 → 6 <span class="info-dot" tabindex="0" data-tip="Intake → Eligibility → Graph → Gates → Triage → Export. A stage only advances when its evidence is sealed; unknowns stay parked for a human.">i</span></h3><span class="badge" id="pipeBadge">IDLE</span></div><div id="pipeline"></div></div>
+      <div class="card"><div class="card-h"><h3>Findings by severity <span class="info-dot" tabindex="0" data-tip="Counts after Cog 4 gate receipts and cross-engine dedupe: one OPEN primary per sink site, other engines listed as MERGED — never double-counted.">i</span></h3><span class="muted small">gate receipts · OPEN / MERGED</span></div><div class="chart-wrap"><canvas id="sevChart"></canvas></div><div id="sevLegend" class="legend"></div></div>
+    </div>
+    <div class="grid2">
+      <div class="card"><div class="card-h"><h3>Recent activity</h3><button class="ghost small" data-goto="scans">View all</button></div><div id="recentList"></div></div>
+      <div class="card"><div class="card-h"><h3>Coverage &amp; caveats <span class="info-dot" tabindex="0" data-tip="Honest gaps: unparsed files, disabled engines, parked unknowns. Static analysis is evidence, not proof — review paths and source context yourself.">i</span></h3><span class="badge warn">REVIEW REQUIRED</span></div><div id="coverageList"></div></div>
+    </div>
+  </main>
+
+  <!-- NEW SCAN -->
+  <main id="view-newscan" class="view hidden">
+    <p class="eyebrow">CUSTOMIZE · TARGET · RUN</p><h2 class="page-title">New scan</h2>
+
+    <div class="presets" id="presets">
+      <button type="button" class="preset" data-preset="quick" data-tip="Fastest pass: builtin gates only, stops after Cog 4 (kill gates). No triage, no export packet. Best for a quick sanity screen.">⚡ Quick scanner alone<span>Builtin only · stops at Cog 4 · fastest</span></button>
+      <button type="button" class="preset active" data-preset="full" data-tip="Everything on: builtin + CPG + PHP worker + EchoGraph + Psalm + OpenGrep + PHPStan through to Cog 6 SARIF/JSONL export. Thorough, slower.">✦ All engines<span>Full audit · Cog 1→6 · deepest</span></button>
+      <button type="button" class="preset" data-preset="custom" data-tip="You pick: flip each engine on/off below and choose what each one looks for. The command preview updates live.">🎚 Custom<span>Hand-pick engines &amp; focus</span></button>
+    </div>
+
+    <form id="scanForm" class="scan-grid">
+      <div class="card">
+        <h3>1 · Target <span class="info-dot" tabindex="0" data-tip="What to audit. Directory = unpacked plugin folder. ZIP = packaged plugin file. Repo path = a checkout with several plugins (batch). The harness never probes live sites — it only reads this local source.">i</span></h3>
+        <div class="seg" id="targetSeg"><button type="button" data-t="plugin-dir" class="active">Plugin directory</button><button type="button" data-t="plugin-zip">Plugin ZIP</button><button type="button" data-t="repo">Repo path</button></div>
+        <label>Target path <input id="fTarget" value="C:\\path\\to\\plugin" required/></label>
+        <label>Output directory <span class="info-dot" tabindex="0" data-tip="Where receipts, findings (JSONL/SARIF) and any packet drafts are written. Use a fresh folder per run — completed graph shards are immutable, so reusing a folder can serve stale evidence.">i</span> <input id="fOut" value=".\\wp_audit_out\\run-001"/></label>
+
+        <p class="section-tag">SCAN MODE PRESET <span class="info-dot" tabindex="0" data-tip="A preset is a bundle: which engines run, which vulnerability classes are in scope, token budget and how much source context is kept. Picking a preset below the Quick/All buttons sets the engine switches for you — you can still fine-tune them.">i</span></p>
+        <label>Mode <select id="fMode">
+          <option value="">Custom — engine toggles below apply</option>
+          <option value="full" selected>Full — all classes, all engines</option>
+          <option value="quick">Quick — builtin only, stops at Cog 4</option>
+          <option value="decjan">Dec–Jan high-threat window (Wordfence classes only)</option>
+          <option value="rest-api">REST API endpoints only</option>
+          <option value="ajax">AJAX handlers only</option>
+          <option value="shortcode">Shortcodes only</option>
+          <option value="file-ops">File operations (upload / read / delete)</option>
+          <option value="database">$wpdb &amp; database layer</option>
+          <option value="auth">Auth &amp; privilege escalation</option>
+          <option value="xss">Cross-site scripting (XSS)</option>
+          <option value="deserialization">Deserialization / object injection</option>
+        </select></label>
+        <p class="help" id="modeHelp"></p>
+
+        <div class="section-tag">RUN OPTIONS</div>
+        <div class="checks">
+          <label class="check"><input type="checkbox" id="fOffline" checked/> <span><b>--offline</b> — never touch the network or live sites <span class="info-dot" tabindex="0" data-tip="Recommended. The harness audits local source only. Turning this off is only for the separate, opt-in runtime lab — never for probing real sites.">i</span></span></label>
+          <label class="check"><input type="checkbox" id="fDedupe" checked/> <span>Dedupe sink sites <span class="info-dot" tabindex="0" data-tip="If several engines flag the same line (same sink), it is kept once as the OPEN primary finding with the others recorded as MERGED corroboration — so counts never double-count.">i</span></span></label>
+          <label class="check"><input type="checkbox" id="fProvenance" checked/> <span>Record provenance &amp; gate receipts <span class="info-dot" tabindex="0" data-tip="Every run seals who/what produced each artifact. Receipts are how a reviewer later verifies a finding is real and reproducible.">i</span></span></label>
+        </div>
+      </div>
+
+      <div>
+        <div class="card">
+          <h3>2 · Engines <span class="info-dot" tabindex="0" data-tip="Each engine is an independent analyzer. Switch one on, then tap focus chips to tell it what to look for. Individual flags always override the mode preset. Findings from every engine still pass through the same Cog 4 gates.">i</span></h3>
+          <p class="help">Engine toggles take effect in <b>Custom</b> mode (or they are overridden by the scan-mode preset). The focus shortcuts below set the real scan mode — there are no per-engine rule chips, because the CLI has no such input.</p>
+          <p class="section-tag">FOCUS SHORTCUTS → SCAN MODE</p>
+          <div class="focus-chips" id="focusChips"></div>
+          <div id="engineList"></div>
+        </div>
+
+        <div class="card">
+          <h3>3 · Gates &amp; scope</h3>
+          <label>Stop after stage <span class="info-dot" tabindex="0" data-tip="Cog 1 intake → 2 eligibility → 3 graph → 4 gates (kill/canonical) → 5 triage → 6 export. Stopping at Cog 4 is the fast screening path (what Quick uses); Cog 6 produces the full SARIF/JSONL packet.">i</span>
+            <select id="fStop"><option>cog6 (full export)</option><option>cog5</option><option>cog4 (gates only — fast)</option><option>cog3</option><option>cog1</option></select></label>
+          <label>Eligibility policy <span class="info-dot" tabindex="0" data-tip="Cog 2 rules that decide whether a plugin/class is in scope for the program at all. Strict = fail-closed (anything unclear is out). Lenient = keep borderline items in the review queue instead of dropping them.">i</span>
+            <select><option>policies/ — default program</option><option>strict (fail-closed)</option><option>lenient (review queue)</option></select></label>
+          <label>Triage mode <span class="info-dot" tabindex="0" data-tip="Mock = dry-run placeholder, must never be treated as confirmed evidence. Real = only claims a finding when eligibility + dedupe evidence actually supports it; unknowns stay parked for a human.">i</span>
+            <select id="fTriage"><option value="real" selected>Real — CLI default, fail-closed (recommended)</option><option value="adapter">Adapter — pattern triage</option><option value="mock">Mock (dry run only — never findings)</option></select></label>
+          <label>Max plugins (batch) <input type="number" id="fMax" value="25" min="1"/></label>
+          <div class="checks">
+            <label class="check"><input type="checkbox"/> <span>Runtime lab (opt-in, disposable Docker only) <span class="info-dot" tabindex="0" data-tip="A separate facility that executes selected plugin code in a throwaway local Docker sandbox to observe behavior. Never part of a normal static audit — disposable fixtures only.">i</span></span></label>
+          </div>
+        </div>
+
+        <div class="card accent">
+          <h3>Command preview</h3>
+          <pre id="cmdPreview" class="cmd"></pre>
+          <p class="tiny">Demo mode simulates this run. With the backend connected it POSTs to <code>/api/scans</code> and streams <code>/ws/scans/{id}</code>. Individual engine flags override the mode preset.</p>
+          <button class="primary big" type="submit">▶ Run scan &amp; watch live</button>
+        </div>
+      </div>
+    </form>
+  </main>
+  <!-- WATCH -->
+  <main id="view-watch" class="view hidden">
+    <div class="row between"><div><p class="eyebrow">LIVE · STREAMING</p><h2 class="page-title" id="watchTitle">No active scan</h2><p class="muted" id="watchSub">Start a scan and watch each cog light up as evidence flows through.</p></div><span class="badge" id="watchBadge">IDLE</span></div>
+    <div class="card"><div id="watchPipeline"></div><div class="progress"><i id="progBar"></i></div><div class="row between small muted"><span id="progLabel">0%</span><span id="elapsed">00:00</span></div><div id="degradedBanner" class="banner degraded hidden"></div></div>
+    <div class="grid2">
+      <div class="card"><div class="card-h"><h3 data-tip="x">Event stream</h3><button class="ghost small" id="clearLog">Clear</button></div><div id="eventLog" class="log"></div></div>
+      <div class="card"><div class="card-h"><h3>Findings emerging</h3><span class="badge" id="findCount">0</span></div><div id="watchFindings"></div></div>
+    </div>
+  </main>
+
+  <!-- SCANS -->
+  <main id="view-scans" class="view hidden">
+    <p class="eyebrow">HISTORY · RECEIPTS</p><h2 class="page-title">Scans</h2>
+    <div class="card"><div class="row gap"><input id="scanSearch" placeholder="Search target, mode, status…"/><select id="scanFilter"><option value="">All statuses</option><option>completed</option><option>completed_partial</option><option>running</option><option>failed</option></select><button class="ghost" id="exportBtn">Export JSON</button></div><div id="scanTableWrap"></div></div>
+  </main>
+
+  <!-- TROVE / VAULT -->
+  <main id="view-trove" class="view hidden">
+    <p class="eyebrow">STORAGE TROVE · EVERYTHING KEPT</p><h2 class="page-title">The Vault</h2>
+    <p class="help" style="max-width:780px">Every scan's findings, survivors (paths that survived Cog 4 gates), kills, receipts and artifacts — kept, indexed and searchable. Pick a scan to see its graphs, then compare two versions of the same plugin to diff what changed. <span class="info-dot" tabindex="0" data-tip="Real-mode scans write here via the backend (JSONL index + artifact files under the trove folder). Demo-mode scans are also stored, in this browser, so the Vault works offline. Survivors = candidate paths still OPEN after Cog 4 — they are evidence needing human review, never auto-confirmed findings.">i</span></p>
+
+    <div class="kpis" id="troveKpis"></div>
+
+    <div class="grid2">
+      <div class="card">
+        <div class="card-h"><h3>Scans in the trove</h3><span class="badge" id="troveCount">0</span></div>
+        <div class="row gap"><input id="troveSearch" placeholder="Search target, slug, version, status…"/><select id="troveFilter"><option value="">All statuses</option><option>completed</option><option>completed_partial</option><option>failed</option></select><label class="check"><input type="checkbox" id="troveShowDemo"/> Show demo scans</label></div>
+        <div id="troveList"></div>
+      </div>
+      <div class="card">
+        <div class="card-h"><h3 id="scanDetailTitle">Scan detail &amp; graphs</h3><span class="badge" id="scanDetailBadge">—</span></div>
+        <div id="scanDetail"><p class="muted">Select a scan on the left to see its charts, findings and artifacts.</p></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-h"><h3>Version diff <span class="info-dot" tabindex="0" data-tip="Compare two scans of the same plugin slug at different versions. NEW = open paths that appeared, FIXED = open paths gone, SHARED = still open in both. Best run on the same scan mode (e.g. quick vs quick) for a clean comparison.">i</span></h3><span class="badge">DIFF</span></div>
+      <div class="row gap" style="flex-wrap:wrap">
+        <label style="flex:1;min-width:200px;margin:0">Older scan <select id="diffA"></select></label>
+        <span style="align-self:center;color:var(--mut)">→</span>
+        <label style="flex:1;min-width:200px;margin:0">Newer scan <select id="diffB"></select></label>
+        <button class="primary" id="diffBtn" style="align-self:flex-end">Compare versions</button>
+      </div>
+      <div id="diffOut"><p class="muted">Pick two scans (ideally different versions of the same plugin) and compare.</p></div>
+    </div>
+
+    <div class="card">
+      <div class="card-h"><h3>All findings &amp; survivors</h3><button class="ghost small" id="troveExport">Export trove JSON</button></div>
+      <div class="row gap"><input id="findSearch" placeholder="Search findings…"/><select id="findSev"><option value="">All severities</option><option>critical</option><option>high</option><option>medium</option><option>info</option></select></div>
+      <div id="findTableWrap"></div>
+    </div>
+  </main>
+  <!-- SETTINGS -->
+  <main id="view-settings" class="view hidden">
+    <p class="eyebrow">WORKSPACE · RENDER · OPERATOR</p><h2 class="page-title">Settings</h2>
+    <p class="help" style="max-width:760px">Everything here is saved in this browser (localStorage) and applied instantly. Backend settings point the panel at your Render service; defaults pre-fill the New Scan form; nothing here ever leaves this device unless you connect a backend.</p>
+
+    <div class="grid2">
+      <div class="card">
+        <h3>Backend connection <span class="info-dot" tabindex="0" data-tip="Your Render web service from render.yaml. The panel calls GET /health to test it, POST /api/scans to run real scans, and /ws/scans to stream live events. Leave the URL blank to stay in demo mode.">i</span></h3>
+        <div class="stat-row"><span>Connection status</span><b id="connStatus">Demo mode</b></div>
+        <div class="stat-row"><span>Backend mode</span><b id="connMode">—</b></div>
+        <div class="stat-row"><span>Last health check</span><b id="connLast">never</b></div>
+        <label>API base URL <input id="apiUrl" placeholder="https://echograph-control-panel.onrender.com"/></label>
+        <label>Auth token <span class="info-dot" tabindex="0" data-tip="The ECHOGRAPH_API_TOKEN you set in the Render dashboard (sync:false). Sent as the x-token header. Never commit it to git or paste it into chat.">i</span> <input id="apiToken" type="password" placeholder="Leave blank in demo mode" autocomplete="off"/></label>
+        <label class="check"><input type="checkbox" id="apiRemember"/> <span>Remember backend on this device <span class="info-dot" tabindex="0" data-tip="Off = token is kept only for this tab session. On = saved in this browser's localStorage so you don't retype it after a restart.">i</span></span></label>
+        <div class="row"><button class="primary" id="saveApi">Save &amp; test health</button><button class="ghost" id="clearApi">Disconnect</button></div>
+        <span id="apiTest" class="small muted"></span>
+        <p class="tiny">Deployment files: <code>render.yaml</code> (Blueprint) + <code>backend/</code> (FastAPI) in this folder. See README for steps.</p>
+      </div>
+
+      <div class="card">
+        <h3>Scan defaults <span class="info-dot" tabindex="0" data-tip="Pre-fills the New Scan form every time you open it. Engines you pick here become the starting point — you can still change anything per-scan.">i</span></h3>
+        <label>Default mode preset <select id="setMode">
+          <option value="full">Full — all engines &amp; classes</option><option value="quick">Quick — builtin only, fast</option>
+          <option value="decjan">Dec–Jan high-threat window</option><option value="rest-api">REST API only</option>
+          <option value="ajax">AJAX handlers only</option><option value="file-ops">File operations</option>
+          <option value="database">$wpdb / SQL layer</option><option value="auth">Auth &amp; privilege</option>
+          <option value="xss">XSS</option><option value="deserialization">Deserialization</option></select></label>
+        <label>Default stop-after stage <select id="setStop"><option>cog6 (full export)</option><option>cog5</option><option>cog4 (gates only — fast)</option><option>cog3</option></select></label>
+        <label>Default output folder <input id="setOut" value=".\\wp_audit_out\\run-001"/></label>
+        <label>Worker / engine timeout (seconds) <span class="info-dot" tabindex="0" data-tip="How long a single engine (e.g. the PHP worker) may run before the harness marks coverage completed_partial. Partial coverage is recorded honestly, never hidden.">i</span> <input id="setTimeout" type="number" min="30" step="30" value="300"/></label>
+        <label>Token budget <span class="info-dot" tabindex="0" data-tip="Cog 5 triage context budget. Lower = faster/cheaper, less source context per candidate. Quick preset uses ~5k; full uses ~100k.">i</span>
+          <select id="setBudget"><option>5k (quick)</option><option>20k</option><option>50k</option><option selected>100k (full)</option></select></label>
+        <div class="checks">
+          <label class="check"><input type="checkbox" id="setOffline" checked/> <span>Always --offline <span class="info-dot" tabindex="0" data-tip="Recommended lock: the harness audits local source only and never probes live sites.">i</span></span></label>
+          <label class="check"><input type="checkbox" id="setDedupe" checked/> <span>Always dedupe sink sites</span></label>
+        </div>
+        <button class="primary" id="saveDefaults">Save defaults</button> <span class="tiny" id="defaultsNote"></span>
+      </div>
+    </div>
+
+    <div class="grid2">
+      <div class="card">
+        <h3>Notifications <span class="info-dot" tabindex="0" data-tip="These control how the panel tells you things. Browser notifications need permission and only fire while this tab is open.">i</span></h3>
+        <div class="checks">
+          <label class="check"><input type="checkbox" id="setNotifyDone" checked/> <span>Notify when a scan completes <span class="info-dot" tabindex="0" data-tip="Toast + optional browser notification when a run finishes (success, partial or failed).">i</span></span></label>
+          <label class="check"><input type="checkbox" id="setNotifyCrit" checked/> <span>Alert on critical findings <span class="info-dot" tabindex="0" data-tip="Extra attention when a Critical-severity finding appears during a live scan.">i</span></span></label>
+          <label class="check"><input type="checkbox" id="setSound"/> <span>Play a sound on completion <span class="info-dot" tabindex="0" data-tip="A short chime when a scan finishes. Off by default — browsers may block it until you interact with the page.">i</span></span></label>
+          <label class="check"><input type="checkbox" id="setToasts" checked/> <span>Show toast messages</span></label>
+        </div>
+        <button class="ghost" id="testNotify">Send test notification</button> <span id="notifyNote" class="small muted"></span>
+      </div>
+
+      <div class="card">
+        <h3>Appearance &amp; motion <span class="info-dot" tabindex="0" data-tip="Visual only — never affects scan results. Reduce motion also respects your OS prefers-reduced-motion setting.">i</span></h3>
+        <label>Theme accent <select id="setAccent">
+          <option value="teal">Sonar teal (default)</option><option value="violet">Violet</option><option value="amber">Amber sweep</option><option value="rose">Rose</option></select></label>
+        <div class="checks">
+          <label class="check"><input type="checkbox" id="setSonar" checked/> <span>Animated sonar background <span class="info-dot" tabindex="0" data-tip="The pulsing rings in the corner. Turn off on low-power devices or if motion bothers you.">i</span></span></label>
+          <label class="check"><input type="checkbox" id="setGlow" checked/> <span>Glow effects</span></label>
+          <label class="check"><input type="checkbox" id="setReduced"/> <span>Reduce motion <span class="info-dot" tabindex="0" data-tip="Calms animations and transitions across the panel.">i</span></span></label>
+        </div>
+        <button class="primary" id="saveAppear">Apply appearance</button> <span class="tiny" id="appearNote"></span>
+      </div>
+    </div>
+
+    <div class="grid2">
+      <div class="card">
+        <h3>Session &amp; operator</h3>
+        <div class="stat-row"><span>Session</span><b id="whoEmail2">—</b></div>
+        <div class="stat-row"><span>Backend</span><b id="whoWs">—</b></div>
+        <div class="stat-row"><span>Scans stored locally</span><b id="storedCount">0</b></div>
+        <label>Display name <input id="setName" placeholder="Operator"/></label>
+        <button class="primary" id="saveName">Save display name</button>
+        <button class="ghost" id="logoutBtn2">Sign out</button>
+      </div>
+
+      <div class="card" style="border-color:#7f1d2d88">
+        <h3 style="color:#fda4af">Data &amp; safety</h3>
+        <p class="help">Destructive actions need a second click to confirm. They only affect data stored in this browser — they never delete harness outputs on disk.</p>
+        <div class="row" style="flex-wrap:wrap">
+          <button class="danger" id="wipeBtn">Clear demo data</button>
+          <button class="danger" id="wipeScansBtn">Clear scan history only</button>
+          <button class="ghost" id="exportSettingsBtn" data-tip="Download your settings + scan history as JSON for backup or moving to another machine. Contains no passwords.">Export settings JSON</button>
+        </div>
+        <p class="tiny">Safety locks: static analysis is evidence, not proof. Unknown/stale evidence stays unresolved and is never auto-promoted; mock triage is never treated as confirmed findings.</p>
+        <p class="tiny" id="dataNote"></p>
+      </div>
+    </div>
+  </main>
+  <footer>EchoGraph control panel · defensive static auditing · evidence ≠ proof — human verification required</footer>
+</section>
+<div id="toast" class="toast hidden"></div>
+<script src="app.js"></script>
+</body>
+</html>

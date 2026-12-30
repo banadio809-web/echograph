@@ -1,5 +1,7 @@
 """Ecosystem advisory feed joins (OSV, Wordfence, Patchstack, WPScan).
 
+QUARANTINED (wire-or-quarantine 2026-12-29) -- see experimental/README.md. No feed artifacts in pipeline yet; intended Cog6 enrichment stage.
+
 Joins scanner findings against known-vulnerability databases to identify
 1-day vulnerabilities and correlate with patch history. Detects cloned
 vulnerable libraries (freemius, action-scheduler) even when the plugin

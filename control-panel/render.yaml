@@ -1,0 +1,12 @@
+services:
+  - type: web
+    name: echograph-control-panel
+    runtime: python
+    buildCommand: pip install -r backend/requirements.txt
+    startCommand: uvicorn backend.app:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: SCAN_MODE
+        value: demo
+      - key: ECHOGRAPH_API_TOKEN
+        sync: false   # set in Render dashboard — never commit the value

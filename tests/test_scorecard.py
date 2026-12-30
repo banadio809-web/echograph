@@ -6,7 +6,7 @@ import csv
 import json
 from pathlib import Path
 
-from wp_audit_harness.scorecard import build_scorecard, render_markdown
+from wp_audit_harness.dashboard_export import build_scorecard, render_markdown
 
 
 def test_scorecard_aggregates_sets_features_and_false_positive_reasons(tmp_path: Path) -> None:

@@ -32,7 +32,9 @@ FLAG_ENV = "WP_AUDIT_TAINT_MAP_TRIE"
 
 
 def feature_enabled() -> bool:
-    return os.environ.get(FLAG_ENV, "").strip().lower() in {"1", "true", "yes", "on"}
+    # Default-on kill path (mirrors guard_prover posture): the env
+    # var is an explicit opt-out only.
+    return os.environ.get(FLAG_ENV, "1").strip().lower() not in {"0", "false", "no", "off"}
 
 
 # Constants from taint_lattice

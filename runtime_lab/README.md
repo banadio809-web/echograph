@@ -1,5 +1,28 @@
 # Opt-in WordPress runtime observation lab
 
+## Which lab? (S9 — one authoritative lab)
+
+**Lab A — this directory (`runtime_lab/runner.py`) — is authoritative.**
+It is digest-pinned, fail-closed, never pulls images, and is MCP-wired
+(`wp_audit_runtime_lab_trace` in `wp_audit_harness/mcp_server.py`).
+
+The former Lab B (`runtime_lab/echograph/`, the EchoGraph agent sandbox
+with its own unpinned compose stacks) had no live launcher — nothing in
+code invoked its compose variants — so per S9 it is **retired** to
+[`experimental/echograph-lab/`](../experimental/echograph-lab/README.md).
+Do not add new features there; changes go through Lab A.
+
+Entry points — there are exactly two doors:
+
+1. the MCP tool `wp_audit_runtime_lab_trace` (operator opts in via
+   `WP_AUDIT_RUNTIME_LAB_ENABLED` + `WP_AUDIT_ALLOWED_ROOTS` +
+   `confirm_execution=true`), and
+2. `runtime_lab/run.sh`, the container entrypoint the runner invokes.
+
+Direct `docker compose` invocation against Lab B's retired stacks (or a
+copy of Lab A's compose) is unsupported: it bypasses digest pinning,
+validation, and the confirm gate.
+
 This package is separate from all static Cog operations. It executes the
 explicitly selected local plugin during WordPress bootstrap/activation inside
 a disposable Docker Compose project; it is not included in `run_audit`, the CLI

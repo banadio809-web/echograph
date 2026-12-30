@@ -13,6 +13,11 @@ VALID_PHASES = frozenset({"PHASE_A", "PHASE_B"})
 VALID_DECISIONS = frozenset(
     {
         "AUDIT",
+        # Routing undeterminable from available evidence (mVDP cache
+        # missing/corrupt/stale, or installs unknown offline). REVIEW is
+        # neither eligible nor parked: never auto-submittable, never
+        # silently dropped.
+        "REVIEW",
         "PARK",
         "ROUTE_PATCHSTACK",
         "ROUTE_WORDFENCE",
@@ -25,8 +30,10 @@ VALID_ROLES = frozenset(
 )
 VALID_INSTALL_RISK_FLAGS = frozenset({"NONE", "INSTALL-ELIGIBILITY-RISK"})
 VALID_MVDP_STATUSES = frozenset(
-    {"LISTED", "UNLISTED", "STALE", "MISSING", "CORRUPT"}
+    {"LISTED", "UNLISTED", "STALE", "STALE_LISTED", "MISSING", "CORRUPT"}
 )
+# Cache states where mVDP membership is genuinely unknown (vs UNLISTED).
+MVDP_UNKNOWN_STATUSES = frozenset({"STALE", "STALE_LISTED", "MISSING", "CORRUPT"})
 
 REQUIRED_KEYS = (
     "schema_version",
@@ -39,6 +46,21 @@ REQUIRED_KEYS = (
     "mvdp_status",
     "reasons",
 )
+
+
+def _validate_via_plane(payload: dict[str, Any], schema_path: Path) -> None:
+    """Schema validation through the single plane validator (S8).
+
+    The strict structural checks in validate_decision_dict are domain
+    rules and stay; the JSON-Schema leg routes through policies.loader
+    (mandatory jsonschema, stamp+hash cached).
+    """
+    from policies.loader import PolicyValidationError, validate_document
+
+    try:
+        validate_document(payload, schema_path, label="eligibility decision")
+    except PolicyValidationError as exc:
+        raise ValueError(str(exc)) from exc
 
 
 def _default_schema_path() -> Path:
@@ -54,8 +76,9 @@ def validate_decision_dict(
 ) -> None:
     """Validate a serialized eligibility decision dict against the contract.
 
-    Always runs a strict zero-dependency validator. When ``jsonschema`` is
-    installed, also validates against ``eligibility_decision.schema.json``.
+    Runs the strict structural domain checks, then validates against
+    ``eligibility_decision.schema.json`` through the single plane validator
+    (mandatory jsonschema, stamp+hash cached) — S8.
     """
     if not isinstance(payload, dict):
         raise ValueError("Decision payload must be a JSON object.")
@@ -99,16 +122,7 @@ def validate_decision_dict(
     ):
         raise ValueError("reasons must be a list of strings.")
 
-    # Optional jsonschema double-check when available in environment.
-    try:
-        import jsonschema  # type: ignore[import-not-found]
-    except ImportError:
-        return
-
-    path = schema_path or _default_schema_path()
-    if path.is_file():
-        schema = json.loads(path.read_text(encoding="utf-8"))
-        jsonschema.validate(instance=payload, schema=schema)
+    _validate_via_plane(payload, schema_path or _default_schema_path())
 
 
 @dataclass(frozen=True)

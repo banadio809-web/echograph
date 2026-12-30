@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import pytest
 
-from cog7_seven import echospider_fast as fast
+from cog7_seven import http_probe as fast
 
 
 FINDINGS = [{

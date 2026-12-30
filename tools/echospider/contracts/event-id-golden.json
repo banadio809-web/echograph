@@ -1,0 +1,134 @@
+{
+ "events": [
+  {
+   "schema_version": "1.0.0",
+   "event_id": "",
+   "event_type": "surface.registered",
+   "plugin_slug": "fixture",
+   "plugin_version": "1.0",
+   "role": "administrator",
+   "observed_at": "2026-12-29T00:00:00Z",
+   "provenance": {
+    "source": "introspection_agent"
+   },
+   "data": {
+    "surface": "ajax_priv",
+    "action": "plugin_save"
+   }
+  },
+  {
+   "schema_version": "1.0.0",
+   "event_id": "",
+   "event_type": "state.observed",
+   "plugin_slug": "fixture",
+   "plugin_version": "1.0",
+   "role": "subscriber",
+   "observed_at": "2026-12-29T00:00:00Z",
+   "provenance": {
+    "source": "browser_worker"
+   },
+   "data": {
+    "path": "/settings/",
+    "skeleton_hash": "abc",
+    "flags": [
+     "a",
+     "b"
+    ]
+   },
+   "fingerprint": "fp1"
+  },
+  {
+   "schema_version": "1.0.0",
+   "event_id": "",
+   "event_type": "state.observed",
+   "plugin_slug": "fixture",
+   "plugin_version": "1.0",
+   "role": "subscriber",
+   "observed_at": "2026-12-29T00:00:00Z",
+   "provenance": {
+    "source": "browser_worker"
+   },
+   "data": {
+    "path": "/settings/",
+    "skeleton_hash": "abc",
+    "flags": [
+     "a",
+     "b"
+    ]
+   },
+   "fingerprint": "fp1"
+  },
+  {
+   "schema_version": "1.0.0",
+   "event_id": "",
+   "event_type": "nonce.observed",
+   "plugin_slug": "fixture",
+   "plugin_version": "1.0",
+   "role": "anonymous",
+   "observed_at": "2026-12-29T00:00:00Z",
+   "provenance": {
+    "source": "daemon"
+   },
+   "data": {
+    "name": "_wpnonce",
+    "value": "xyz",
+    "page_url": "/settings/"
+   }
+  },
+  {
+   "schema_version": "1.0.0",
+   "event_id": "",
+   "event_type": "endpoint.called",
+   "plugin_slug": "other",
+   "plugin_version": "2.3.1",
+   "role": "shop_manager",
+   "observed_at": "2026-12-29T00:00:00Z",
+   "provenance": {
+    "source": "browser_probe"
+   },
+   "data": {
+    "method": "POST",
+    "status": 200,
+    "nested": {
+     "b": 2,
+     "a": 1
+    }
+   }
+  },
+  {
+   "schema_version": "1.0.0",
+   "event_id": "",
+   "event_type": "action.discovered",
+   "plugin_slug": "fixture",
+   "plugin_version": "1.0",
+   "role": "custom:loyalty",
+   "observed_at": "2026-12-29T00:00:00Z",
+   "provenance": {
+    "source": "browser_worker"
+   },
+   "data": {
+    "kind": "form_submit",
+    "ajax_action": "plugin_save",
+    "nonce_fields": [
+     "security"
+    ]
+   }
+  }
+ ],
+ "expected_ids": [
+  "f44d3dfc48895434b89da8fa",
+  "eeccd47fed825357e3601749",
+  "1a9b38a6397f29f9e2097444",
+  "49663cb45de3431604290517",
+  "01e5d14615849232ac612384",
+  "44e22c1822f6282f4b0ea24c"
+ ],
+ "expected_occurrences": [
+  0,
+  0,
+  1,
+  0,
+  0,
+  0
+ ]
+}

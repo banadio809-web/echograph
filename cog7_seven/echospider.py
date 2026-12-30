@@ -92,6 +92,124 @@ def validate_events(events: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
     return {"valid": len(errors) == 0, "count": count, "errors": errors}
 
 
+# --- Reproducible event identity -------------------------------------------
+# event_id = sha256(canonical_json({plugin_slug, plugin_version, role,
+# event_type, fingerprint, payload_hash, source, occurrence}))[:24]
+# Occurrence indexes are derived by sorting the completed stream, so ids do
+# not depend on emission order, process restarts, or which worker ran.
+# See tools/echospider/contracts/event-id.md; Go and TS mirror this exactly.
+
+def _event_payload_hash(event: Mapping[str, Any]) -> str:
+    return _sha256(canonical_json(event.get("data") or {}))
+
+
+def _event_identity_key(event: Mapping[str, Any]) -> tuple[str, ...]:
+    provenance = event.get("provenance") or {}
+    return (
+        str(event.get("plugin_slug") or ""),
+        str(event.get("plugin_version") or ""),
+        str(event.get("role") or ""),
+        str(event.get("event_type") or ""),
+        str(event.get("fingerprint") or ""),
+        _event_payload_hash(event),
+        str(provenance.get("source") or ""),
+    )
+
+
+def mint_event_id(event: Mapping[str, Any], occurrence: int) -> str:
+    """Deterministic event id for one event at one occurrence index."""
+    key = _event_identity_key(event)
+    body = {
+        "plugin_slug": key[0],
+        "plugin_version": key[1],
+        "role": key[2],
+        "event_type": key[3],
+        "fingerprint": key[4],
+        "payload_hash": key[5],
+        "source": key[6],
+        "occurrence": int(occurrence),
+    }
+    return _sha256(canonical_json(body))[:24]
+
+
+def assign_event_ids(
+    events: Iterable[Mapping[str, Any]],
+    *,
+    prior_events: Iterable[Mapping[str, Any]] = (),
+) -> list[dict[str, Any]]:
+    """Return copies of events with reproducible ids assigned.
+
+    Occurrence indexes come from sorting the completed stream by identity
+    key; events identical to ones in prior_events (an existing stream file)
+    continue after them. Input order never affects the assigned ids.
+    """
+    prior_counts: dict[tuple[str, ...], int] = {}
+    for prior in prior_events:
+        k = _event_identity_key(prior)
+        prior_counts[k] = prior_counts.get(k, 0) + 1
+
+    materialized = [dict(e) for e in events]
+    order = sorted(
+        range(len(materialized)),
+        key=lambda i: _event_identity_key(materialized[i]),
+    )
+    counts = dict(prior_counts)
+    for index in order:
+        key = _event_identity_key(materialized[index])
+        occurrence = counts.get(key, 0)
+        materialized[index]["event_id"] = mint_event_id(materialized[index], occurrence)
+        materialized[index]["occurrence"] = occurrence
+        counts[key] = occurrence + 1
+    return materialized
+
+
+def verify_event_ids(
+    events: Iterable[Mapping[str, Any]],
+    *,
+    prior_events: Iterable[Mapping[str, Any]] = (),
+) -> list[str]:
+    """Errors for events whose ids do not match the reproducible derivation."""
+    materialized = [dict(e) for e in events]
+    expected = assign_event_ids(materialized, prior_events=prior_events)
+    errors: list[str] = []
+    for index, (actual, want) in enumerate(zip(materialized, expected)):
+        if str(actual.get("event_id") or "") != want["event_id"]:
+            errors.append(f"event[{index}]: event_id mismatch")
+    return errors
+
+
+def sequence_state_from_events(
+    events: Iterable[Mapping[str, Any]],
+) -> dict[str, int]:
+    """Persistable occurrence counts keyed by canonical identity key."""
+    state: dict[str, int] = {}
+    for event in events:
+        key = "\x00".join(_event_identity_key(event))
+        state[key] = state.get(key, 0) + 1
+    return state
+
+
+def save_sequence_state(state: Mapping[str, int], path: str | Path) -> Path:
+    target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(json.dumps(state, sort_keys=True, indent=1) + "\n",
+                      encoding="utf-8")
+    return target
+
+
+def load_sequence_state(path: str | Path) -> dict[str, int]:
+    target = Path(path)
+    if not target.is_file():
+        return {}
+    try:
+        raw = json.loads(target.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    if not isinstance(raw, dict):
+        return {}
+    return {str(k): int(v) for k, v in raw.items() if isinstance(v, (int, float))}
+
+
 def _event_baseline_signature(event: Mapping[str, Any]) -> str | None:
     event_type = event.get("event_type")
     if event_type not in {
@@ -107,7 +225,7 @@ def _event_baseline_signature(event: Mapping[str, Any]) -> str | None:
         path = ""
     if event_type == "surface.registered":
         details = {key: data.get(key) for key in (
-            "surface", "action", "route", "methods", "name", "hook")}
+            "surface", "action", "route", "methods")}
     elif event_type == "state.observed":
         details = {key: data.get(key) for key in ("skeleton_hash", "title")}
     elif event_type == "action.discovered":
@@ -156,236 +274,118 @@ def attribute_events_to_baseline(
         "available": signatures is not None,
         "signature_count": len(signatures) if signatures is not None else 0,
         "event_counts": counts,
-        "label_policy": "plugin_specific_or_unresolved_capped",
+        "label_policy": "plugin_specific_only",
     }
-
-
-
-def _label_record(*, kind_label: str, event: Mapping[str, Any], role: str,
-                  entrypoint: Mapping[str, Any], confidence: float,
-                  evidence_ids: Iterable[str], extra: Mapping[str, Any] | None = None,
-                  plugin_slug: str | None = None) -> dict[str, Any]:
-    attribution = str((event.get("provenance") or {}).get("baseline_attribution") or "plugin_specific")
-    capped = confidence
-    if attribution == "unresolved":
-        capped = min(confidence, 0.5)
-    record: dict[str, Any] = {
-        "schema_version": "1.0.0",
-        "record_type": "echospider_label",
-        "label": kind_label,
-        "plugin_slug": plugin_slug or str(event.get("plugin_slug") or ""),
-        "plugin_version": str(event.get("plugin_version") or ""),
-        "role": role,
-        "handler": str(entrypoint.get("handler") or ""),
-        "ajax_action": str(entrypoint.get("ajax_action") or ""),
-        "entrypoint": dict(entrypoint),
-        "baseline_attribution": attribution,
-        "signal_level": "candidate",
-        "confidence": round(float(capped), 2),
-        "evidence_event_ids": sorted({str(x) for x in evidence_ids if str(x)}),
-    }
-    if extra:
-        record.update(dict(extra))
-    return seal(record)
-
-
-def _entrypoint_for_ajax(action: str, surface: str = "ajax_priv") -> dict[str, Any]:
-    kind = "ajax_nopriv" if surface == "ajax_nopriv" else "ajax"
-    handler = f"wp_ajax_nopriv_{action}" if kind == "ajax_nopriv" else f"wp_ajax_{action}"
-    return {"kind": kind, "id": action, "handler": handler, "ajax_action": action}
 
 
 def label_events(events: Iterable[Mapping[str, Any]],
                  plugin_slug: str | None = None) -> list[dict[str, Any]]:
-    """Produce exposure labels from EchoSpider events (candidate signals only).
+    """Detect subscriber-visible nonces on admin-only actions, plus exposure summary.
 
-    Taxonomy: subscriber_visible_nonce_on_admin_action (legacy nonce leak),
-    anon_reachable_ajax_nopriv, low_role_reached_handler (endpoint.called 2xx),
-    handler_unreachable_by_low_role (negative evidence), canary_reflected,
-    canary_executed, sensitive_data_returned_to_low_role,
-    setting_toggled_by_low_role, surface_exposed_{rest,shortcode,block,cron}.
-    Events attributed "baseline" (stock WP) are excluded; "unresolved"
-    (no baseline configured) stays eligible at capped confidence.
+    Returns sealed label records. A label is a candidate signal only.
     """
     events_list = list(events or [])
     priv_actions: set[str] = set()
     nopriv_actions: set[str] = set()
-    surfaces: list[dict[str, Any]] = []
     actions_by_role: dict[str, list[dict[str, Any]]] = {}
     nonces_by_role: dict[str, list[dict[str, Any]]] = {}
-    endpoints_by_key: dict[tuple[str, str], list[dict[str, Any]]] = {}
 
     for event in events_list:
-        attribution = (event.get("provenance") or {}).get("baseline_attribution")
+        attribution = (event.get("provenance") or {}).get(
+            "baseline_attribution")
         if attribution == "baseline":
             continue
         data = event.get("data") or {}
-        etype = event.get("event_type")
-        if etype == "surface.registered":
-            surface = str(data.get("surface") or "")
-            name = str(data.get("action") or data.get("route") or data.get("name") or data.get("hook") or "")
-            surfaces.append({"surface": surface, "name": name, "data": dict(data), "event": event})
+        if event.get("event_type") == "surface.registered":
+            surface = data.get("surface")
+            name = str(data.get("action") or "")
             if surface == "ajax_priv" and name:
                 priv_actions.add(name)
             elif surface == "ajax_nopriv" and name:
                 nopriv_actions.add(name)
-        elif etype == "action.discovered":
+        elif event.get("event_type") == "action.discovered":
             role = str(event.get("role") or "unknown")
             actions_by_role.setdefault(role, []).append(event)
-        elif etype == "nonce.observed":
+        elif event.get("event_type") == "nonce.observed":
             role = str(event.get("role") or "unknown")
             nonces_by_role.setdefault(role, []).append(event)
-        elif etype in {"endpoint.called", "canary.reflected", "canary.executed", "data.returned", "setting.toggled"}:
-            role = str(event.get("role") or "unknown")
-            action = str(data.get("ajax_action") or "")
-            route = str(data.get("route") or data.get("url") or "")
-            key_action = action or route
-            if key_action:
-                endpoints_by_key.setdefault((role, key_action), []).append(event)
 
     labels: list[dict[str, Any]] = []
-
-    def _endpoint_entry(ep_event: Mapping[str, Any]) -> dict[str, Any]:
-        data = ep_event.get("data") or {}
-        action = str(data.get("ajax_action") or "")
-        route = str(data.get("route") or "")
-        if action:
-            surface = "ajax_nopriv" if action in nopriv_actions else "ajax_priv"
-            return _entrypoint_for_ajax(action, surface)
-        return {"kind": "rest" if route else "direct", "id": route,
-                "handler": route, "route": route,
-                "methods": list(data.get("methods") or [])}
-
-    for (role, _key), eps in sorted(endpoints_by_key.items()):
-        if role == "administrator":
-            continue
-        for ep in eps:
-            data = ep.get("data") or {}
-            etype = str(ep.get("event_type") or "")
-            entrypoint = _endpoint_entry(ep)
-            action = str(entrypoint.get("ajax_action") or "")
-            status = data.get("status")
-            try:
-                status_i = int(status) if status is not None else None
-            except (TypeError, ValueError):
-                status_i = None
-            is2xx = status_i is not None and 200 <= status_i < 300
-            extra: dict[str, Any] = {"state_url": str(data.get("state_url") or data.get("url") or data.get("page_url") or "")}
-            if isinstance(status, (int, float, str)):
-                extra["status"] = status
-            if etype == "canary.reflected":
-                labels.append(_label_record(kind_label="canary_reflected", event=ep, role=role,
-                                            entrypoint=entrypoint, confidence=0.85,
-                                            evidence_ids=[ep.get("event_id")], extra=extra, plugin_slug=plugin_slug))
-            elif etype == "canary.executed":
-                labels.append(_label_record(kind_label="canary_executed", event=ep, role=role,
-                                            entrypoint=entrypoint, confidence=0.95,
-                                            evidence_ids=[ep.get("event_id")], extra=extra, plugin_slug=plugin_slug))
-            elif etype == "data.returned":
-                labels.append(_label_record(kind_label="sensitive_data_returned_to_low_role", event=ep, role=role,
-                                            entrypoint=entrypoint, confidence=0.85,
-                                            evidence_ids=[ep.get("event_id")], extra=extra, plugin_slug=plugin_slug))
-            elif etype == "setting.toggled":
-                labels.append(_label_record(kind_label="setting_toggled_by_low_role", event=ep, role=role,
-                                            entrypoint=entrypoint, confidence=0.9,
-                                            evidence_ids=[ep.get("event_id")], extra=extra, plugin_slug=plugin_slug))
-            elif etype == "endpoint.called":
-                if action and action in nopriv_actions and role == "anonymous":
-                    labels.append(_label_record(kind_label="anon_reachable_ajax_nopriv", event=ep, role=role,
-                                                entrypoint=entrypoint, confidence=0.9 if is2xx else 0.7,
-                                                evidence_ids=[ep.get("event_id")], extra=extra, plugin_slug=plugin_slug))
-                elif action and action in priv_actions and is2xx:
-                    labels.append(_label_record(kind_label="low_role_reached_handler", event=ep, role=role,
-                                                entrypoint=entrypoint, confidence=0.85,
-                                                evidence_ids=[ep.get("event_id")], extra=extra, plugin_slug=plugin_slug))
-                elif action and action in priv_actions and status_i in {0, 401, 403}:
-                    labels.append(_label_record(kind_label="handler_unreachable_by_low_role", event=ep, role=role,
-                                                entrypoint=entrypoint, confidence=0.7,
-                                                evidence_ids=[ep.get("event_id")], extra=extra, plugin_slug=plugin_slug))
-                elif entrypoint.get("route") and is2xx and role in {"anonymous", "subscriber", "contributor", "author", "customer"}:
-                    labels.append(_label_record(kind_label="low_role_reached_handler", event=ep, role=role,
-                                                entrypoint=entrypoint, confidence=0.8,
-                                                evidence_ids=[ep.get("event_id")], extra=extra, plugin_slug=plugin_slug))
-
-    seen_surface_labels: set[tuple[str, str, str, str]] = set()
-    for surf in surfaces:
-        surface = surf["surface"]; name = surf["name"]; event = surf["event"]
-        role = str(event.get("role") or "anonymous")
-        if not name:
-            continue
-        if surface == "ajax_nopriv":
-            entrypoint = _entrypoint_for_ajax(name, "ajax_nopriv")
-            key = ("anon_reachable_ajax_nopriv", "anonymous", name, "")
-            if key not in seen_surface_labels:
-                seen_surface_labels.add(key)
-                labels.append(_label_record(kind_label="anon_reachable_ajax_nopriv", event=event, role="anonymous",
-                                            entrypoint=entrypoint, confidence=0.75,
-                                            evidence_ids=[event.get("event_id")], plugin_slug=plugin_slug))
-        elif surface in {"rest", "rest_route", "shortcode", "block", "cron"}:
-            kind_map = {"rest": "rest", "rest_route": "rest", "shortcode": "shortcode", "block": "block", "cron": "cron"}
-            kind = kind_map[surface]
-            entrypoint = {"kind": kind, "id": name, "handler": name}
-            if kind == "rest":
-                entrypoint["route"] = name
-                entrypoint["methods"] = list(surf["data"].get("methods") or [])
-                if surf["data"].get("permission_callback") is not None:
-                    entrypoint["permission_callback"] = surf["data"].get("permission_callback")
-            lbl = f"surface_exposed_{kind}"
-            key = (lbl, role, name, kind)
-            if key not in seen_surface_labels:
-                seen_surface_labels.add(key)
-                labels.append(_label_record(kind_label=lbl, event=event, role=role if role != "administrator" else "anonymous",
-                                            entrypoint=entrypoint, confidence=0.6,
-                                            evidence_ids=[event.get("event_id")], plugin_slug=plugin_slug))
-
     for role, actions in actions_by_role.items():
         if role == "administrator":
             continue
         role_nonces = nonces_by_role.get(role, [])
-        for action_ev in actions:
-            data = action_ev.get("data") or {}
+        # Index this role's observed nonces by page URL. A nonce only counts
+        # toward an action when (a) it was observed on the SAME page as the
+        # form (state_url == page_url) and (b) its observed name matches one
+        # of the form's nonce_fields. The previous any-nonce-anywhere fallback
+        # let a page-level REST nonce (wpApiSettings.nonce) label every admin
+        # form on the page; that is exactly the flood this removes.
+        # http_probe script-global nonces are named "<action>_nonce"-style or
+        # plain "nonce"; accept an exact name match, or a name that contains
+        # the field name (e.g. field "_wpnonce" observed as "my_wpnonce").
+        def _nonce_matches(nonce_event: Mapping[str, Any]) -> bool:
+            name = str((nonce_event.get("data") or {}).get("name") or "")
+            return bool(name) and any(
+                field and (name == field or field in name)
+                for field in nonce_fields)
+
+        for action in actions:
+            data = action.get("data") or {}
             ajax_action = str(data.get("ajax_action") or "")
             nonce_fields = list(data.get("nonce_fields") or [])
-            if not ajax_action or ajax_action not in priv_actions:
+            if not ajax_action:
                 continue
-            if not nonce_fields:
+            if ajax_action in priv_actions:
+                label_kind = "subscriber_visible_nonce_on_admin_action"
+                state_url = str(data.get("state_url") or "")
+                same_page = [
+                    n for n in role_nonces
+                    if str((n.get("data") or {}).get("value") or "")
+                    and str((n.get("data") or {}).get("page_url") or "") == state_url
+                ]
+                strong = [n for n in same_page if _nonce_matches(n)]
+                # Weaker tier: same page, some other nonce field name. Still a
+                # candidate (the page demonstrably leaks nonces to this role),
+                # but lower confidence and explicitly marked.
+                matching_nonces = strong or same_page
+                if matching_nonces:
+                    record = {
+                        "schema_version": "1.0.0",
+                        "record_type": "echospider_label",
+                        "label": label_kind,
+                        "plugin_slug": plugin_slug or str(action.get("plugin_slug") or ""),
+                        "plugin_version": str(action.get("plugin_version") or ""),
+                        "role": role,
+                        "handler": f"wp_ajax_{ajax_action}",
+                        "ajax_action": ajax_action,
+                        "nonce_fields": nonce_fields,
+                        "state_url": data.get("state_url", ""),
+                        "signal_level": "candidate",
+                        "confidence": (0.5 if attribution == "unresolved" else (0.85 if strong else 0.5)),
+                        "baseline_attribution": attribution or "unresolved",
+                        "match_strength": "field_and_page" if strong else "page_only",
+                        "evidence_event_ids": sorted({
+                            str(action.get("event_id") or ""),
+                            *[str(n.get("event_id") or "") for n in matching_nonces[:3]],
+                        }),
+                    }
+                    labels.append(seal(record))
+            elif ajax_action in nopriv_actions and role == "anonymous":
                 continue
-            exact = [n for n in role_nonces
-                     if str((n.get("data") or {}).get("name") or "") in nonce_fields
-                     and str((n.get("data") or {}).get("value") or "")]
-            same_page = [n for n in role_nonces
-                         if str((n.get("data") or {}).get("value") or "")
-                         and str((n.get("data") or {}).get("page_url") or "") == str(data.get("state_url") or "")]
-            any_nonce = [n for n in role_nonces if str((n.get("data") or {}).get("value") or "")]
-            if exact:
-                matching, conf = exact, 0.8
-            elif same_page:
-                matching, conf = same_page, 0.65
-            elif any_nonce:
-                matching, conf = any_nonce, 0.5
-            else:
-                continue
-            labels.append(_label_record(
-                kind_label="subscriber_visible_nonce_on_admin_action", event=action_ev, role=role,
-                entrypoint=_entrypoint_for_ajax(ajax_action, "ajax_priv"), confidence=conf,
-                evidence_ids=[action_ev.get("event_id"), *[n.get("event_id") for n in matching[:3]]],
-                extra={"nonce_fields": nonce_fields, "state_url": data.get("state_url", ""),
-                       "nonce_binding": "exact_name" if exact else ("same_page" if same_page else "any_nonce")},
-                plugin_slug=plugin_slug))
 
-    seen: set[tuple[str, str, str, str]] = set()
+    # Deduplicate deterministic labels by (label, role, ajax_action).
+    seen: set[tuple[str, str, str]] = set()
     unique: list[dict[str, Any]] = []
     for label in labels:
-        entrypoint = label.get("entrypoint") or {}
-        key = (str(label.get("label")), str(label.get("role")),
-               str(label.get("ajax_action") or entrypoint.get("id") or label.get("handler") or ""),
-               str(entrypoint.get("kind") or ""))
+        key = (label["label"], label["role"], label["ajax_action"])
         if key in seen:
             continue
         seen.add(key)
         unique.append(label)
-    unique.sort(key=lambda r: (str(r.get("role")), str(r.get("ajax_action") or (r.get("entrypoint") or {}).get("id") or ""), str(r.get("label"))))
+    unique.sort(key=lambda r: (r["role"], r["ajax_action"]))
     return unique
+
 
 def summarize_events(events: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
     counts: dict[str, int] = {}

@@ -320,6 +320,8 @@ class WordfencePacketBuilder:
             "missing_fields": missing,
             "auto_submit": False,
             "dedupe_verdict": dedupe.verdict.value,
+            "triage_mode": str(getattr(finding, "triage_mode", "unknown") or "unknown"),
+            "warnings": (["MOCK_TRIAGE: packet derived from mock triage; not a real security conclusion"] if str(getattr(finding, "triage_mode", "") or "").lower() == "mock" else []),
         }
 
     def render_markdown(self, packet: dict[str, Any]) -> str:
@@ -472,6 +474,8 @@ class PatchstackPacketBuilder:
             "missing_fields": missing,
             "auto_submit": False,
             "dedupe_verdict": dedupe.verdict.value,
+            "triage_mode": str(getattr(finding, "triage_mode", "unknown") or "unknown"),
+            "warnings": (["MOCK_TRIAGE: packet derived from mock triage; not a real security conclusion"] if str(getattr(finding, "triage_mode", "") or "").lower() == "mock" else []),
         }
 
     def render_markdown(self, packet: dict[str, Any]) -> str:

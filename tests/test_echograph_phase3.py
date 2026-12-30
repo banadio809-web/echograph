@@ -43,7 +43,7 @@ class TestTokens(unittest.TestCase):
         self.assertEqual(manifest["echo_tokens"][0]["parameter"], "q")
 
     def test_agent_normalizes_structured_echo_tokens(self):
-        php = (ROOT / "runtime_lab/echograph/agent.php").read_text(
+        php = (ROOT / "experimental" / "echograph-lab" / "agent.php").read_text(
             encoding="utf-8")
         self.assertIn("isset($entry['token'])", php)
         self.assertIn("(string) $entry['token']", php)
