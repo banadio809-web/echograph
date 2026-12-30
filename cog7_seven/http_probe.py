@@ -30,10 +30,81 @@ from .echospider import label_events
 from .echospider_pipeline import join_labels_with_static
 from .obligations import obligation_candidate
 from .scanner_bridge import findings_to_candidates
+from .resolver import resolve_container, resolve_daemon, resolve_db_container, resolve_docker_bin
+from wp_audit_harness.echograph.safety import SafetyError, SafetyGovernor
 
 FORM_RE = re.compile(r"<form\b[^>]*>(.*?)</form>", re.I | re.S)
 INPUT_RE = re.compile(r"<input\b[^>]*>", re.I)
 ATTR_RE = re.compile(r'([\w-]+)\s*=\s*["\']([^"\']*)["\']', re.I)
+
+
+# --- Sandbox guardrails (mirror SafetyGovernor / Go validateSandboxURL) ---
+_GOVERNOR = SafetyGovernor()
+
+
+def validate_base_url(base_url: str) -> str:
+    """Return the normalized base URL or raise ValueError if not a sandbox.
+
+    Same contract as the main pipeline: http/https only, allowlisted local
+    host, no credentials/query/fragment. The fast probe logs in with real
+    credentials, so this gate runs before any request is issued.
+    """
+    try:
+        _GOVERNOR.check_target(base_url)
+    except SafetyError as exc:
+        raise ValueError(f"refusing non-sandbox base_url: {exc}") from exc
+    return base_url.rstrip("/")
+
+
+def _guard_redirects(session: requests.Session, base_url: str) -> requests.Session:
+    """Re-validate every redirect hop against the sandbox allowlist.
+
+    requests follows redirects by default with no origin check; a lab page
+    30x-ing off-origin would silently carry session cookies elsewhere.
+    Same-origin (scheme+host+port) hops stay allowed; anything else raises.
+    """
+    base = urlparse(base_url)
+    origin = (base.scheme.lower(), base.hostname.lower() if base.hostname else "", base.port)
+
+    def _hook(resp: requests.Response, *args: Any, **kwargs: Any) -> None:
+        if resp.is_redirect or resp.is_permanent_redirect:
+            target = resp.headers.get("Location", "")
+            if not target:
+                return
+            absol = urljoin(resp.url or base_url, target)
+            try:
+                _GOVERNOR.check_target(absol)
+            except SafetyError as exc:
+                raise ValueError(f"redirect to non-sandbox URL blocked: {exc}") from exc
+            parsed = urlparse(absol)
+            hop_origin = (parsed.scheme.lower(),
+                          parsed.hostname.lower() if parsed.hostname else "",
+                          parsed.port)
+            if hop_origin != origin:
+                raise ValueError("redirect to a different origin blocked: " + absol)
+
+    # Test doubles / duck-typed sessions may lack hooks; only a real
+    # requests.Session gets the redirect guard.
+    hooks = getattr(session, "hooks", None)
+    if isinstance(hooks, dict):
+        hooks.setdefault("response", []).append(_hook)
+    return session
+
+
+def _sandbox_session(base_url: str) -> requests.Session:
+    return _guard_redirects(requests.Session(), base_url)
+
+
+def _redact_nonce(value: str) -> str:
+    """Nonce values are live credentials (valid for the 12h WP tick).
+
+    Artifacts record presence only: the labeler needs name/source/page,
+    never the value. Keep a short fingerprint for correlation without
+    exposing a usable nonce.
+    """
+    if not value:
+        return ""
+    return "sha256:" + _sha256(value)[:16]
 
 
 def _now() -> str:
@@ -116,16 +187,35 @@ def candidate_actions_from_findings(findings: Sequence[Mapping[str, Any]]) -> tu
 
 
 def _login(session: requests.Session, base_url: str, username: str, password: str) -> bool:
+    # Fail closed, but as a login failure (callers treat False = no session):
+    # a non-sandbox base must never receive credentials.
+    try:
+        base_url = validate_base_url(base_url)
+    except ValueError:
+        return False
+    if not username:
+        return False
     try:
         session.get(base_url + "/wp-login.php", timeout=15)
         resp = session.post(
             base_url + "/wp-login.php",
             data={"log": username, "pwd": password, "wp-submit": "Log In", "testcookie": "1"},
             timeout=15,
-            allow_redirects=True,
+            allow_redirects=False,
         )
+        # Follow a same-origin 30x manually (wordpress_logged_in cookie is
+        # already set by the POST); the response hook re-validates any
+        # hop, and we refuse to chase cross-origin redirects with creds.
+        if resp.is_redirect or resp.is_permanent_redirect:
+            target = resp.headers.get("Location", "")
+            if target:
+                absol = urljoin(base_url + "/wp-login.php", target)
+                _GOVERNOR.check_target(absol)
+                if urlparse(absol).hostname != urlparse(base_url).hostname:
+                    return False
+                session.get(absol, timeout=15)
         return resp.status_code < 400 and "wordpress_logged_in" in ";".join(session.cookies.keys())
-    except requests.RequestException:
+    except (requests.RequestException, SafetyError, ValueError):
         return False
 
 
@@ -231,6 +321,7 @@ def probe_plugin(
     accounts: Mapping[str, Mapping[str, str]],
     pages: Sequence[str] = ("/",),
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
+    base_url = validate_base_url(base_url)
     actions, candidates = candidate_actions_from_findings(findings)
     events: list[dict[str, Any]] = []
 
@@ -242,20 +333,20 @@ def probe_plugin(
     discovered: list[str] = []
     admin_acc = accounts.get("administrator") or accounts.get("admin") or {}
     if admin_acc.get("username"):
-        admin_session = requests.Session()
+        admin_session = _sandbox_session(base_url)
         if _login(admin_session, base_url, str(admin_acc.get("username")),
                   str(admin_acc.get("password") or "")):
             discovered = _discover_admin_pages(admin_session, base_url, max_pages=20)
 
     try:
-        anon_session = requests.Session()
+        anon_session = _sandbox_session(base_url)
         front_pages = _discover_frontend_pages(anon_session, base_url, max_pages=10)
     except Exception:
         front_pages = ["/"]
 
     roles = _candidate_roles(candidates)
     for role in roles:
-        session = requests.Session()
+        session = _sandbox_session(base_url)
         if role != "anonymous":
             acc = accounts.get(role) or accounts.get("subscriber") or {}
             if acc.get("username"):
@@ -302,7 +393,7 @@ def probe_plugin(
                 }, handler="wp_ajax_" + matched))
                 for nf in nonce_fields:
                     events.append(_event(slug, version, role, "nonce.observed", {
-                        "name": nf, "value": fields.get(nf, ""),
+                        "name": nf, "value": _redact_nonce(fields.get(nf, "")),
                         "source_kind": "hidden_input", "page_url": url, "role": role,
                     }, handler="wp_ajax_" + matched))
             for action_val, nf, nv in _extract_script_actions(html, actions):
@@ -313,7 +404,7 @@ def probe_plugin(
                     "state_url": url,
                 }, handler="wp_ajax_" + action_val))
                 events.append(_event(slug, version, role, "nonce.observed", {
-                    "name": nf, "value": nv, "source_kind": "script_global",
+                    "name": nf, "value": _redact_nonce(nv), "source_kind": "script_global",
                     "page_url": url, "role": role,
                 }, handler="wp_ajax_" + action_val))
         events.append(_event(slug, version, role, "exploration.completed", {
@@ -325,6 +416,40 @@ def probe_plugin(
     events = assign_event_ids(events)
     return events, labels, joined, obligations
 
+
+def _write_private(path: Path, text: str) -> None:
+    """Write an artifact 0600 (events/labels can carry credential-adjacent
+    data); atomic via tmp+replace so readers never see partial files."""
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    fd = os.open(str(tmp), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        os.write(fd, text.encode("utf-8"))
+    finally:
+        os.close(fd)
+    _chmod_private(tmp)
+    for attempt in range(8):
+        try:
+            os.replace(tmp, path)
+            break
+        except PermissionError:
+            time.sleep(0.25 * (attempt + 1))
+    else:
+        tmp.write_text(text, encoding="utf-8")
+    _chmod_private(path)
+
+
+def _append_private(path: Path):
+    """Open-append context manager that creates the file 0600."""
+    fd = os.open(str(path), os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+    _chmod_private(path)
+    return os.fdopen(fd, "a", encoding="utf-8")
+
+
+def _chmod_private(path: Path) -> None:
+    try:
+        path.chmod(0o600)
+    except OSError:
+        pass
 
 def _write_json_atomic(path: Path, data: dict[str, Any]) -> None:
     tmp = path.with_suffix(path.suffix + ".tmp")
@@ -382,9 +507,12 @@ def _deactivate(container: str, folder: str) -> None:
 
 
 def _ensure_docker() -> bool:
+    _docker = resolve_docker_bin()
+    if not _docker:
+        return False
     for attempt in range(3):
         try:
-            r = subprocess.run(["docker", "ps", "--format", "{{.Names}}"],
+            r = subprocess.run([_docker, "ps", "--format", "{{.Names}}"],
                                capture_output=True, text=True, timeout=20)
             if r.returncode == 0:
                 return True
@@ -392,7 +520,7 @@ def _ensure_docker() -> bool:
             pass
         if attempt == 0:
             try:
-                subprocess.Popen(["C:/Users/ACER/AppData/Local/Programs/DockerDesktop/Docker Desktop.exe"])
+                pass  # S4: never launch a host-specific Docker Desktop path; if docker is absent, stay unavailable
             except Exception:
                 pass
         time.sleep(15)
@@ -403,20 +531,20 @@ def _ensure_lab(container: str, base_url: str) -> bool:
     if not _ensure_docker():
         return False
     try:
-        r = subprocess.run(["docker", "ps", "--format", "{{.Names}}"],
+        r = subprocess.run([resolve_docker_bin() or "docker", "ps", "--format", "{{.Names}}"],
                            capture_output=True, text=True, timeout=20)
         names = set(r.stdout.split())
     except Exception:
         names = set()
     if container not in names:
         try:
-            subprocess.run(["docker", "start", "eglab-db-1", container],
+            subprocess.run([resolve_docker_bin() or "docker", "start", resolve_db_container(), container],
                            capture_output=True, text=True, timeout=60)
         except Exception:
             return False
     for _ in range(15):
         try:
-            rr = requests.get(base_url.rstrip("/") + "/wp-login.php", timeout=5)
+            rr = _sandbox_session(base_url).get(base_url.rstrip("/") + "/wp-login.php", timeout=5)
             if rr.status_code == 200:
                 return True
         except Exception:
@@ -430,13 +558,19 @@ def run_fast_batch(
     plugins_dir: Path,
     out_dir: Path,
     accounts_path: Path,
-    daemon_path: Path,
+    daemon_path: Path | None = None,
     base_url: str = "http://localhost:8089",
-    container: str = "eglab-wordpress-1",
+    container: str | None = None,
     limit: int = 0,
     pages: Sequence[str] = ("/", "/wp-admin/profile.php"),
 ) -> dict[str, Any]:
+    base_url = validate_base_url(base_url)
     out_dir.mkdir(parents=True, exist_ok=True)
+    daemon_path = resolve_daemon(daemon_path)
+    if daemon_path is None:
+        _bm = {"status": "unavailable", "cog7": "unavailable", "reason": "echospider daemon not found (set WP_AUDIT_ECHOSPIDER_BIN or build tools/echospider/daemon)", "plugins_processed": 0}
+        _write_json_atomic(out_dir / "bookmark.json", _bm); return _bm
+    container = resolve_container(container)
     bookmark_path = out_dir / "bookmark.json"
     joiners_path = out_dir / "joiners.jsonl"
     labels_all_path = out_dir / "labels_all.jsonl"
@@ -488,8 +622,8 @@ def run_fast_batch(
         plugin_out.mkdir(parents=True, exist_ok=True)
 
         if not zip_path.is_file():
+            # NOT processed: a later run retries once the zip appears.
             skipped_no_zip += 1
-            processed.add(key)
             bookmark.update({
                 "updated_at": _now(), "plugins_total": len(grouped),
                 "plugins_processed": len(processed), "skipped_no_zip": skipped_no_zip,
@@ -517,28 +651,21 @@ def run_fast_batch(
                 events, labels, joined, obligations = probe_plugin(
                     slug, version, group, base_url, accounts, pages,
                 )
-                (plugin_out / "events.jsonl").write_text(
-                    "\n".join(json.dumps(e, sort_keys=True) for e in events) + "\n", encoding="utf-8")
-                (plugin_out / "labels.jsonl").write_text(
-                    "\n".join(json.dumps(l, sort_keys=True) for l in labels) + ("\n" if labels else ""),
-                    encoding="utf-8")
-                (plugin_out / "joined_candidates.jsonl").write_text(
-                    "\n".join(json.dumps(j, sort_keys=True) for j in joined) + ("\n" if joined else ""),
-                    encoding="utf-8")
-                (plugin_out / "obligations.jsonl").write_text(
-                    "\n".join(json.dumps(o, sort_keys=True) for o in obligations) + ("\n" if obligations else ""),
-                    encoding="utf-8")
+                _write_private(plugin_out / "events.jsonl", "\n".join(json.dumps(e, sort_keys=True) for e in events) + "\n")
+                _write_private(plugin_out / "labels.jsonl", "\n".join(json.dumps(l, sort_keys=True) for l in labels) + ("\n" if labels else ""))
+                _write_private(plugin_out / "joined_candidates.jsonl", "\n".join(json.dumps(j, sort_keys=True) for j in joined) + ("\n" if joined else ""))
+                _write_private(plugin_out / "obligations.jsonl", "\n".join(json.dumps(o, sort_keys=True) for o in obligations) + ("\n" if obligations else ""))
                 labels_count += len(labels)
                 obligations_count += len(obligations)
                 if labels:
-                    with labels_all_path.open("a", encoding="utf-8") as fh:
+                    with _append_private(labels_all_path) as fh:
                         for l in labels:
                             fh.write(json.dumps(l, sort_keys=True) + "\n")
                 matched = [j for j in joined if j.get("static_candidate_id")]
                 joiners_count += len(matched)
                 new_joiners += len(matched)
                 if matched:
-                    with joiners_path.open("a", encoding="utf-8") as fh:
+                    with _append_private(joiners_path) as fh:
                         for j in matched:
                             fh.write(json.dumps(j, sort_keys=True) + "\n")
                 status = "ok"
@@ -607,19 +734,23 @@ def main(argv: Sequence[str] | None = None) -> int:
     p.add_argument("--plugins-dir", required=True)
     p.add_argument("--out", required=True)
     p.add_argument("--accounts", required=True)
-    p.add_argument("--daemon", default=str(Path(__file__).resolve().parents[1] / "tools" / "echospider" / "bin" / "echospider.exe"))
+    p.add_argument("--daemon", default=None, help="daemon path (default: WP_AUDIT_ECHOSPIDER_BIN > PATH > bundled build)")
     p.add_argument("--base-url", default="http://localhost:8089")
-    p.add_argument("--container", default="eglab-wordpress-1")
+    p.add_argument("--container", default=None, help="lab container (default: WP_AUDIT_ECHOSPIDER_CONTAINER or resolver default)")
     p.add_argument("--limit", type=int, default=0)
     p.add_argument("--pages", default="/,/wp-admin/profile.php")
     args = p.parse_args(argv)
+    try:
+        validate_base_url(args.base_url)
+    except ValueError as exc:
+        p.error(str(exc))
 
     result = run_fast_batch(
         findings_path=Path(args.findings),
         plugins_dir=Path(args.plugins_dir),
         out_dir=Path(args.out),
         accounts_path=Path(args.accounts),
-        daemon_path=Path(args.daemon),
+        daemon_path=Path(args.daemon) if args.daemon else None,
         base_url=args.base_url,
         container=args.container,
         limit=args.limit,
@@ -636,7 +767,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         "errors": result.get("errors"),
         "bookmark": str(Path(args.out) / "bookmark.json"),
     }, indent=2))
-    return 0
+    # S2 unified exit codes: 1 = any record error; clean run = 0.
+    return 1 if result.get("errors") else 0
 
 
 if __name__ == "__main__":

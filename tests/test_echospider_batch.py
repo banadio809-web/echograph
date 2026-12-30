@@ -125,6 +125,9 @@ def test_batch_pipeline_exception_is_recorded_not_fatal(tmp_path, monkeypatch):
 
     bookmark = batch.run_batch(findings, plugins, out, None,
                                Path("daemon.exe"), Path("worker.js"))
-    assert bookmark["plugins_processed"] == 2
+    # H2: a plugin whose pipeline raised is NOT processed (retries on
+    # resume); only the successful beta counts.
+    assert bookmark["plugins_processed"] == 1
+    assert "alpha@1.0" not in (bookmark.get("processed_plugin_keys") or [])
     assert bookmark["errors"] >= 1
     assert bookmark["last_result"] == "ok"  # beta ran after alpha failed

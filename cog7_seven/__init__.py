@@ -5,8 +5,13 @@ node/edge graph and keeps *candidate signals* separate from *verified
 violations*. A candidate never becomes verified without an isolated-lab,
 receipt-backed observation that names the same actor, resource, effect, and
 trace.
-"""
 
+S4: echospider_pipeline.run_echospider_pipeline is the single pipeline runner
+(flag-gated via PipelineConfig.echospider_enable / WP_AUDIT_ECHOSPIDER; see
+cog7_seven.resolver for daemon/container/Docker resolution). http_probe,
+candidate_pipeline and batch remain importable standalones with no pipeline
+reachability.
+"""
 from __future__ import annotations
 
 from .contract import (
@@ -42,18 +47,15 @@ from .lab_receipts import (
 )
 from .batch import run_batch as run_echospider_batch
 from .http_probe import probe_plugin, run_fast_batch
-# Scope/policy/submission builders moved to canonical Cog6 scope engine; re-exported for compatibility.
+# Submission builders moved to canonical Cog6 scope engine; re-exported.
+# S1: dict-policy evaluators deleted -- the one decision is gate.evaluate_scope.
 from cog6_export.scope_engine import (
     PatchstackSubmission,
     WordfenceSubmission,
     build_patchstack_submission,
     build_wordfence_submission,
-    evaluate_patchstack_policy as evaluate_scope,
-    evaluate_wordfence_policy as evaluate_wordfence,
-    evaluate_wordfence_researcher,
-    in_wordfence_slowdown,
+    evaluate_scope,
     make_evidence_zip,
-    patchstack_xp,
 )
 
 __all__ = [
@@ -82,13 +84,9 @@ __all__ = [
     "keyring_from_env",
     "sign_result_receipt",
     "evaluate_scope",
-    "patchstack_xp",
     "PatchstackSubmission",
     "build_patchstack_submission",
     "make_evidence_zip",
-    "evaluate_wordfence",
-    "evaluate_wordfence_researcher",
-    "in_wordfence_slowdown",
     "WordfenceSubmission",
     "build_wordfence_submission",
     "probe_plugin",

@@ -22,6 +22,7 @@ from .echospider import (
     attribute_events_to_baseline, label_events, load_events,
     summarize_events, validate_events)
 from .obligations import ObligationSpec, obligation_candidate
+from .resolver import resolve_container, resolve_daemon, resolve_worker
 from wp_audit_harness.echograph.safety import SafetyGovernor
 
 
@@ -40,8 +41,8 @@ class EchoSpiderConfig:
     plugin_slug: str = "unknown"
     plugin_version: str = "0.0.0"
     out_dir: Path = Path("echospider_out")
-    daemon_path: Path = Path(__file__).resolve().parents[1] / "tools" / "echospider" / "bin" / "echospider.exe"
-    worker_path: Path = Path(__file__).resolve().parents[1] / "tools" / "echospider" / "workers" / "dist" / "worker.js"
+    daemon_path: Path | None = None  # resolved via cog7_seven.resolver if None
+    worker_path: Path | None = None
     roles: tuple[str, ...] = (
         "anonymous", "subscriber", "contributor", "author", "editor",
         "customer", "shop_manager", "administrator")
@@ -52,7 +53,7 @@ class EchoSpiderConfig:
     discover_roles: bool = True
     state_snapshot: Callable[[], dict[str, Any]] | None = None
     state_restore: Callable[[dict[str, Any]], dict[str, Any]] | None = None
-    container: str = "eglab-wordpress-1"
+    container: str | None = None  # resolved via cog7_seven.resolver if None
     plugin_zip: Path | None = None
     findings_path: Path | None = None
     # Optional isolated-lab results (JSON list or {"results": [...]}) used for
@@ -302,6 +303,18 @@ def _bindings_for_lab(lab_results, specs, explicit_bindings=()):
 def run_echospider_pipeline(config: EchoSpiderConfig) -> EchoSpiderResult:
     out_dir = Path(config.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
+    _resolved = resolve_daemon(config.daemon_path)
+    if _resolved is None:
+        _s: dict[str, Any] = {"plugin_slug": config.plugin_slug, "plugin_version": config.plugin_version,
+            "status": "unavailable", "echospider": "unavailable",
+            "reason": "echospider daemon not found: set WP_AUDIT_ECHOSPIDER_BIN, put echospider on PATH, or build tools/echospider/daemon from source (see tools/echospider/README.md)", "steps": []}
+        _path = out_dir / "summary.json"
+        _path.write_text(json.dumps(_s, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        return EchoSpiderResult(summary=_s, artifacts={"summary": str(_path), "out_dir": str(out_dir)})
+    config.daemon_path = _resolved
+    if config.worker_path is None:
+        config.worker_path = resolve_worker()
+    config.container = resolve_container(config.container)
     governor = SafetyGovernor()
     governor.check_target(config.base_url)
     if config.baseline_url:
@@ -542,6 +555,7 @@ def run_echospider_pipeline(config: EchoSpiderConfig) -> EchoSpiderResult:
         "closure_verified": (closure_summary or {}).get("verified", 0),
         "closure_refuted": (closure_summary or {}).get("refuted", 0),
         "unknown_static": unknown[:10],
+        "echospider": "ran", "daemon_path": str(config.daemon_path), "container": config.container,
     })
     summary_path = out_dir / "summary.json"
     summary_path.write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n", encoding="utf-8")
@@ -572,7 +586,7 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--budget-ms", type=int, default=60000)
     p.add_argument("--interact", action="store_true", default=False,
                    help="allow bounded canary form interactions in the disposable lab")
-    p.add_argument("--container", default="eglab-wordpress-1")
+    p.add_argument("--container", default=None, help="lab container (default: WP_AUDIT_ECHOSPIDER_CONTAINER or resolver default)")
     p.add_argument("--plugin-zip", default=None)
     p.add_argument("--findings", default=None)
     p.add_argument("--lab-results", default=None,
