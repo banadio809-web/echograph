@@ -1,0 +1,209 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wp-audit-harness.invalid/schemas/policies/pattern_policies.schema.json",
+  "title": "Pattern-based sanitizer/sink/guard matching policy",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "sources",
+    "sinks_by_class",
+    "sanitizers_by_class",
+    "sanitizer_evidence",
+    "enhanced_sanitizers_by_class",
+    "guard_patterns",
+    "option_sinks",
+    "sanitizer_names",
+    "summaries_sinks",
+    "summaries_sanitizer_pattern",
+    "cpg_scanner_sanitizer_pattern",
+    "sink_prefilter_pattern",
+    "privilege_sink_pattern"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "1.0.0"
+    },
+    "sources": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "server_low",
+        "client_low",
+        "non_auth_gate_functions",
+        "idor_classes"
+      ],
+      "properties": {
+        "server_low": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "client_low": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "non_auth_gate_functions": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "idor_classes": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "sinks_by_class": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": {
+          "oneOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          ]
+        }
+      }
+    },
+    "sanitizers_by_class": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": {
+        "type": "object",
+        "minProperties": 1,
+        "additionalProperties": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "pattern"
+          ],
+          "properties": {
+            "pattern": {
+              "type": "string",
+              "minLength": 1
+            },
+            "evidence": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "sanitizer_evidence": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": {
+        "type": "object",
+        "minProperties": 1,
+        "additionalProperties": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "enhanced_sanitizers_by_class": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "string",
+          "enum": [
+            "clears",
+            "does_not_clear",
+            "basename_partial_evidence",
+            "option_key_evidence"
+          ]
+        }
+      }
+    },
+    "guard_patterns": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "option_sinks": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "sanitizer_names": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": {
+        "type": "array",
+        "minItems": 1,
+        "items": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "summaries_sinks": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "kind",
+          "pattern"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "minLength": 1
+          },
+          "pattern": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "summaries_sanitizer_pattern": {
+      "type": "string",
+      "minLength": 1
+    },
+    "cpg_scanner_sanitizer_pattern": {
+      "type": "string",
+      "minLength": 1
+    },
+    "sink_prefilter_pattern": {
+      "type": "string",
+      "minLength": 1
+    },
+    "privilege_sink_pattern": {
+      "type": "string",
+      "minLength": 1
+    }
+  }
+}

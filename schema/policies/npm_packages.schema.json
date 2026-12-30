@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wp-audit-harness.invalid/schemas/policies/npm_packages.schema.json",
+  "title": "Patchstack npm package allowlist policy",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "kind", "program", "package_count", "packages", "families", "rules"],
+  "properties": {
+    "id": {"type": "string", "minLength": 1},
+    "kind": {"type": "string", "minLength": 1},
+    "program": {"type": "string", "minLength": 1},
+    "effective_from": {"type": ["string", "null"]},
+    "effective_until": {"type": ["string", "null"]},
+    "note": {"type": "string"},
+    "verified": {"type": "string"},
+    "package_count": {"type": "integer", "minimum": 0},
+    "packages": {"type": "array", "items": {"type": "string", "minLength": 1}},
+    "families": {"type": "object", "additionalProperties": {"type": "array", "items": {"type": "string", "minLength": 1}}},
+    "rules": {"type": "object", "additionalProperties": {
+      "oneOf": [
+        {"type": "boolean"},
+        {"type": "number"},
+        {"type": "string"},
+        {"type": "null"},
+        {"type": "object", "additionalProperties": {"type": ["boolean", "number", "string", "null"]}}
+      ]}}
+  }
+}
