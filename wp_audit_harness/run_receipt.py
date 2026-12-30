@@ -1,4 +1,14 @@
-"""Unified run receipt (roadmap section 9, milestone 2).
+"""Unified run receipt (roadmap section 9, milestone 2) — S7 CONTRACT.
+
+run_receipt.json is the ONLY cross-stage chain of record for a run.
+Its stage_chain (wp_audit_harness/receipt_chain.py) links each stage
+entry to the previous by prev_hash and binds stage output artifact
+digests. Per-cog hash chains (cog4 gates ledger, cog5 receipts,
+PHP-bridge receipts) are COG-LOCAL integrity records only: they detect
+tampering within one cog's own output and make no run-level claim.
+Cog-local integrity != cross-stage/run integrity. Verification of a
+run receipt is a real recomputation (hashes + prev_hash links +
+artifact digests), never inferred from the file merely existing.
 
 One versioned, schema-validated receipt for a complete run, written as
 run_receipt.json next to pipeline_summary.json / run_manifest.json.
@@ -19,11 +29,13 @@ __all__ = [
     "RECEIPT_SCHEMA_VERSION", "ReceiptValidationError", "build_run_receipt",
     "validate_receipt", "load_receipt_schema", "policy_file_hashes",
     "write_run_receipt", "build_not_applicable_receipt",
+    "maintain_receipt_chain", "verify_run_receipt", "receipt_status",
+    "load_receipt_status",
 ]
 
-RECEIPT_SCHEMA_VERSION = "1.0.0"
+RECEIPT_SCHEMA_VERSION = "1.1.0"
 _STAGE_ORDER = ("cog1", "cog2", "cog3", "cog4", "cog5", "cog6")
-_STAGE_STATUSES = {"succeeded", "failed", "skipped", "not_applicable"}
+_STAGE_STATUSES = {"succeeded", "failed", "skipped", "not_applicable", "not_run"}
 _SHA256_RE = __import__("re").compile(r"^[0-9a-f]{64}$")
 
 
@@ -40,13 +52,13 @@ def _receipt_schema_path() -> Path:
 
 
 def load_receipt_schema() -> dict[str, Any]:
+    """Receipt schema via the plane stamp+hash cache (S8)."""
     path = _receipt_schema_path()
-    if not path.is_file():
-        raise ReceiptValidationError("Run receipt schema missing: " + str(path))
-    try:
-        doc = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
-        raise ReceiptValidationError("Run receipt schema unreadable: " + str(exc)) from exc
+    from policies.loader import load_schema_cached
+
+    doc = load_schema_cached(path)
+    if doc is None:
+        raise ReceiptValidationError("Run receipt schema missing or unreadable: " + str(path))
     if not isinstance(doc, dict):
         raise ReceiptValidationError("Run receipt schema must be a JSON object.")
     return doc
@@ -161,7 +173,13 @@ def _stage_receipt_status(record: dict[str, Any], stage: str, stop_after: str) -
         return "succeeded"
     if raw == "running":
         return "failed"
-    # pending / skipped after finalize
+    # pending / skipped after finalize: the receipt records a stage as
+    # skipped ONLY when the run actually finalized past it. A stage left
+    # pending on a single-stage resume (later execute_cog_stage will run
+    # it) is "not_run" — the chain must not claim it executed, and must
+    # not claim it was skipped either.
+    if raw == "pending":
+        return "not_run"
     try:
         beyond = _STAGE_ORDER.index(stage) > _STAGE_ORDER.index(stop_after) if stop_after in _STAGE_ORDER else False
     except ValueError:
@@ -178,7 +196,7 @@ def _cog4_section(summary: dict[str, Any], stages_status: dict[str, str], out_di
         mc = manifest.get("receipt_chain") or {}
         if isinstance(mc, dict) and isinstance(mc.get("components"), dict) and isinstance(mc["components"].get("cog4_gates"), dict):
             chain = dict(mc["components"]["cog4_gates"])
-    if stages_status.get("cog4") in ("skipped", "not_applicable"):
+    if stages_status.get("cog4") in ("skipped", "not_applicable", "not_run"):
         return {"gate_decisions": {}, "ledger_reason_codes": {}, "chain": chain}
     artifacts = dict(summary.get("artifacts") or {})
     if isinstance(manifest, dict):
@@ -214,7 +232,7 @@ def _cog6_section(summary: dict[str, Any], stages_status: dict[str, str], out_di
     counts = summary.get("counts") or {}
     stages = summary.get("stages") or {}
     cog6_stage = stages.get("cog6") if isinstance(stages.get("cog6"), dict) else {}
-    if stages_status.get("cog6") in ("skipped", "not_applicable"):
+    if stages_status.get("cog6") in ("skipped", "not_applicable", "not_run"):
         return {"dedupe_groups": {}, "selected_survivors": [], "exported_findings": {"count": 0, "packets_written_count": 0, "packets_written": []}}
     artifacts = dict(summary.get("artifacts") or {})
     if isinstance(manifest, dict):
@@ -402,8 +420,19 @@ def build_run_receipt(summary: dict[str, Any], manifest: dict[str, Any], out_dir
     status = raw_status if raw_status in ("completed", "failed") else "incomplete"
     plugin = manifest.get("plugin") or {}
     _launcher = launcher or (manifest.get("execution") or {}).get("launcher") or "pipeline"
+    _existing: dict[str, Any] | None = None
+    try:
+        _ep = Path(out_dir) / "run_receipt.json"
+        if _ep.is_file():
+            _doc = json.loads(_ep.read_text(encoding="utf-8"))
+            if isinstance(_doc, dict) and str(_doc.get("run_id") or "") == str(manifest.get("run_id")):
+                _existing = _doc
+    except Exception:
+        _existing = None
+    _chain_block = maintain_receipt_chain(_existing, manifest, summary)
     receipt: dict[str, Any] = {
         "schema_version": RECEIPT_SCHEMA_VERSION,
+        "stage_chain": _chain_block,
         "run_id": str(manifest.get("run_id")),
         "launcher": str(_launcher),
         "target": {
@@ -450,6 +479,129 @@ def write_run_receipt(summary: dict[str, Any], manifest: dict[str, Any], out_dir
     tmp.write_text(json.dumps(receipt, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     tmp.replace(target)
     return target
+
+
+def _recorded_status(raw: str) -> str:
+    return {"succeeded": "succeeded", "incomplete": "succeeded", "failed": "failed", "skipped": "skipped"}.get(raw, "skipped")
+
+
+def maintain_receipt_chain(existing: dict[str, Any] | None, manifest: dict[str, Any],
+                           summary: dict[str, Any] | None = None) -> dict[str, Any]:
+    """S7: append/refresh stage_chain entries from the manifest, in order.
+
+    Called by both builders (fresh-run _finalize_summary and the stage
+    path). Entries are built from manifest stage statuses + artifact
+    digests for stages that actually executed (status != pending).
+    History is append-only: entries already recorded whose stage+digest
+    still match are kept byte-identical; a changed stage appends a
+    superseding entry. First entry prev_hash is genesis when the run
+    started at cog1, else a mid_run:<stage> origin (honest partial).
+    """
+    from .receipt_chain import GENESIS_PREV_HASH, input_digest_for, make_entry, stage_artifact_digests
+    stages_m = manifest.get("stages") or {}
+    executed = [s for s in _STAGE_ORDER if str((stages_m.get(s) or {}).get("status")) not in ("pending", "skipped")]
+    # S7 honesty: which stage started THIS invocation. On a resumed run the
+    # orchestrator stamps manifest execution.entry_stage (and the summary
+    # carries the same). A chain (re)built from scratch while resuming is a
+    # mid-run chain even though earlier stages succeeded before it: only
+    # stages from entry_stage onward are appended, and the origin says so.
+    _exec = manifest.get("execution") or {}
+    _entry = str((summary or {}).get("entry_stage") or _exec.get("entry_stage") or "")
+    _mid_run_start = _entry in _STAGE_ORDER and _entry != "cog1"
+    _degraded_reasons = [str(r) for r in ((summary or {}).get("degraded_reasons") or [])]
+    prior = []
+    origin = "manifest"
+    if isinstance(existing, dict):
+        _block = existing.get("stage_chain")
+        if isinstance(_block, dict) and isinstance(_block.get("entries"), list):
+            prior = list(_block["entries"])
+            origin = str(_block.get("origin") or "manifest")
+    chain = list(prior)
+    # Order guard: never re-append a stage that already has an entry at
+    # the tip lineage unless it is the tip itself being superseded. This
+    # prevents a resumed cog1->cog2 sequence from recording cog1 twice
+    # when an earlier stage is re-finalized.
+    _tip_stages = [str(_e.get("stage")) for _e in chain]
+    if chain:
+        _seen_tip = set(_tip_stages)
+        executed = [s for s in executed if s not in _seen_tip or _tip_stages[-1] == s]
+    elif _mid_run_start:
+        # No prior receipt on a resumed invocation: honestly start the
+        # chain at this invocation entry stage, not at cog1 history.
+        _from = _STAGE_ORDER.index(_entry)
+        executed = [s for s in executed if _STAGE_ORDER.index(s) >= _from]
+    for stage in executed:
+        status = _recorded_status(str((stages_m.get(stage) or {}).get("status")))
+        digests = stage_artifact_digests(manifest, stage)
+        # identical recorded entry for this stage at the tip lineage?
+        match = None
+        for _e in chain:
+            if _e.get("stage") == stage and (_e.get("artifact_digests") or {}) == digests and _e.get("status") == status:
+                match = _e
+        if match is not None and chain and chain[-1].get("stage") == stage and (chain[-1].get("artifact_digests") or {}) == digests and chain[-1].get("status") == status:
+            continue
+        entry = make_entry(
+            seq=len(chain), stage=stage, status=status,
+            prev_hash=(chain[-1]["hash"] if chain else GENESIS_PREV_HASH),
+            input_digest=input_digest_for(manifest, stage, chain),
+            digests=digests,
+            degraded_reasons=_degraded_reasons if stage == "cog3" else [],
+            note="" if match is None else "supersedes_earlier_entry",
+        )
+        chain.append(entry)
+    if chain and not prior:
+        origin = ("mid_run:" + _entry) if _mid_run_start else ("manifest" if chain[0].get("stage") == "cog1" else "mid_run:" + str(chain[0].get("stage")))
+    return {"schema": "1.0.0", "origin": origin, "entries": chain}
+
+
+def verify_run_receipt(receipt: Any, out_dir: Path, manifest: dict[str, Any] | None = None, *, check_files: bool = True) -> dict[str, Any]:
+    """Real recomputation: schema + stage_chain hashes/links/artifacts."""
+    from .receipt_chain import receipt_status as _rs
+    return _rs(receipt, Path(out_dir), manifest, check_files=check_files)
+
+
+def receipt_status(receipt: Any, out_dir: Path, manifest: dict[str, Any] | None = None, *, check_files: bool = True) -> dict[str, Any]:
+    from .receipt_chain import receipt_status as _rs
+    return _rs(receipt, Path(out_dir), manifest, check_files=check_files)
+
+
+def load_receipt_status(out_dir: Path, manifest: dict[str, Any] | None = None, *, check_files: bool = True) -> dict[str, Any]:
+    """S7: truthful status for an on-disk receipt, read fresh from disk.
+
+    Returns {present, verified, status, broken_at, chain_entries, reason}
+    with status in valid|valid_partial|broken|missing|not_checked|unknown.
+    A corrupt/unparseable file (or a mid-chain append failure recorded by
+    the pipeline) is {present: True, verified: False, status: broken} —
+    never verified, never a pass inferred from presence. `unknown` is
+    reserved for historical records with no receipt fields at all and is
+    produced by callers (dashboard trove), not here: this helper always
+    knows whether the file exists.
+    """
+    from .receipt_chain import receipt_status as _rs
+    receipt_path = Path(out_dir) / "run_receipt.json"
+    if not receipt_path.is_file():
+        return {"present": False, "verified": False, "status": "missing",
+                "broken_at": None, "chain_entries": 0, "reason": "run_receipt.json absent"}
+    try:
+        receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        return {"present": True, "verified": False, "status": "broken",
+                "broken_at": None, "chain_entries": 0,
+                "reason": "run_receipt.json unparseable: " + str(exc)}
+    if manifest is not None and isinstance(receipt, dict):
+        rid = str(receipt.get("run_id") or "")
+        if rid and str(manifest.get("run_id") or "") and rid != str(manifest.get("run_id")):
+            return {"present": True, "verified": False, "status": "broken",
+                    "broken_at": None, "chain_entries": 0,
+                    "reason": "run_receipt run_id does not match run manifest"}
+    status = _rs(receipt, Path(out_dir), manifest, check_files=check_files)
+    if isinstance(manifest, dict):
+        append_error = ((manifest.get("coverage") or {}).get("run_receipt_append") or {})
+        if append_error.get("failed"):
+            status = dict(status)
+            status.update({"verified": False, "status": "broken",
+                           "reason": "receipt append failed in-band: " + str(append_error.get("error") or "")})
+    return status
 
 
 def build_not_applicable_receipt(
@@ -507,6 +659,7 @@ def build_not_applicable_receipt(
         "partial_failures": [],
         "unresolved": [],
         "receipt_chain": {},
+        "stage_chain": {"schema": "1.0.0", "origin": "not_applicable_launcher", "entries": []},
     }
     validate_receipt(receipt)
     return receipt

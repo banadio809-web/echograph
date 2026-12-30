@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
-from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -49,23 +48,19 @@ REQUIRED_KEYS = (
 )
 
 
-@lru_cache(maxsize=4)
-def _load_schema_cached(path_str: str):
-    path = Path(path_str)
-    if not path.is_file():
-        return None
-    return json.loads(path.read_text(encoding="utf-8"))
+def _validate_via_plane(payload: dict[str, Any], schema_path: Path) -> None:
+    """Schema validation through the single plane validator (S8).
 
+    The strict structural checks in validate_decision_dict are domain
+    rules and stay; the JSON-Schema leg routes through policies.loader
+    (mandatory jsonschema, stamp+hash cached).
+    """
+    from policies.loader import PolicyValidationError, validate_document
 
-@lru_cache(maxsize=4)
-def _cached_validator(path_str: str, _jsonschema_mod: Any):
-    schema = _load_schema_cached(path_str)
-    if schema is None:
-        return None
     try:
-        return _jsonschema_mod.validators.validator_for(schema)(schema)
-    except Exception:
-        return None
+        validate_document(payload, schema_path, label="eligibility decision")
+    except PolicyValidationError as exc:
+        raise ValueError(str(exc)) from exc
 
 
 def _default_schema_path() -> Path:
@@ -81,8 +76,9 @@ def validate_decision_dict(
 ) -> None:
     """Validate a serialized eligibility decision dict against the contract.
 
-    Always runs a strict zero-dependency validator. When ``jsonschema`` is
-    installed, also validates against ``eligibility_decision.schema.json``.
+    Runs the strict structural domain checks, then validates against
+    ``eligibility_decision.schema.json`` through the single plane validator
+    (mandatory jsonschema, stamp+hash cached) — S8.
     """
     if not isinstance(payload, dict):
         raise ValueError("Decision payload must be a JSON object.")
@@ -126,18 +122,7 @@ def validate_decision_dict(
     ):
         raise ValueError("reasons must be a list of strings.")
 
-    # Optional jsonschema double-check when available in environment.
-    # The validator is built once per schema path (schema JSON load is
-    # already lru_cached); per-decision cost is then just validation.
-    try:
-        import jsonschema  # type: ignore[import-not-found]
-    except ImportError:
-        return
-
-    path = schema_path or _default_schema_path()
-    validator = _cached_validator(str(path), jsonschema)
-    if validator is not None:
-        validator.validate(payload)
+    _validate_via_plane(payload, schema_path or _default_schema_path())
 
 
 @dataclass(frozen=True)

@@ -6,7 +6,6 @@ import json
 import os
 import re
 import uuid
-from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -35,11 +34,6 @@ _REQUIRED_KEYS = (
     "vendor_hashes",
     "warnings",
 )
-
-
-@lru_cache(maxsize=4)
-def _load_schema_cached(path_str: str):
-    return json.loads(Path(path_str).read_text(encoding="utf-8"))
 
 
 def _schema_path() -> Path:
@@ -128,20 +122,19 @@ def _builtin_validate(manifest: dict[str, Any]) -> None:
 
 
 def validate_manifest(manifest: dict[str, Any]) -> None:
-    """Validate manifest via jsonschema when installed, plus built-in structural checks."""
+    """Validate manifest: built-in structural checks + plane schema check (S8)."""
     _builtin_validate(manifest)
     sp = _schema_path()
     if not sp.is_file():
-        return
+        raise ManifestValidationError(f"Manifest schema missing: {sp}")
+    from policies.loader import PolicyLoadError, PolicyValidationError, validate_document
+
     try:
-        import jsonschema  # type: ignore[import-untyped]
-    except ImportError:
-        return
-    schema = _load_schema_cached(str(sp))
-    try:
-        jsonschema.validate(instance=manifest, schema=schema)
-    except jsonschema.ValidationError as exc:
-        raise ManifestValidationError(f"Manifest schema validation failed: {exc.message}") from exc
+        validate_document(manifest, sp, label="workspace manifest")
+    except PolicyValidationError as exc:
+        raise ManifestValidationError(f"Manifest schema validation failed: {exc}") from exc
+    except PolicyLoadError as exc:
+        raise ManifestValidationError(str(exc)) from exc
 
 
 def write_manifest_immutable(manifest: dict[str, Any], out_path: Path) -> Path:

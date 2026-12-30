@@ -21,23 +21,14 @@ def _warn_mock_surface(triage_mode: Any, surface: str) -> None:
     warn_if_mock_triage(triage_mode, surface=surface)
 
 _AUDIT_RUN_SCHEMA_PATH = Path(__file__).resolve().parent.parent / "schema" / "audit_run.schema.json"
-_audit_run_schema_cache: Any = None
 
 def _validate_manifest_against_schema(manifest: dict[str, Any]) -> None:
-    """Fail-closed check against schema/audit_run.schema.json when jsonschema is available."""
-    global _audit_run_schema_cache
+    """Fail-closed check against schema/audit_run.schema.json via the plane (S8)."""
+    from policies.loader import PolicyLoadError, PolicyValidationError, validate_document
+
     try:
-        import jsonschema  # type: ignore[import-not-found]
-    except ImportError:
-        return
-    if _audit_run_schema_cache is None:
-        try:
-            _audit_run_schema_cache = json.loads(_AUDIT_RUN_SCHEMA_PATH.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return
-    try:
-        jsonschema.validate(instance=manifest, schema=_audit_run_schema_cache)
-    except Exception as exc:
+        validate_document(manifest, _AUDIT_RUN_SCHEMA_PATH, label="audit run manifest")
+    except (PolicyLoadError, PolicyValidationError) as exc:
         raise RunContractError(f"Run manifest violates audit_run.schema.json: {exc}") from exc
 STAGE_ORDER = ("cog1", "cog2", "cog3", "cog4", "cog5", "cog6")
 STAGE_PREREQUISITES: dict[str, tuple[str, ...]] = {
@@ -475,6 +466,16 @@ def execute_cog_stage(stage: str, run_dir: Path, arguments: dict[str, Any]) -> d
     if arguments.get("offline", True) is not True:
         raise RunContractError("Stage operations are offline-only; set offline=true or omit it.")
     run_dir = Path(run_dir).resolve()
+    # S7: an existing run_receipt.json for a different run_id must be
+    # rejected before any stage work begins — never extended silently.
+    _existing_receipt = run_dir / "run_receipt.json"
+    if _existing_receipt.is_file() and arguments.get("run_id"):
+        try:
+            _rdoc = json.loads(_existing_receipt.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            _rdoc = None
+        if isinstance(_rdoc, dict) and str(_rdoc.get("run_id") or "") and str(_rdoc.get("run_id")) != str(arguments["run_id"]):
+            raise RunContractError("run_receipt.json run_id does not match the requested run_id; refusing to extend a foreign receipt.")
     launcher = str(arguments.get("launcher") or "stage_api")
     # cog1 (fresh) validation mirrors the deleted duplicate wiring.
     if stage == "cog1" and (run_dir / "run_manifest.json").exists():
@@ -574,13 +575,14 @@ def execute_cog_stage(stage: str, run_dir: Path, arguments: dict[str, Any]) -> d
         }
     elif stage == "cog6":
         _summary_payload = dict(_summary_payload)
-        _summary_payload.setdefault("run_receipt", str(summary.artifacts.get("run_receipt") or (run_dir / "run_receipt.json")))
+        _summary_payload.setdefault("run_receipt_path", str(summary.artifacts.get("run_receipt") or (run_dir / "run_receipt.json")))
     payload = _operation_payload(state, stage, _summary_payload, evidence=evidence)
     payload.setdefault("triage_mode", getattr(summary, "triage_mode", triage_mode))
     if getattr(summary, "mock_warning", None):
         payload.setdefault("mock_warning", summary.mock_warning)
-    if stage == "cog6":
-        payload["run_receipt"] = str(summary.artifacts.get("run_receipt") or (run_dir / "run_receipt.json"))
+    # S7: payload["run_receipt"] is the truthful status dict on EVERY stage
+    # (built by _operation_payload); the path stays available separately.
+    payload.setdefault("run_receipt_path", str(summary.artifacts.get("run_receipt") or (run_dir / "run_receipt.json")))
     return payload
 
 
@@ -619,25 +621,31 @@ def inspect_run(run_dir: Path, run_id: str) -> dict[str, Any]:
         }
     _receipt_path = run_dir / "run_receipt.json"
     _receipt: dict[str, Any] | None = None
+    _receipt_parse_error: str | None = None
     if _receipt_path.is_file():
         try:
             _receipt = json.loads(_receipt_path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
-            _receipt = None
+        except (OSError, json.JSONDecodeError) as _exc:
+            _receipt_parse_error = str(_exc)
+    from .run_receipt import load_receipt_status as _load_rs
+    _receipt_status = _load_rs(run_dir, state.manifest)
     return {
         "schema_version": state.manifest["schema_version"],
         "run_id": state.run_id,
         "status": state.manifest["status"],
-        "run_receipt": str(_receipt_path) if _receipt is not None else None,
+        "run_receipt": str(_receipt_path) if _receipt_path.is_file() else None,
+        "run_receipt_path": str(_receipt_path) if _receipt_path.is_file() else None,
+        "run_receipt_status": _receipt_status,
         "run_receipt_summary": (
             {
                 "launcher": _receipt.get("launcher"),
                 "degraded": _receipt.get("degraded"),
                 "status": _receipt.get("status"),
                 "stages": _receipt.get("stages"),
+                "receipt_status": _receipt_status,
             }
             if isinstance(_receipt, dict)
-            else None
+            else ({"receipt_status": {"present": True, "verified": False, "status": "broken", "broken_at": None, "chain_entries": 0, "reason": "run_receipt.json unparseable: " + str(_receipt_parse_error)}} if _receipt_parse_error else None)
         ),
         "plugin": state.manifest["plugin"],
         "stages": stages,
@@ -690,6 +698,17 @@ def read_run_artifact(
         "has_more": offset + len(page) < len(lines),
         "text": text,
     }
+
+
+def _batch_receipt_status(summary: Any, target: Path) -> dict[str, Any]:
+    """S7: per-plugin receipt status for stage-API batch results."""
+    try:
+        from .run_receipt import load_receipt_status as _load_rs
+        return _load_rs(Path(target))
+    except Exception as exc:
+        return {"present": False, "verified": False, "status": "missing",
+                "broken_at": None, "chain_entries": 0,
+                "reason": "receipt status check failed: " + str(exc)}
 
 
 def run_batch_audits(
@@ -760,6 +779,9 @@ def run_batch_audits(
                 "plugin_version": None,
                 "run_id": None,
                 "run_receipt": None,
+                "run_receipt_status": {"present": False, "verified": False, "status": "missing",
+                                       "broken_at": None, "chain_entries": 0,
+                                       "reason": "plugin run failed; no receipt"},
                 "degraded": False,
                 "degraded_reasons": [],
                 "degraded_label": "canonical",
@@ -788,6 +810,7 @@ def run_batch_audits(
                 "degraded_reasons": list(getattr(summary, "degraded_reasons", []) or []),
                 "degraded_label": getattr(summary, "degraded_label", "degraded" if getattr(summary, "degraded", False) else "canonical"),
                 "run_receipt": summary.artifacts.get("run_receipt"),
+                "run_receipt_status": _batch_receipt_status(summary, target),
                 "plugin_slug": summary.plugin_slug,
                 "plugin_version": summary.plugin_version,
                 "status": run_status,
@@ -809,6 +832,12 @@ def run_batch_audits(
         "completed": sum(1 for r in results if r.get("status") == "completed"),
         "incomplete": sum(1 for r in results if r.get("status") == "incomplete"),
         "degraded": sum(1 for r in results if r.get("degraded")),
+        "receipts": {
+            "present": sum(1 for r in results if (r.get("run_receipt_status") or {}).get("present")),
+            "verified": sum(1 for r in results if (r.get("run_receipt_status") or {}).get("verified")),
+            "unverified": sum(1 for r in results if (r.get("run_receipt_status") or {}).get("present") and not (r.get("run_receipt_status") or {}).get("verified")),
+            "missing": sum(1 for r in results if not (r.get("run_receipt_status") or {}).get("present")),
+        },
     }
 
 
