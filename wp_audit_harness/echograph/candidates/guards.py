@@ -83,7 +83,7 @@ def _nonce_action_detail(*args, **kwargs):
 
 
 def _token_guards_before(*args, **kwargs):
-    from ._core import _token_guards_before as _f
+    from .tokens import _token_guards_before as _f
     return _f(*args, **kwargs)
 
 
@@ -118,7 +118,7 @@ def _property_class_from_functions(functions, prop, class_hint=None, hierarchy=N
 
 
 def _token_guards_in_body(body, via, symbols=None, functions=None, hierarchy=None, class_hint=None, bindings=None, context=None):
-    from ._core import _token_guards_in_body as _f
+    from .tokens import _token_guards_in_body as _f
     return _f(body, via, symbols, functions, hierarchy, class_hint, bindings=bindings, context=context)
 
 

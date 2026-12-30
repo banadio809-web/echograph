@@ -23,7 +23,7 @@ def _class_ancestors(hierarchy, cls):
 
 
 def _last_assignment(*args, **kwargs):
-    from ._core import _last_assignment as _f
+    from .tokens import _last_assignment as _f
     return _f(*args, **kwargs)
 
 
