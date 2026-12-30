@@ -1,0 +1,167 @@
+{
+  "candidates": [
+    {
+      "active_installs": 50000,
+      "actor": "anonymous",
+      "candidate_id": "cand-995b34770191a7ce",
+      "entrypoint": {
+        "callback": "save_anything",
+        "callback_state": "resolved",
+        "id": "wp_ajax_nopriv_save_anything",
+        "kind": "ajax"
+      },
+      "evidence_refs": [
+        "demo/demo.php:6",
+        "demo/demo.php:2"
+      ],
+      "guards_observed": [],
+      "literals": {
+        "name_expr": "$name",
+        "value_expr": "$value"
+      },
+      "name_control": {
+        "detail": "$_POST['option_name']",
+        "kind": "full"
+      },
+      "origin": "echograph_adapter",
+      "parameters": [
+        {
+          "name": "option_name",
+          "required": true,
+          "type": "string"
+        }
+      ],
+      "plugin_slug": "demo",
+      "plugin_version": "1.0",
+      "sanitizers_observed": [
+        "sanitize_text_field"
+      ],
+      "sink": {
+        "arg": 0,
+        "context_hint": "option_name",
+        "site": "demo/demo.php:6",
+        "target": "update_option"
+      },
+      "source": {
+        "kind": "superglobal",
+        "path": "option_name",
+        "type": "string"
+      },
+      "static_confidence": 0.85,
+      "static_path": [
+        "request:option_name",
+        "update_option"
+      ],
+      "vuln_class_hint": "arbitrary_options_update"
+    },
+    {
+      "active_installs": 50000,
+      "actor": "subscriber",
+      "candidate_id": "cand-6e8071f30544de09",
+      "entrypoint": {
+        "callback": "guarded_save",
+        "callback_state": "resolved",
+        "id": "wp_ajax_guarded_save",
+        "kind": "ajax"
+      },
+      "evidence_refs": [
+        "demo/demo.php:11",
+        "demo/demo.php:8"
+      ],
+      "guards_observed": [
+        {
+          "detail": "manage_options",
+          "dominates": true,
+          "kind": "capability"
+        }
+      ],
+      "literals": {
+        "name_expr": "'siteurl'",
+        "option_name": "siteurl",
+        "value_expr": "$_POST['url']"
+      },
+      "origin": "echograph_adapter",
+      "parameters": [
+        {
+          "name": "url",
+          "required": true,
+          "type": "string"
+        }
+      ],
+      "plugin_slug": "demo",
+      "plugin_version": "1.0",
+      "sanitizers_observed": [],
+      "sink": {
+        "arg": 1,
+        "context_hint": "option_value",
+        "site": "demo/demo.php:11",
+        "target": "update_option"
+      },
+      "source": {
+        "kind": "superglobal",
+        "path": "url",
+        "type": "string"
+      },
+      "static_confidence": 0.8,
+      "static_path": [
+        "request:url",
+        "update_option"
+      ],
+      "storage_container": "option:siteurl",
+      "vuln_class_hint": "arbitrary_options_update"
+    },
+    {
+      "active_installs": 50000,
+      "actor": "anonymous",
+      "candidate_id": "cand-441e7f543e247828",
+      "entrypoint": {
+        "callback": "rest_save",
+        "callback_state": "resolved",
+        "id": "demo/v1/settings",
+        "kind": "rest",
+        "permission_callback": "__return_true"
+      },
+      "evidence_refs": [
+        "demo/demo.php:23",
+        "demo/demo.php:17"
+      ],
+      "guards_observed": [],
+      "literals": {
+        "name_expr": "'admin_email'",
+        "option_name": "admin_email",
+        "value_expr": "$request->get_param('email')"
+      },
+      "origin": "echograph_adapter",
+      "parameters": [
+        {
+          "name": "email",
+          "required": true,
+          "type": "string"
+        }
+      ],
+      "plugin_slug": "demo",
+      "plugin_version": "1.0",
+      "sanitizers_observed": [],
+      "sink": {
+        "arg": 1,
+        "context_hint": "option_value",
+        "site": "demo/demo.php:23",
+        "target": "update_option"
+      },
+      "source": {
+        "kind": "rest_param",
+        "path": "email",
+        "type": "string"
+      },
+      "static_confidence": 0.8,
+      "static_path": [
+        "request:email",
+        "update_option"
+      ],
+      "storage_container": "option:admin_email",
+      "vuln_class_hint": "arbitrary_options_update"
+    }
+  ],
+  "entrypoints": 4,
+  "handlers_resolved": 4
+}

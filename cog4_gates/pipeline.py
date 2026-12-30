@@ -173,6 +173,19 @@ def _feature_flag_components() -> dict[str, str]:
 
 
 
+def _candidates_fingerprint(root: Path) -> str:
+    """Hash the echograph candidates implementation.
+
+    During the S5 split this hashes the candidates/ package tree so a
+    change to any module invalidates the cog4 cache; before the split it
+    hashes the single candidates.py file.
+    """
+    pkg = root / "wp_audit_harness" / "echograph" / "candidates"
+    if pkg.is_dir():
+        return _hash_tree(pkg)
+    return _hash_file(root / "wp_audit_harness" / "echograph" / "candidates.py")
+
+
 def _fingerprint_components(
     eligibility_path: Path,
     *,
@@ -214,7 +227,7 @@ def _fingerprint_components(
         "phpstan_runner_sha256": _hash_file(gate_root / "engines" / "phpstan_runner.py"),
         "php_worker_adapter_sha256": _hash_file(gate_root / "engines" / "php_worker_runner.py"),
         "echograph_runner_sha256": _hash_file(gate_root / "engines" / "echograph_runner.py"),
-        "echograph_candidates_sha256": _hash_file(root / "wp_audit_harness" / "echograph" / "candidates.py"),
+        "echograph_candidates_sha256": _candidates_fingerprint(root),
         "echograph_frontier_sha256": _hash_file(root / "wp_audit_harness" / "echograph" / "frontier.py"),
         "echograph_scope_sha256": _hash_file(root / "wp_audit_harness" / "echograph" / "scope.py"),
         "guard_prover_tree_sha256": _hash_tree(gate_root / "guard_prover"),
