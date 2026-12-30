@@ -35,7 +35,7 @@ def _strip_apply_filter_tags(expr):  # late import: filters live in _core for no
 
 
 def _guard_dominates(*args, **kwargs):
-    from ._core import _guard_dominates as _f
+    from .guards import _guard_dominates as _f
     return _f(*args, **kwargs)
 
 

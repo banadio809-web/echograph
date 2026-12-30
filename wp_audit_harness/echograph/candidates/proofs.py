@@ -18,7 +18,7 @@ from .textutil import _split_top, match_delim, split_args, string_literal
 
 
 def _class_ancestors(hierarchy, cls):
-    from ._core import _class_ancestors as _f
+    from .filters import _class_ancestors as _f
     return _f(hierarchy, cls)
 
 

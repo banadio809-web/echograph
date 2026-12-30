@@ -17,11 +17,9 @@ from typing import Any
 from ..events import StageTimer
 from ..models import normalize_plugin_slug
 
-from . import _core as _core
-from ._core import (
-    MAX_PHP_BYTES, SKIP_DIRS, _resolve_option_name, _symbol_table,
-    analyze_body, slug_version_from_filename,
-)
+from .registry import _symbol_table
+from .rules import analyze_body
+from .taint import MAX_PHP_BYTES, SKIP_DIRS
 from .filters import _class_ancestors
 from .guards import _dedupe_guards, _guard_helper_guards, guards_before
 from .proofs import _class_descendants, _property_class_from_functions
@@ -38,6 +36,31 @@ from .textutil import (
     extract_entrypoints, extract_functions, match_delim,
     split_args, strip_comments,
 )
+
+def slug_version_from_filename(filename: str,
+                               installs: dict) -> tuple[str, str]:
+    stem = Path(filename).name
+    if stem.endswith(".zip"):
+        stem = stem[:-4]
+    normalized = {}
+    for raw_slug, value in installs.items():
+        try:
+            slug = normalize_plugin_slug(raw_slug)
+        except ValueError:
+            continue
+        normalized[slug] = value
+    stem_lower = stem.lower()
+    for slug in sorted(normalized, key=len, reverse=True):
+        if stem_lower == slug:
+            return slug, "unknown"
+        if stem_lower.startswith(slug + "."):
+            return slug, stem[len(slug) + 1:]
+        if stem_lower.startswith(slug + "-"):
+            tail = stem[len(slug) + 1:]
+            if re.match(r"^\d", tail):
+                return slug, tail
+    return stem, "unknown"
+
 
 def scan_plugin(slug: str, version: str, files: dict[str, str],
                 active_installs: int | None = None,

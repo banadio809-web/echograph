@@ -21,12 +21,12 @@ from .textutil import (
 
 
 def _reg_enclosing(functions, file, offset):
-    from ._core import _reg_enclosing as _f
+    from .registration import _reg_enclosing as _f
     return _f(functions, file, offset)
 
 
 def _reg_depth(body, offset):
-    from ._core import _reg_depth as _f
+    from .registration import _reg_depth as _f
     return _f(body, offset)
 
 

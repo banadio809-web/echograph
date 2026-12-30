@@ -18,7 +18,7 @@ from typing import Any
 from .guards import _dedupe_guards, _guard_helper_guards, guards_before
 from .taint import (
     INPUT_RE, REST_SOURCE_RE, SOURCE_RE, _source_of,
-    classify_name_control,
+    classify_name_control, compute_taint,
 )
 from .textutil import line_of, match_delim, split_args
 from policies.constants import OPTION_SINKS
@@ -47,7 +47,7 @@ def option_sink_rule(body, file, text, body_offset, ctx):
         name_expr, value_expr = args[0], args[1]
         name_source = _source_of(name_expr, tainted)
         value_source = _source_of(value_expr, tainted)
-        from ._core import _resolve_option_name
+        from .registry import _resolve_option_name
         option_name = _resolve_option_name(
             name_expr, body, text, match.start(), symbols,
             filter_registry, functions, file, hierarchy)
@@ -113,3 +113,42 @@ def option_sink_rule(body, file, text, body_offset, ctx):
 
 
 RULES = [option_sink_rule]
+
+
+def analyze_body(body: str, file: str, text: str,
+                 body_offset: int,
+                 initial_taint: dict[str, str] | None = None,
+                 functions: dict | None = None,
+                 symbols: dict | None = None,
+                 class_hint: str | None = None,
+                 filter_registry: list | None = None,
+                 hierarchy: dict | None = None,
+                 context: str | None = None
+                 ) -> list[dict]:
+    """Dispatcher over registered sink rules (candidates/rules.py).
+
+    Computes taint + source presence once, then runs each rule in
+    RULES order. The option-sink rule is the former monolith body,
+    moved verbatim; findings shape and order are unchanged.
+    """
+    from .rules import RULES
+    tainted = compute_taint(body, initial_taint)
+    has_source = bool(SOURCE_RE.search(body)
+                      or REST_SOURCE_RE.search(body)
+                      or INPUT_RE.search(body) or initial_taint)
+    if not has_source:
+        return []
+    ctx = {
+        "tainted": tainted,
+        "initial_taint": initial_taint,
+        "functions": functions,
+        "symbols": symbols,
+        "class_hint": class_hint,
+        "filter_registry": filter_registry,
+        "hierarchy": hierarchy,
+        "context": context,
+    }
+    findings: list[dict] = []
+    for rule in RULES:
+        findings.extend(rule(body, file, text, body_offset, ctx))
+    return findings
