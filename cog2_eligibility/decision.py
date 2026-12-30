@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -39,6 +40,14 @@ REQUIRED_KEYS = (
     "mvdp_status",
     "reasons",
 )
+
+
+@lru_cache(maxsize=4)
+def _load_schema_cached(path_str: str):
+    path = Path(path_str)
+    if not path.is_file():
+        return None
+    return json.loads(path.read_text(encoding="utf-8"))
 
 
 def _default_schema_path() -> Path:
@@ -106,8 +115,8 @@ def validate_decision_dict(
         return
 
     path = schema_path or _default_schema_path()
-    if path.is_file():
-        schema = json.loads(path.read_text(encoding="utf-8"))
+    schema = _load_schema_cached(str(path))
+    if schema is not None:
         jsonschema.validate(instance=payload, schema=schema)
 
 

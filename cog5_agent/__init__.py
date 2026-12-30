@@ -19,7 +19,7 @@ from .dedupe import (
     WordfenceFeedCacheSource,
 )
 from .eligibility_merge import MergedEligibility, merge_eligibility
-from .llm import DeterministicMockAdapter, TriageAdapter
+from .pattern_adapter import DeterministicMockAdapter, TriageAdapter
 from .reachability import ReachabilityVerdict, trace_reachability
 from .real_adapter import RealTriageAdapter, TriageReviewRequired
 from .loop import Cog5Loop, RunResult

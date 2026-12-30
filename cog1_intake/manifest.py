@@ -6,6 +6,7 @@ import json
 import os
 import re
 import uuid
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -34,6 +35,11 @@ _REQUIRED_KEYS = (
     "vendor_hashes",
     "warnings",
 )
+
+
+@lru_cache(maxsize=4)
+def _load_schema_cached(path_str: str):
+    return json.loads(Path(path_str).read_text(encoding="utf-8"))
 
 
 def _schema_path() -> Path:
@@ -131,7 +137,7 @@ def validate_manifest(manifest: dict[str, Any]) -> None:
         import jsonschema  # type: ignore[import-untyped]
     except ImportError:
         return
-    schema = json.loads(sp.read_text(encoding="utf-8"))
+    schema = _load_schema_cached(str(sp))
     try:
         jsonschema.validate(instance=manifest, schema=schema)
     except jsonschema.ValidationError as exc:

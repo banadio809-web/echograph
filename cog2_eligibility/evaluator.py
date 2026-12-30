@@ -314,6 +314,23 @@ def _wordfence_slowdown_impact_ok(
     return True
 
 
+def installs_unknown_reason(manifest: dict[str, Any]) -> str | None:
+    """Return INSTALLS_UNKNOWN_OFFLINE reason when installs were never resolved.
+
+    True when both active_installs and active_installs_live are absent/None
+    (offline zip run without WP.org metadata), as opposed to a real 0.
+    """
+    if manifest.get("active_installs") is None and manifest.get("active_installs_live") is None:
+        offline = manifest.get("offline", True)
+        return (
+            "INSTALLS_UNKNOWN_OFFLINE: active installs unknown "
+            f"(offline={offline}; no WP.org metadata override); "
+            "install-based eligibility gates evaluated against 0; re-run "
+            "with --online or a metadata override before relying on install floors."
+        )
+    return None
+
+
 def _extract_manifest_fields(
     manifest: dict[str, Any],
 ) -> tuple[str, int, bool]:
@@ -322,7 +339,9 @@ def _extract_manifest_fields(
         raise ValueError("Manifest missing non-empty 'slug'.")
     raw_installs = manifest.get("active_installs")
     if raw_installs is None:
-        raw_installs = manifest.get("active_installs_live", 0)
+        raw_installs = manifest.get("active_installs_live")
+    # Quick-wins S8.3: installs unknown (offline) must be distinguishable
+    # from a genuine 0; callers append installs_unknown_reason().
     if raw_installs is None:
         raw_installs = 0
     if isinstance(raw_installs, bool) or not isinstance(
@@ -371,6 +390,10 @@ def evaluate_plugin(
 
     if bundle.mvdp_cache.warning:
         reasons.append(bundle.mvdp_cache.warning)
+
+    _unknown_installs = installs_unknown_reason(manifest)
+    if _unknown_installs:
+        reasons.append(_unknown_installs)
 
     reasons.append(
         f"WINDOW_ACTIVE: {bundle.wordfence_window_name} as of {bundle.as_of.isoformat()}."
@@ -551,6 +574,10 @@ def evaluate_finding(
 
     if bundle.mvdp_cache.warning:
         reasons.append(bundle.mvdp_cache.warning)
+
+    _unknown_installs = installs_unknown_reason(manifest)
+    if _unknown_installs:
+        reasons.append(_unknown_installs)
 
     reasons.append(
         f"WINDOW_ACTIVE: {bundle.wordfence_window_name} as of {bundle.as_of.isoformat()}."

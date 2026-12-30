@@ -79,6 +79,12 @@ def build_parser() -> argparse.ArgumentParser:
         "dedupe caches + eligibility merge, fail-closed).",
     )
     parser.add_argument(
+        "--no-php-bridge",
+        action="store_true",
+        help="Disable the nikic/php-parser PHP bridge; Cog 3 falls back to the "
+        "Python parser. Default: bridge enabled when PHP + vendor are present.",
+    )
+    parser.add_argument(
         "--mvdp-index",
         type=Path,
         default=None,
@@ -239,6 +245,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         expected_version=args.expected_version,
         offline=bool(args.offline),
         triage_mode=args.triage_mode,
+        prefer_php_bridge=not bool(getattr(args, "no_php_bridge", False)),
         mvdp_index=args.mvdp_index,
         own_bounty=bool(args.own_bounty),
         program_policy=args.program_policy,
@@ -278,6 +285,21 @@ def main(argv: Sequence[str] | None = None) -> int:
         echospider_container=args.echospider_container,
         echospider_roles=tuple(r.strip() for r in str(args.echospider_roles).split(",") if r.strip()),
     )
+
+    if args.triage_mode == "mock":
+        print(
+            "WARNING: Cog 5 triage engine in effect: mock (DeterministicMockAdapter "
+            "pattern matching). Reachability is NOT evaluated; survivors are "
+            "review-only (MOCK_UNVERIFIED), never findings. Use --triage-mode real "
+            "for reachability-backed triage.",
+            file=sys.stderr,
+        )
+    if getattr(args, "no_php_bridge", False):
+        print(
+            "WARNING: PHP bridge disabled (--no-php-bridge); Cog 3 will use "
+            "the Python fallback parser instead of nikic/php-parser-5.",
+            file=sys.stderr,
+        )
 
     try:
         summary = run_pipeline(config)

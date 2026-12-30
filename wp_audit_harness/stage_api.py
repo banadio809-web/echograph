@@ -893,7 +893,7 @@ def execute_cog_stage(stage: str, run_dir: Path, arguments: dict[str, Any]) -> d
         )
         from cog5_agent.db import connect_db, init_db, verify_receipt_chain
         from cog5_agent.dedupe import DedupeChecker
-        from cog5_agent.llm import DeterministicMockAdapter
+        from cog5_agent.pattern_adapter import DeterministicMockAdapter
         from cog5_agent.loop import Cog5Loop, write_survivors
         from cog5_agent.primitives import Cog5Primitives
         from cog5_agent.real_adapter import RealTriageAdapter

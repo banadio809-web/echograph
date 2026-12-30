@@ -7,6 +7,7 @@ import json
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from pathlib import Path
+from functools import cached_property
 from typing import Any
 
 
@@ -47,7 +48,7 @@ class PolicyBundle:
     mvdp_cache: MvdpCacheState
     npm_stub: dict[str, Any] | None = None
 
-    @property
+    @cached_property
     def policy_version(self) -> str:
         wf_id = self.wordfence_active.get("policy_id", "wf")
         wf_ver = self.wordfence_active.get("version", "unknown")

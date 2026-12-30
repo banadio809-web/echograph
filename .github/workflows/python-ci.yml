@@ -24,9 +24,35 @@ jobs:
           cache: pip
       - uses: shivammathur/setup-php@v2
         with:
-          php-version: "8.2"
+          php-version: "8.3"
           tools: composer:v2
           coverage: none
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.22"
+          cache-dependency-path: |
+            tools/echograph-go/go.sum
+            tools/echospider/daemon/go.sum
+            tools/wp-audit-utility/orchestrator/go.sum
+      - name: Go tests (echograph-go, echospider daemon, wp-audit-utility orchestrator)
+        run: |
+          (cd tools/echograph-go && go test ./...)
+          (cd tools/echospider/daemon && go test ./...)
+          (cd tools/wp-audit-utility/orchestrator && go test ./...)
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: tools/echospider/workers/package-lock.json
+      - name: TypeScript check (echospider workers, tsc --noEmit)
+        working-directory: tools/echospider/workers
+        run: |
+          npm ci --ignore-scripts
+          npx tsc --noEmit -p tsconfig.json
+      - name: PHPUnit (php-engine, PHP 8.3)
+        run: |
+          composer install --no-interaction --prefer-dist --working-dir=tools/wp-audit-utility/php-engine
+          tools/wp-audit-utility/php-engine/vendor/bin/phpunit -c tools/wp-audit-utility/php-engine/phpunit.xml
       - name: Install pinned PHP parser dependencies
         run: |
           composer install --no-interaction --prefer-dist --working-dir=cog3_graph/php_bridge
@@ -42,12 +68,7 @@ jobs:
           python -m pip install --no-deps --target "$RUNNER_TEMP/wp-audit-wheel" dist/*.whl
           PYTHONPATH="$RUNNER_TEMP/wp-audit-wheel" python -c "from pathlib import Path; from wp_audit_harness.pipeline import _repo_root; assert (_repo_root() / 'policies' / 'wordfence-slowdown.json').is_file()"
       - name: Run maintained test suite
-        # Phase snapshots superseded by later analyzer behavior; keep the
-        # current-phase and cross-stage suites as the blocking CI contract.
-        run: >-
-          python -m pytest -q
-          --ignore=tests/test_echograph_phase13.py
-          --ignore=tests/test_echograph_phase15.py
-          --ignore=tests/test_echograph_phase151.py
-          --ignore=tests/test_echograph_phase157.py
-          --ignore=tests/test_echograph_phase165.py
+        # Quick-wins S8.9: phase13/15/151/157/165 re-enabled \u2014 all pass
+        # against current behavior (verified locally, 52 tests). Keep the
+        # full suite as the blocking CI contract.
+        run: python -m pytest -q

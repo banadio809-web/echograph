@@ -18,7 +18,7 @@ from .contracts import (
     load_wp_helper_contracts,
 )
 from .db import latest_receipt_hash
-from .llm import TriageAdapter
+from .pattern_adapter import TriageAdapter
 from .primitives import Cog5Primitives, PrimitiveError
 
 

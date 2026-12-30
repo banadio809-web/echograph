@@ -1,4 +1,9 @@
-"""Tests for the TaintMask lattice, HTML context lexer, and dominator guard."""
+"""Tests for the TaintMask lattice and HTML context lexer.
+
+Quick-wins S8.5: dominator-guard tests removed with
+cog4_gates/dominator_guard.py; guard dominance is proven by
+cog4_gates.guard_prover (see tests/test_guard_prover.py).
+"""
 
 from __future__ import annotations
 
@@ -14,11 +19,6 @@ from cog4_gates.taint_lattice import (
     merge,
     sanitize,
     source_mask,
-)
-from cog4_gates.dominator_guard import (
-    CAP_MANAGE_OPTIONS,
-    GuardBlock,
-    prove_dominator_guard,
 )
 
 
@@ -48,45 +48,3 @@ def test_html_context_lexer():
     assert context_at(html, html.index("hi")) == "comment"
     assert context_matches_mask("uri_attr", XSS_URI) is True
     assert context_matches_mask("js_context", XSS_HTML) is False
-
-
-def test_dominator_guard_proves_dominating_guard():
-    blocks = [
-        GuardBlock("entry", ("guard",)),
-        GuardBlock("guard", ("sink",), capability_level=CAP_MANAGE_OPTIONS,
-                   nonce_verified=True),
-        GuardBlock("sink"),
-    ]
-    result = prove_dominator_guard(
-        blocks, "entry", "sink", required_capability=CAP_MANAGE_OPTIONS,
-        require_nonce=True,
-    )
-    assert result["proven"] is True
-    assert result["capability_level"] == CAP_MANAGE_OPTIONS
-    assert result["nonce_verified"] is True
-
-
-def test_dominator_guard_rejects_bypass_path():
-    blocks = [
-        GuardBlock("entry", ("guard", "sink")),
-        GuardBlock("guard", ("sink",), capability_level=CAP_MANAGE_OPTIONS,
-                   nonce_verified=True),
-        GuardBlock("sink"),
-    ]
-    result = prove_dominator_guard(
-        blocks, "entry", "sink", required_capability=CAP_MANAGE_OPTIONS,
-    )
-    assert result["proven"] is False
-
-
-def test_noreturn_prunes_successors():
-    blocks = [
-        GuardBlock("entry", ("guard",)),
-        GuardBlock("guard", ("sink",), capability_level=CAP_MANAGE_OPTIONS,
-                   noreturn=True),
-        GuardBlock("sink"),
-    ]
-    result = prove_dominator_guard(blocks, "entry", "sink",
-                                   required_capability=CAP_MANAGE_OPTIONS)
-    assert result["proven"] is False
-    assert result["reachable"] is False

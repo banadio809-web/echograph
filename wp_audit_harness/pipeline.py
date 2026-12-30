@@ -40,7 +40,7 @@ from cog5_agent.contracts import (
 )
 from cog5_agent.db import connect_db, init_db as init_cog5_db, verify_receipt_chain as verify_cog5_chain
 from cog5_agent.dedupe import DedupeChecker
-from cog5_agent.llm import DeterministicMockAdapter
+from cog5_agent.pattern_adapter import DeterministicMockAdapter
 from cog5_agent.real_adapter import RealTriageAdapter, normalize_vuln_class
 from cog5_agent.loop import Cog5Loop, write_survivors
 from cog5_agent.primitives import Cog5Primitives
@@ -180,6 +180,7 @@ class PipelineConfig:
     expected_version: str | None = None
     offline: bool = True
     triage_mode: str = "mock"
+    prefer_php_bridge: bool = True
     mvdp_index: Path | None = None
     own_bounty: bool = False
     program_policy: Path | None = None
@@ -1558,6 +1559,7 @@ def _run_pipeline(config: PipelineConfig, storage: StorageContext) -> PipelineSu
         graph_port=graph_port,
         indexed_at=graph_port.created_at,
         receipt_dir=cog3_out,
+        prefer_php_bridge=config.prefer_php_bridge,
     )
     def run_cog3_operation():
         if config.cog3_timeout_seconds:
@@ -1993,6 +1995,11 @@ def _run_pipeline(config: PipelineConfig, storage: StorageContext) -> PipelineSu
         verified_records, mock_records = split_mock_survivors(cog5_result.survivor_records)
         cog5_result.survivor_records = verified_records
         cog5_result.survivors_count = len(verified_records)
+        if mock_records:
+            _log.warning(
+                "TRIAGE ENGINE IN EFFECT: %s (mock/pattern triage; reachability NOT evaluated; "
+                "%d survivor(s) routed to review_queue as MOCK_UNVERIFIED, never findings)",
+                config.triage_mode, len(mock_records))
         for _m in mock_records:
             cog5_result.review_records.append({
                 "path_id": str(_m.get("path_id") or ""),
@@ -2267,4 +2274,43 @@ def _finalize_summary(summary: PipelineSummary, out_dir: Path) -> None:
 
     summary_path = out_dir / "pipeline_summary.json"
     summary.artifacts["pipeline_summary"] = str(summary_path)
+    _write_json(summary_path, summary.to_dict())
+
+    # Quick-wins S8.7: wire dashboard_export into finalize (best-effort;
+    # never breaks the pipeline) and print a review-reason histogram.
+    try:
+        from collections import Counter as _Counter
+
+        from .dashboard_export import export_dashboard as _export_dashboard
+
+        _dash_path = out_dir / "dashboard.json"
+        _dash = _export_dashboard(
+            _dash_path,
+            batch_state=out_dir / "batch_state.json",
+            batch_summary=out_dir / "batch_summary.json",
+        )
+        summary.artifacts["dashboard"] = str(_dash_path)
+    except Exception:  # noqa: BLE001 - dashboard is additive only
+        _log.debug("dashboard_export skipped", exc_info=True)
+    try:
+        from collections import Counter as _Counter2
+
+        _rq = out_dir / "cog5" / "review_queue.jsonl"
+        if _rq.is_file():
+            _reasons: list[str] = []
+            for _line in _rq.read_text(encoding="utf-8", errors="ignore").splitlines():
+                if not _line.strip():
+                    continue
+                try:
+                    _rec = json.loads(_line)
+                except Exception:
+                    continue
+                for _r in _rec.get("reasons") or []:
+                    _reasons.append(str(_r).split(":")[0])
+                _reasons.append(str(_rec.get("disposition") or "unknown"))
+            summary.counts["review_reason_histogram"] = dict(sorted(_Counter2(_reasons).items()))
+            if _reasons:
+                _log.info("review-reason histogram: %s", summary.counts["review_reason_histogram"])
+    except Exception:  # noqa: BLE001
+        _log.debug("review-reason histogram skipped", exc_info=True)
     _write_json(summary_path, summary.to_dict())

@@ -29,3 +29,19 @@ vendor/
 # DuckDB binary database (rebuild with tools/migrate_sqlite_to_duckdb.py)
 duckdb/*.duckdb
 duckdb/*.duckdb.wal
+
+# Quick-wins §8.1: binaries, DBs, backups, scan artifacts, local Agent-MCP checkout
+*.exe
+*.duckdb
+*.duckdb.wal
+*.bak
+*.bak*
+Agent-MCP/
+artifacts/
+echograph-phase157/
+.wp-audit-cache/
+.pytest_cache/
+.serena/
+.agent/
+.junie/
+srgb_placeholder

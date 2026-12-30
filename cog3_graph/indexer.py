@@ -685,6 +685,16 @@ class Cog3Indexer:
                             None if tree_sitter_status == "syntax_valid"
                             else _redact_bridge_text(tree_sitter_error or "syntax error")[:500]
                         )
+                    # Quick-wins S8.6: merge the partial nikic AST instead of
+                    # discarding it and re-parsing with the weakest parser.
+                    _partial_keys = ("symbols", "inheritance", "hooks", "calls", "includes", "superglobals")
+                    _merged_partial = False
+                    for _k in _partial_keys:
+                        if parsed.get(_k):
+                            fallback.setdefault(_k, parsed.get(_k))
+                            _merged_partial = True
+                    if _merged_partial:
+                        fallback["bridge_parser"] = str(fallback.get("bridge_parser") or "python-fallback-ast") + "+nikic-partial-ast"
                     fallback["bridge_status"] = "partial"
                     fallback["bridge_error_code"] = bridge_result.error_code or "E_PARSE_SYNTAX"
                     fallback["bridge_request_id"] = bridge_result.request_id
@@ -714,6 +724,11 @@ class Cog3Indexer:
                     None if tree_sitter_status == "syntax_valid"
                     else _redact_bridge_text(tree_sitter_error or "syntax error")[:500]
                 )
+            # S8.6 (error branch): preserve any partial nikic surface too.
+            if isinstance(bridge_result.analysis, dict):
+                for _k in ("symbols", "inheritance", "hooks", "calls", "includes", "superglobals"):
+                    if bridge_result.analysis.get(_k):
+                        fallback.setdefault(_k, bridge_result.analysis.get(_k))
             fallback["bridge_status"] = "error"
             fallback["bridge_error_code"] = bridge_result.error_code
             fallback["bridge_request_id"] = bridge_result.request_id

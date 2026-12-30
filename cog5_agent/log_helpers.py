@@ -42,6 +42,11 @@ def build_active_slice(
     start = max(1, sink_line - radius)
     end = min(len(lines), sink_line + radius)
     numbered = [f"{i}: {lines[i - 1]}" for i in range(start, end + 1)]
+    # Quick-wins S8.4 (sink-first): keep the sink line first so truncation
+    # can never drop the citation the triage verdict rests on.
+    if start <= sink_line <= end:
+        sink_idx = sink_line - start
+        numbered = [numbered[sink_idx]] + numbered[:sink_idx] + numbered[sink_idx + 1:]
     joined = "\n".join(numbered)
     truncated = False
     if len(joined) > max_chars:

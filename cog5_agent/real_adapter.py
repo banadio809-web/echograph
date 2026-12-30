@@ -30,7 +30,7 @@ from typing import Any
 from .contracts import DISPROOF_CHECKS
 from .dedupe import DedupeChecker, DedupeQuery
 from .eligibility_merge import MergedEligibility, merge_eligibility
-from .llm import _iter_slice_lines, _sink_citation
+from .pattern_adapter import _iter_slice_lines, _sink_citation
 from .primitives import Cog5Primitives
 from .reachability import ReachabilityVerdict, trace_reachability
 

@@ -10,7 +10,7 @@ from typing import Sequence
 from .contracts import DEFAULT_PLUGIN_TOKEN_BUDGET, TokenBudgetTracker
 from .db import connect_db, init_db
 from .dedupe import DedupeChecker
-from .llm import DeterministicMockAdapter
+from .pattern_adapter import DeterministicMockAdapter
 from .real_adapter import RealTriageAdapter
 from .loop import Cog5Loop, write_survivors
 from .primitives import Cog5Primitives

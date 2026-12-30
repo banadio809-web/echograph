@@ -219,7 +219,7 @@ def run_pipeline(
             collapse_root_causes as _collapse, known_check as _known,
             rank_groups as _rank, score_group as _score, queue_summary as _qsum,
         )
-        from wp_audit_harness.echograph.prover import extract_recipe as _recipe
+        from wp_audit_harness.echograph.recipe import extract_recipe as _recipe
         from wp_audit_harness.echograph.lifecycle import stable_candidate_id as _scid
         _groups = _collapse(survivors)
         _first = {f.finding_id: f for f in survivors}

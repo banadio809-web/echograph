@@ -647,7 +647,26 @@ def _allowlist_condition(candidate: CandidatePath, condition: str) -> tuple[bool
 
 
 def _capability_guard_dominates(candidate: CandidatePath) -> bool:
+    # Quick-wins S8.5: prefer a guard_prover proof when one is attached
+    # (evidence_wiring attaches guard_proofs); fall back to the text check.
+    proof = candidate.metadata.get("guard_proof")
+    if isinstance(proof, dict) and proof:
+        if proof.get("verdict") == "dominating_guard" and proof.get("decision") == "kill":
+            return True
+        if proof.get("verdict") == "no_dominating_guard":
+            return False
     return _condition_dominates_sink(candidate, _capability_condition)
+
+
+def _guard_prover_kill(candidate: CandidatePath) -> bool:
+    """True iff an attached guard_prover record proves a dominating guard."""
+    proof = candidate.metadata.get("guard_proof")
+    return bool(
+        isinstance(proof, dict)
+        and proof.get("verdict") == "dominating_guard"
+        and proof.get("decision") == "kill"
+        and proof.get("dominating_guards")
+    )
 
 
 def _attacker_role_guard_proven(candidate: CandidatePath, capability: str) -> bool:
@@ -960,6 +979,16 @@ def gate_g2_arbitrary_options_enhanced(candidate: CandidatePath) -> GateDecision
             "Matched a method definition rather than a callable option-update sink.",
         )
 
+    # Quick-wins S8.5: guard_prover dominating-guard proof kills in G2.
+    if _guard_prover_kill(candidate):
+        return _kill(
+            candidate,
+            "G2",
+            "GUARD_PROVER_DOMINATING_GUARD",
+            "guard_prover proved a dominating guard before the option-update sink.",
+            {"guard_proof": candidate.metadata.get("guard_proof")},
+        )
+
     # Dominating high capability check (nonce alone is intentionally ignored)
     cap_match = HIGH_CAP_RE.search(text)
     if (
@@ -1163,6 +1192,22 @@ def gate_g3_reachability(candidate: CandidatePath) -> GateDecision:
             "NO_REQUEST_INPUT_TAINT",
             "Candidate lacks concrete data flow from a request input source to the sink.",
             {"source_node": src},
+        )
+
+    # Quick-wins S8.5: guard_prover dominating-guard proof kills in G3
+    # (except the classes below the legacy text check already exempted).
+    if _guard_prover_kill(candidate) and candidate.class_id not in (
+        "arbitrary_options_update", "options_update", "unserialize",
+        "object_injection", "php_object_injection", "exec",
+        "command_injection", "rce", "broken_access_control", "csrf",
+        "cross_site_request_forgery",
+    ):
+        return _kill(
+            candidate,
+            "G3",
+            "GUARD_PROVER_DOMINATING_GUARD",
+            "guard_prover proved a dominating guard before the sink.",
+            {"guard_proof": candidate.metadata.get("guard_proof")},
         )
 
     # Dominating high-cap check (nonces intentionally excluded!)
