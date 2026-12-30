@@ -13,10 +13,10 @@ let state=load();
 function load(){try{return JSON.parse(localStorage.getItem(LS))||{}}catch{return{}}}
 function save(){localStorage.setItem(LS,JSON.stringify(state))}
 let scans=state.scans||[
- {id:'EG-0042',target:'sample-plugin v2.4.1',mode:'full',status:'completed',findings:17,at:'Today 09:14',dur:'3m 12s'},
- {id:'EG-0041',target:'checkout-extras.zip',mode:'echograph',status:'completed_partial',findings:4,at:'Yesterday 17:40',dur:'1m 48s'},
- {id:'EG-0040',target:'D:\\plugins\\forms-suite',mode:'offline',status:'completed',findings:9,at:'Yesterday 11:02',dur:'2m 05s'},
- {id:'EG-0039',target:'legacy-widgets.zip',mode:'full',status:'failed',findings:0,at:'Mon 15:22',dur:'0m 31s'},
+ {id:'EG-0042',target:'sample-plugin v2.4.1',source:'demo',mode:'full',status:'completed',findings:17,at:'Today 09:14',dur:'3m 12s'},
+ {id:'EG-0041',target:'checkout-extras.zip',source:'demo',mode:'echograph',status:'completed_partial',findings:4,at:'Yesterday 17:40',dur:'1m 48s'},
+ {id:'EG-0040',target:'D:\\plugins\\forms-suite',source:'demo',mode:'offline',status:'completed',findings:9,at:'Yesterday 11:02',dur:'2m 05s'},
+ {id:'EG-0039',target:'legacy-widgets.zip',source:'demo',mode:'full',status:'failed',findings:0,at:'Mon 15:22',dur:'0m 31s'},
 ];
 let running=null, timers=[], startTs=0, elapsedTimer=null;
 
@@ -30,10 +30,12 @@ function pipelineHTML(activeIdx=-1,doneUpTo=-1,failedIdx=-1){
 function sevCounts(){const base={Critical:2,High:5,Medium:9,Low:14,Info:23};scans.forEach(s=>{if(running&&s.id===running.id){base.Critical+=1;base.High+=2}});return base}
 
 // --- auth ---
+async function probeAuth(){const note=$('#authModeNote');if(!note)return;try{const base=($('#loginApiUrl')?.value||'').trim().replace(/\/$/,'')||'';const r=await fetch(base+'/health');if(!r.ok)throw new Error('HTTP '+r.status);const j=await r.json();note.innerHTML=j.auth==='required'?'Backend <b>requires</b> ECHOGRAPH_API_TOKEN (paste it above; sent as x-token, session only). Mode: <b>'+esc(j.mode)+'</b>.':'<b>Local mode — no token needed</b> (loopback-open backend). Mode: <b>'+esc(j.mode)+'</b>.'}catch(err){note.innerHTML='No backend reachable at this origin/URL — use <b>Demo shell</b> below (simulated scans, stored only in this browser).'}}
+probeAuth();
 $('#authPipeline').innerHTML=COGS.map(c=>`<span>${esc(c.n)} ${esc(c.name)}</span>`).join('');
 $('#authStats').innerHTML=[['Pipeline stages','6 cogs'],['Engines','Static · EchoGraph · PHP worker'],['Output','SARIF / JSONL / packets'],['Mode','Offline-first, fail-closed']].map(([k,v])=>`<div class="stat-row"><span>${k}</span><b>${v}</b></div>`).join('');
-$('#loginForm').addEventListener('submit',e=>{e.preventDefault();enterApp($('#loginEmail').value)});
-$('#demoLink').addEventListener('click',e=>{e.preventDefault();enterApp('operator@echograph.local')});
+$('#loginForm').addEventListener('submit',e=>{e.preventDefault();const tk=$('#loginToken').value.trim();if(tk)sessionStorage.setItem('eg_token',tk);const u=$('#loginApiUrl').value.trim();if(u){state.settings.apiUrl=u.replace(/\/$/,'');state.api=state.settings.apiUrl;save()}enterApp('Operator')});
+$('#demoLink').addEventListener('click',e=>{e.preventDefault();enterApp('Operator (demo shell)')});
 function enterApp(email){
  state.user=email;save();
  $('#authView').classList.add('hidden');$('#appView').classList.remove('hidden');
@@ -43,14 +45,14 @@ function enterApp(email){
  $('#greeting').textContent=`${g}, Operator`;
  applySettingsToForm(); applyAppearance(); applyDefaultsToScanForm(); renderAll(); toast('Signed in — welcome to the control panel');
 }
-$('#logoutBtn').addEventListener('click',()=>{stopRun(false);$('#appView').classList.add('hidden');$('#authView').classList.remove('hidden')});
+$('#logoutBtn').addEventListener('click',()=>{sessionStorage.removeItem('eg_token');stopRun(false);$('#appView').classList.add('hidden');$('#authView').classList.remove('hidden')});
 
 // --- navigation ---
 function goto(view){
  $$('#tabs button').forEach(b=>b.classList.toggle('active',b.dataset.view===view));
  $$('.view').forEach(v=>v.classList.add('hidden'));
  $('#view-'+view).classList.remove('hidden');
- if(view==='dashboard')drawChart(); if(view==='settings'){applySettingsToForm();} if(view==='trove'){renderTrove();} if(view==='newscan'){applyDefaultsToScanForm();}
+ if(view==='dashboard')drawChart(); if(view==='settings'){applySettingsToForm();} if(view==='trove'){renderTrove(); hydrateTrove();} if(view==='newscan'){applyDefaultsToScanForm();}
  window.scrollTo({top:0,behavior:'smooth'});
 }
 $('#tabs').addEventListener('click',e=>{const b=e.target.closest('[data-view]');if(b)goto(b.dataset.view)});
@@ -103,32 +105,32 @@ const ENGINES=[
  {id:'echograph', name:'EchoGraph', flag:'--run-echograph', color:'var(--teal)',
   tip:'Offline static detector for unauthenticated / low-privilege update_option() paths reached through plugin hooks (e.g. wp_ajax_nopriv_*). Candidates land in cog4/echograph_candidates.jsonl.',
   desc:'Unauth / low-priv update_option() paths via hooks',
-  focus:['nopriv AJAX','update_option sinks','options.php','REST routes','cron','shortcodes'], def:['nopriv AJAX','update_option sinks']},
+  },
  {id:'phpstan', name:'PHPStan', flag:'--run-phpstan', color:'var(--vio)',
   tip:'Static type & code analysis. Catches undefined variables/functions, wrong types, dead code and WP-specific misuse before runtime. Great first pass on unfamiliar codebases.',
   desc:'Types, undefined vars/calls, WP misuse',
-  focus:['undefined-var','undefined-func','type-errors','wp-globals','dead-code'], def:['undefined-var','undefined-func','type-errors']},
+  },
  {id:'psalm', name:'Psalm', flag:'--run-psalm', color:'var(--cyan)',
   tip:'Static taint tracking: follows user input (tainted data) from entry points to dangerous sinks like echo, SQL queries and file paths — the classic XSS/SQLi data-flow hunt.',
   desc:'Taint tracking: input → sink data flow',
-  focus:['taint-xss','taint-sqli','taint-file','null-safety'], def:['taint-xss','taint-sqli']},
+  },
  {id:'opengrep', name:'OpenGrep', flag:'--run-opengrep', color:'var(--amber)',
   tip:'Semgrep-fork pattern search with YAML rules. Fast, regex-like AST matching — ideal for sweeping many small patterns (dangerous functions, deprecated APIs) across a big tree.',
   desc:'YAML pattern rules across the whole tree',
-  focus:['dangerous-funcs','deprecated-api','wp-hooks','sanitizers'], def:['dangerous-funcs','wp-hooks']},
+  },
  {id:'semgrep', name:'Semgrep', flag:'--run-semgrep', color:'var(--green)',
   tip:'Pattern-based scanner using language-aware rules (registry + custom YAML). Complements OpenGrep: pick it when you want the community rule packs or your own org rules. Same idea, different rule ecosystem.',
   desc:'Community + custom YAML rule packs (runs via the OpenGrep/Semgrep bridge)',
   flagNote:'--run-opengrep',
-  focus:['community-packs','custom-rules','wordpress-rules','generic-secrets'], def:['wordpress-rules']},
+  },
  {id:'phpworker', name:'PHP Worker (AST slicing)', flag:'--run-php-worker', color:'var(--vio)',
   tip:'Runs the pinned PHP parser in a worker subprocess, slices the AST around interesting calls, and emits candidates. If it times out the run is marked completed_partial — coverage loss is recorded, never hidden.',
   desc:'PHP AST slicing around interesting calls',
-  focus:['call-slicing','hook-slicing','include-tracing'], def:['call-slicing']},
+  },
  {id:'cpg', name:'CPG (code property graph)', flag:'(mode-controlled)', color:'var(--cyan)',
   tip:'Joined AST + control-flow + data-flow graph (Cog 3). There is no --cpg flag — CPG is switched by the scan-mode preset (all modes except quick enable it). Lets later cogs ask path questions like “can untrusted input reach this sink?” instead of grepping text.',
   desc:'Graph reachability: input → sink paths (enabled by mode preset)',
-  focus:['reachability','taint-paths','call-graph'], def:['reachability']},
+  },
 ];
 const MODE_INFO={
  full:'All engines, all classes, through Cog 6 export. Slowest, deepest — the default for a serious audit.',
@@ -153,7 +155,7 @@ const MODE_ENGINES={
  xss:['psalm','opengrep','phpworker','cpg'], deserialization:['psalm','phpstan','opengrep','phpworker','cpg'],
 };
 let engineState={};
-ENGINES.forEach(e=>engineState[e.id]={on:MODE_ENGINES.full.includes(e.id), focus:new Set(e.def)});
+ENGINES.forEach(e=>engineState[e.id]={on:MODE_ENGINES.full.includes(e.id)});
 
 function renderEngines(){
  $('#engineList').innerHTML=ENGINES.map(e=>{
@@ -163,14 +165,13 @@ function renderEngines(){
        <span class="info-dot" tabindex="0" data-tip="${esc(e.tip)}">i</span></div>
        <label class="switch" data-tip="Turn ${esc(e.name)} on or off for this run."><input type="checkbox" data-eng-toggle="${e.id}" ${st.on?'checked':''}><i></i></label></div>
      <p class="help">${esc(e.desc)}</p>
-     <div class="focus-chips" data-focus="${e.id}">${e.focus.map(f=>`<button type="button" class="chip ${st.focus.has(f)?'active':''}" data-chip="${e.id}" data-f="${esc(f)}" data-tip="Include “${esc(f)}” in what ${esc(e.name)} looks for. Click again to drop it.">${esc(f)}</button>`).join('')}</div>
    </div>`}).join('');
 }
 function setEnginesFromMode(mode){
  const ids=MODE_ENGINES[mode]||[];
  ENGINES.forEach(e=>engineState[e.id].on=ids.includes(e.id));
  if(mode==='quick')engineState.echograph.on=false;
- renderEngines();
+ renderEngines();renderFocusChips();
 }
 function applyPreset(p){
  $$('#presets .preset').forEach(b=>b.classList.toggle('active',b.dataset.preset===p));
@@ -187,12 +188,19 @@ $('#engineList').addEventListener('change',e=>{
  $$('#presets .preset').forEach(b=>b.classList.toggle('active',b.dataset.preset==='custom'));
  renderEngines();updateCmd();
 });
-$('#engineList').addEventListener('click',e=>{
- const c=e.target.closest('[data-chip]');if(!c)return;
- const st=engineState[c.dataset.chip],f=c.dataset.f;
- st.focus.has(f)?st.focus.delete(f):st.focus.add(f);
- renderEngines();updateCmd();
+// S10: focus shortcuts map to real scan modes (no per-engine rule input exists in the CLI).
+const FOCUS_SHORTCUTS=[['ajax','AJAX handlers'],['rest-api','REST routes'],['xss','XSS'],['database','Database / $wpdb'],['auth','Auth & privilege'],['file-ops','File operations']];
+function renderFocusChips(){
+ if(!$('#focusChips'))return;
+ const cur=$('#fMode').value;
+ $('#focusChips').innerHTML=FOCUS_SHORTCUTS.map(function(x){var m=x[0],label=x[1];return '<button type="button" class="chip '+(cur===m?'active':'')+'" data-focus-mode="'+m+'" data-tip="Sets scan mode to '+m+' -- a real CLI input (--scan-mode '+m+').">'+esc(label)+'</button>'}).join('');
+}
+$('#focusChips').addEventListener('click',function(e){
+ const c=e.target.closest('[data-focus-mode]');if(!c)return;
+ $('#fMode').value=c.dataset.focusMode;
+ $('#fMode').dispatchEvent(new Event('change'));
 });
+
 $('#fMode').addEventListener('change',()=>{
  const m=$('#fMode').value;
  $('#modeHelp').textContent=MODE_INFO[m]||'';
@@ -208,24 +216,25 @@ function cmdText(){
  if($('#fOffline').checked)parts.push('--offline');
  parts.push(`--scan-mode ${$('#fMode').value}`);
  const eng=enabledEngines().filter(e=>e.flag.startsWith('--'));
- eng.forEach(e=>parts.push(e.flag));
+ if($('#fMode').value===''){ eng.forEach(e=>parts.push(e.flag)); }
+ parts.push('--triage-mode '+($('#fTriage')?.value||'real'));
  // Real CLI: --scan-mode overrides engine flags + stop-after + tokens. Show the truth, note the override.
  const modeStop=(MODE_STOPS[$('#fMode').value]||'').split(' ')[0];
  const effStop=modeStop||stop;
  parts.push(`--stop-after ${stop}`);
- if($('#fTriage')&&$('#fTriage').value==='real')parts.push('--triage-mode real');
+
  let txt=parts.join(' ');
  txt+='\n# NOTE: in the real CLI, --scan-mode overrides stop-after ('+effStop+'), token budget and engine selection above.\n# Toggling engines only takes effect per-scan when no preset is forced (Custom/"" mode). CPG is preset-controlled.\n# Semgrep runs through the OpenGrep (--run-opengrep) bridge.';
  return txt;
 }
 function updateCmd(){$('#cmdPreview').textContent=cmdText()}
 ['fTarget','fOut','fStop','fOffline','fTriage'].forEach(id=>{document.addEventListener('input',e=>{if(e.target.id===id)updateCmd()})});
-renderEngines();$('#modeHelp').textContent=MODE_INFO.full;updateCmd();
+renderEngines();renderFocusChips();$('#modeHelp').textContent=MODE_INFO.full;updateCmd();
 // --- simulated run (replace with backend WS stream) ---
 // build the simulated script from enabled engines only
 function buildScript(engines){
  const s=[
-  ['cog1','info','Intake opened target — canonicalizing source, filtering noise…'],
+  ['cog1','info','[DEMO] Intake opened target — canonicalizing source, filtering noise…'],
   ['cog1','ok','Provenance recorded. Artifact history sealed.'],
   ['cog2','info','Eligibility policy applied (fail-closed defaults).'],
   ['cog2','ok','In scope. No exclusion policy hit.'],
@@ -235,18 +244,7 @@ function buildScript(engines){
  s.push(['cog3','warn','12 files hit parser limits; coverage flagged, not hidden.']);
  s.push(['cog4','info',`Running deterministic gates (${engines.length?engines.map(e=>e.name).join(' + '):'builtin only'})…`]);
  engines.forEach(e=>{
-   const f=[...engineState[e.id].focus].join(', ')||'defaults';
-   const lines={
-    echograph:['ok',`EchoGraph: 1 unauthenticated update_option path (focus: ${f})`],
-    phpstan:['ok',`PHPStan: 3 issues (focus: ${f})`],
-    psalm:['ok',`Psalm taint: 1 flow to sink (focus: ${f})`],
-    opengrep:['ok',`OpenGrep: pattern hits mapped (focus: ${f})`],
-    semgrep:['ok',`Semgrep: rule-pack findings mapped (focus: ${f})`],
-    phpworker:['info',`PHP worker slicing done (focus: ${f})`],
-    cpg:['ok',`CPG corroborated 1 path end-to-end (focus: ${f})`],
-   };
-   const [cls,msg]=lines[e.id]||['ok',e.name+' done'];
-   s.push(['cog4',cls,msg]);
+   s.push(['cog4','info','[DEMO] '+e.name+' would run here ('+e.flag+') - simulated, no real result.']);
  });
  if(!engines.length)s.push(['cog4','warn','No optional engines — builtin gates only (quick preset).']);
  s.push(['cog4','ok','Same-sink findings deduped: OPEN primary + MERGED corroboration.']);
@@ -261,7 +259,7 @@ function buildScript(engines){
  return s;
 }
 const SCRIPT_OLD=[
- ['cog1','info','Intake opened target — canonicalizing source, filtering noise…'],
+ ['cog1','info','[DEMO] Intake opened target — canonicalizing source, filtering noise…'],
  ['cog1','ok','Provenance recorded. Artifact history sealed.'],
  ['cog2','info','Eligibility policy applied (fail-closed defaults).'],
  ['cog2','ok','In scope. No exclusion policy hit.'],
@@ -304,11 +302,12 @@ function fmtDur(ms){const s=Math.floor(ms/1000);return `${String(Math.floor(s/60
 
 // --- real backend wiring (used when Settings has a backend URL) ---
 function apiBase(){return (state.settings?.apiUrl||state.api||'').replace(/\/$/,'')}
+function apiToken(){return sessionStorage.getItem('eg_token')||state.settings?.token||''}
 let ws=null;
 function connectWS(){
   if(ws && ws.readyState===1) return;
   const base=apiBase(); if(!base) return;
-  const url=base.replace(/^http/,'ws')+'/ws/scans';
+  const tk=apiToken(); const url=base.replace(/^http/,'ws')+'/ws/scans'+(tk?('?token='+encodeURIComponent(tk)):'');
   try{
     ws=new WebSocket(url);
     ws.onmessage=ev=>{
@@ -322,7 +321,7 @@ function connectWS(){
         (m.findings||[]).forEach((f,i)=>{ $('#findCount').textContent=i+1;
           $('#watchFindings').insertAdjacentHTML('afterbegin', `<div class="item"><div><b>${esc(f.title||'finding')}</b><small>${esc(f.source||'')}</small></div><span class="sev ${esc(f.severity||'info')}">${esc((f.severity||'info').toUpperCase())}</span></div>`); });
         if((m.findings||[]).length) $('#watchFindings').querySelector('.muted')?.remove();
-        running.status=m.status; running.findings=(m.findings||[]).length; running.dur=fmtDur(Date.now()-startTs);
+        showDegraded(m); running.status=m.status; running.findings=(m.findings||[]).length; running.dur=fmtDur(Date.now()-startTs);
         state.scans=scans; save(); const dur=running.dur; stopRun(false); renderAll();
         toast(`Scan ${running.id} ${m.status} (${dur})`); notifyDone('EchoGraph scan '+m.status, `${running.id} · ${running.findings} findings`);
       }
@@ -335,21 +334,39 @@ async function submitReal(scan){
   const base=apiBase();
   const payload={ target:$('#fTarget').value.trim(), target_type:targetType, out_dir:$('#fOut').value.trim()||'./wp_audit_out/run-001',
     mode:$('#fMode').value, stop_after:$('#fStop').value.split(' ')[0],
-    engines:enabledEngines().map(e=>({id:e.id,on:true,focus:[...engineState[e.id].focus]})),
+    engines:enabledEngines().map(e=>({id:e.id,on:true,focus:[]})),
     triage_mode:($('#fTriage')?.value||'real'), offline:$('#fOffline').checked };
-  const headers={'Content-Type':'application/json'}; const tk=state.settings?.token||''; if(tk)headers['x-token']=tk;
+  const headers={'Content-Type':'application/json'}; const tk=apiToken(); if(tk)headers['x-token']=tk;
   const r=await fetch(base+'/api/scans',{method:'POST',headers,body:JSON.stringify(payload)});
   if(!r.ok) throw new Error('HTTP '+r.status+' '+await r.text().catch(()=>''));
   return r.json();
 }
 
+async function hydrateTrove(){
+  const base=apiBase(); if(!base) return false;
+  try{
+    const headers={}; const tk=apiToken(); if(tk) headers['x-token']=tk;
+    const r=await fetch(base+'/api/trove',{headers}); if(!r.ok) return false;
+    const recs=await r.json(); if(!Array.isArray(recs)) return false;
+    const byId=new Map(scans.map(s=>[s.id,s]));
+    for(const rec of recs){ if(!rec || !rec.id) continue;
+      const norm={...rec, at:rec.at||rec.stored_at||'', dur:rec.dur||'', findings:(typeof rec.findings==='number'?rec.findings:(Array.isArray(rec.findings_list)?rec.findings_list.length:0))};
+      byId.set(rec.id, norm); }
+    scans=[...byId.values()];
+    scans.sort((a,b)=>String(b.stored_at||b.at||'').localeCompare(String(a.stored_at||a.at||'')));
+    state.scans=scans; try{save();}catch(e){}
+    if(typeof renderTrove==='function') renderTrove();
+    if(typeof renderAll==='function') renderAll();
+    return true;
+  }catch(e){ return false; }
+}
 $('#scanForm').addEventListener('submit',async e=>{
  e.preventDefault();
  const target=$('#fTarget').value.trim()||'plugin';
  const scan={id:'EG-'+String(42+scans.length).padStart(4,'0'),target,mode:$('#fMode').value,status:'running',findings:0,at:'Just now',dur:'—',engines:enabledEngines().map(e=>e.name)};
  scans.unshift(scan);running={...scan,stage:0};
  $('#eventLog').innerHTML='';$('#watchFindings').innerHTML='<p class="muted">Waiting for Cog 4…</p>';$('#findCount').textContent='0';
- $('#watchTitle').textContent=`${scan.id} — ${target}`;$('#watchSub').textContent=`mode ${scan.mode} · engines: ${enabledEngines().map(e=>e.name).join(', ')||'builtin only'} · demo simulation`;
+ $('#watchTitle').textContent=`${scan.id} — ${target}`;$('#watchSub').textContent=`mode ${scan.mode} · engines: ${enabledEngines().map(e=>e.name).join(', ')||'builtin only'} · DEMO simulation (no backend)`;
  $('#watchBadge').textContent='RUNNING';$('#watchBadge').className='badge run';$('#liveDot').classList.remove('hidden');
  goto('watch');renderAll();
  if(apiBase()){ try{ connectWS(); logLine('info','Connected to backend — submitting real scan…'); const created=await submitReal(scan); logLine('ok','Backend accepted scan '+created.id); scans[0].id=created.id; renderAll(); }catch(err){ logLine('err','Backend submit failed: '+err.message+' — falling back to simulation'); }
@@ -409,7 +426,10 @@ function scanCounts(s){
     killed: c.killed_paths ?? null, merged: c.merged_duplicate_paths ?? null,
   };
 }
+function degradedInfo(s){const sum=(s&&s.summary)||{};const rr=(s&&s.run_receipt_summary)||{};const d=(sum.degraded!==undefined&&sum.degraded!==null)?sum.degraded:rr.degraded;const reasons=sum.degraded_reasons||rr.degraded_reasons||[];const label=sum.degraded_label||rr.degraded_label||'';return (d===true||d==='true')?{label:label,reasons:Array.isArray(reasons)?reasons:[reasons]}:null}
+function showDegraded(m){const b=$('#degradedBanner');if(!b)return;const di=degradedInfo(m);if(di){b.textContent='DEGRADED RUN'+(di.label?' — '+di.label:'')+(di.reasons.length?' — '+di.reasons.join('; '):'');b.classList.remove('hidden')}else{b.classList.add('hidden')}}
 function scanFindings(s){
+  if(Array.isArray(s.findings_paths) && s.findings_paths.length) return s.findings_paths.map(function(p){return {severity:'high',title:(p.class_id||'path')+' — '+(p.sink||'')+' ('+(p.file||'')+':'+(p.line||'')+')',source:'gates.db OPEN path',class_id:p.class_id,sink:p.sink,file:p.file,line:p.line}});
   if(Array.isArray(s.findings_list) && s.findings_list.length) return s.findings_list;
   if(Array.isArray(s.findings) && s.findings.length && typeof s.findings[0]==='object') return s.findings;
   // demo-mode fallback derived from counts
@@ -432,7 +452,7 @@ function renderTroveKpis(){
 }
 function troveFiltered(){
   const q = ($('#troveSearch')?.value||'').toLowerCase(), f = $('#troveFilter')?.value||'';
-  return scans.filter(s=>(!f||s.status===f)&&(!q||`${s.id} ${s.target} ${scanSlug(s)} ${scanVer(s)} ${s.mode} ${s.status}`.toLowerCase().includes(q)));
+  return scans.filter(s=>($('#troveShowDemo')?.checked||s.source!=='demo')&&(!f||s.status===f)&&(!q||`${s.id} ${s.target} ${scanSlug(s)} ${scanVer(s)} ${s.mode} ${s.status}`.toLowerCase().includes(q)));
 }
 function renderTroveList(){
   const rows = troveFiltered();
@@ -490,9 +510,9 @@ function renderScanDetail(){
     ${finds.length?finds.map(f=>`<div class="item"><div><b>${esc(f.title||'finding')}</b><small>${esc(f.source||'')}</small></div><span class="sev ${esc(f.severity||'info')}">${esc((f.severity||'info').toUpperCase())}</span></div>`).join(''):'<p class="muted">No findings recorded for this scan.</p>'}
     ${s.out_dir||s.summary?`<p class="section-tag">ARTIFACTS</p><p class="tiny">Output: <code>${esc(s.out_dir||'—')}</code> · summary counts, cog4_summary.json, receipts and SARIF/JSONL live there. Backend mode serves them from the trove folder.</p>`:''}
   `;
-  barChart($('#scanBars'), [['Files ingested',c.files],['Graph nodes',c.nodes],['Graph edges',c.edges],['Candidate paths',c.paths],['OPEN survivors',c.open],['Killed paths',c.killed],['Merged dupes',c.merged]].filter(d=>d[1]!=null), 'linear-gradient(90deg,var(--teal),var(--cyan))');
+  const _di=degradedInfo(s); if((s.summary?.triage_mode||s.triage_mode)==='mock'){$('#scanDetail').insertAdjacentHTML('afterbegin','<div class="banner degraded">MOCK TRIAGE — dry run only; never treat as confirmed findings.</div>')} if(_di){$('#scanDetail').insertAdjacentHTML('afterbegin','<div class="banner degraded">DEGRADED RUN'+(_di.label?' — '+esc(_di.label):'')+(_di.reasons.length?' — '+esc(_di.reasons.join('; ')):'')+'</div>')} if(Array.isArray(s.findings_paths)&&s.findings_paths.length){$('#scanDetail').insertAdjacentHTML('beforeend','<p class="section-tag">OPEN PATHS FROM gates.db ('+s.findings_paths.length+')</p>'+s.findings_paths.map(function(p){return '<div class="item"><div><b>'+esc(p.class_id||'')+'</b><small>'+esc(p.sink||'')+' — '+esc(p.file||'')+':'+esc(p.line)+'</small></div><span class="sev high">'+esc(p.status||'OPEN')+'</span></div>'}).join(''))} barChart($('#scanBars'), [['Files ingested',c.files],['Graph nodes',c.nodes],['Graph edges',c.edges],['Candidate paths',c.paths],['OPEN survivors',c.open],['Killed paths',c.killed],['Merged dupes',c.merged]].filter(d=>d[1]!=null), 'linear-gradient(90deg,var(--teal),var(--cyan))');
 }
-function fitKey(f){ return (f.title||'').replace(/\s*\d+\s*OPEN.*$/,'').replace(/\s*\d+.*$/,'').trim().toLowerCase(); }
+function fitKey(f){ if(f.class_id||f.file) return [f.class_id||'',f.sink||f.title||'',f.file||'',f.line||''].join('|').toLowerCase(); return (f.title||'').replace(/\s*\d+\s*OPEN.*$/,'').replace(/\s*\d+.*$/,'').trim().toLowerCase(); }
 function renderDiffOptions(){
   const opts = scans.map(s=>`<option value="${esc(s.id)}">${esc(s.id)} — ${esc(scanSlug(s))} v${esc(scanVer(s))} (${esc(s.mode)}, ${esc(s.status)})</option>`).join('');
   const keepA = $('#diffA').value, keepB = $('#diffB').value;
@@ -542,7 +562,7 @@ document.addEventListener('click', e=>{
   const p = e.target.closest('[data-trove-pick]');
   if(p){ troveDetailId = p.dataset.trovePick; renderTroveList(); renderScanDetail(); goto('trove'); }
 });
-['troveSearch','troveFilter','findSearch','findSev'].forEach(id=>document.addEventListener('input', e=>{ if(e.target.id===id){ if(id.startsWith('trove')) renderTroveList(); else renderFindTable(); } }));
+['troveSearch','troveFilter','troveShowDemo','findSearch','findSev'].forEach(id=>document.addEventListener('input', e=>{ if(e.target.id===id){ if(id.startsWith('trove')) renderTroveList(); else renderFindTable(); } }));
 $('#troveExport')?.addEventListener('click', ()=>{
   const blob = new Blob([JSON.stringify({exportedAt:new Date().toISOString(), scans:scans.map(s=>({...s, findings:scanFindings(s)}))},null,2)],{type:'application/json'});
   const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download='echograph-trove.json'; a.click(); toast('Trove exported');
@@ -571,7 +591,7 @@ function applySettingsToForm(){
   $('#setGlow').checked = S.glow!==false;
   $('#setReduced').checked = !!S.reduced;
   $('#setName').value = S.displayName||'';
-  $('#whoEmail2').textContent = state.user||'—';
+  $('#whoEmail2').textContent = state.user||'—'; const _wb=$('#whoWs'); if(_wb)_wb.textContent=S.apiUrl||'demo shell (browser only)';
   $('#storedCount').textContent = scans.length;
   if(S.apiUrl && !$('#healthText').textContent.includes('online')) $('#healthText').textContent='Backend configured';
 }
@@ -649,7 +669,7 @@ $('#saveAppear').addEventListener('click',()=>{
 $('#saveName').addEventListener('click',()=>{
   S.displayName=$('#setName').value.trim(); save(); applyAppearance(); toast('Display name saved');
 });
-const doLogout=()=>{stopRun(false);$('#appView').classList.add('hidden');$('#authView').classList.remove('hidden')};
+const doLogout=()=>{sessionStorage.removeItem('eg_token');stopRun(false);$('#appView').classList.add('hidden');$('#authView').classList.remove('hidden')};
 $('#logoutBtn2').addEventListener('click',doLogout);
 function confirmDanger(btn,label,fn){
   if(btn.dataset.armed){btn.dataset.armed='';btn.textContent=label;fn();}
@@ -693,5 +713,7 @@ function notifyDone(title,body){
 })();
 
 // restore session
-if(state.user){$('#loginEmail').value=state.user;enterApp(state.user)}
+probeAuth();if(sessionStorage.getItem('eg_token')){enterApp('Operator')}else if(state.user){enterApp(state.user)}
+// Boot hydration: pull server trove into Vault when a backend is configured
+if(typeof hydrateTrove==='function') hydrateTrove();
 addEventListener('resize',()=>{if(!$('#view-dashboard').classList.contains('hidden'))drawChart()});

@@ -79,6 +79,9 @@ a{color:var(--teal)} .stat-row{display:flex;justify-content:space-between;paddin
 .switch input:checked + i{background:linear-gradient(135deg,var(--teal),var(--cyan))}
 .switch input:checked + i::after{left:25px;background:#04202b}
 .focus-chips{display:flex;flex-wrap:wrap;gap:.4rem;margin-top:.6rem}
+.banner{border:1px solid var(--amber);color:var(--amber);background:#2a1e05;border-radius:10px;padding:.55rem .8rem;margin-top:.6rem;font-size:.85rem;font-weight:700}
+.banner.hidden{display:none}
+.engine.off .focus-chips{opacity:.5}
 .chip{font-size:.78rem;padding:.35rem .7rem;border-radius:999px;background:#0b1a2e}
 .chip.active{background:linear-gradient(135deg,var(--teal),var(--cyan));color:#04202b;font-weight:800;border-color:transparent}
 .help{color:var(--mut);font-size:.85rem;margin:.2rem 0 .4rem}

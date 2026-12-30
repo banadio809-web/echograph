@@ -123,3 +123,15 @@ The previous message's final bullet was cut off mid-sentence. Completed, with ev
 **Impact:** The trove's persistence story ("survives restarts") is only half-true from the user's seat: the *data* survives, but the *Vault view* does not re-present it without the browser's local cache. Backup/restore and multi-machine use break silently; `render.yaml` deploys are worse (ephemeral browser storage vs server disk diverge immediately).
 
 **Fix (concrete):** on app boot and on entering the Vault, if `apiBase()` is set: `GET /api/trove` → merge into `scans` by `id` (server wins), persist merged array locally, `renderTrove()`. Also hydrate the diff dropdowns from the merged set (already driven by `scans`, so this comes free). ~30 lines; test by creating a scan via `curl`, reloading the panel, and confirming it appears.
+---
+
+## Fix status (2026-12-29, implemented + verified)
+
+- ✅ **Conditional token rule**: token required unless loopback-only (desktop convenience preserved). `/health` reports `auth: required|loopback-open`, no repo path. Misconfigured exposed deployment → 503 on protected routes.
+- ✅ **Enum validation**: `target_type`, `mode`, `stop_after`, `triage_mode` are `Literal` allowlists; `max_tokens` bounded 1–1,000,000. Tampered values → 422 (verified live).
+- ✅ **WS auth**: `/ws/scans?token=` checked via `compare_digest` when auth is required; bad/missing token → close 4401 (verified live: loopback OPEN, bad token ERROR/rejected, good token OPEN).
+- ✅ **Path confinement (remote)**: `SCAN_ROOTS` env roots confine `target`/`out_dir` for non-loopback deployments; loopback desktop remains free-form by design.
+- ✅ **Security headers**: `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, CSP `default-src 'self'` (+ inline script/style allowances for the static panel), `Cache-Control: no-store` on HTML.
+- ✅ **Vault hydration**: `hydrateTrove()` fetches `GET /api/trove` (x-token header) on boot and on entering the Vault, merges by scan id (server wins), persists locally, re-renders.
+- ✅ **Frontend WS token**: `connectWS` appends `?token=` from Settings when configured.
+- ✅ **Cleanup**: removed stray patch/verify temp files and unrelated debug artifacts (`_dbg*.py`, `benchmarks/`, `tests/lab/`).

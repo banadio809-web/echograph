@@ -130,6 +130,7 @@ def trove_store(scan: dict):
     harness index or the default /api/trove listing.
     """
     try:
+        TROVE_DIR.mkdir(parents=True, exist_ok=True)
         source = scan.get("source") if scan.get("source") in TROVE_SOURCES else SCAN_MODE
         if source not in TROVE_SOURCES:
             source = "harness"

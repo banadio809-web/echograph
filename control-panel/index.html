@@ -15,16 +15,15 @@
   <div class="auth-card">
     <div class="brand"><div class="logo">◉</div><div><h1>EchoGraph</h1><p>CONTROL PANEL</p></div></div>
     <div class="sonar-mini"><span></span><span></span><span></span><b></b></div>
-    <h2>Sign in to command the audit pipeline</h2>
-    <p class="muted">Cog 1–6 defensive WordPress auditing — intake, graph, gates, triage &amp; export. Offline-first, evidence-first.</p>
+    <h2>Connect to EchoGraph</h2>
+    <p class="muted">Cog 1—6 defensive WordPress auditing — intake, graph, gates, triage &amp; export. Offline-first, evidence-first.</p>
+    <p class="tiny" id="authModeNote">Checking backend auth…</p>
     <form id="loginForm">
-      <label>Email <input id="loginEmail" type="email" value="operator@echograph.local" required autocomplete="email"/></label>
-      <label>Password <input id="loginPass" type="password" value="demo-password" required autocomplete="current-password"/></label>
-      <label>Workspace <select id="loginWs"><option>main — wp-audit-harness</option><option>echograph-phase157</option><option>runtime-lab</option></select></label>
+      <label>API base URL <input id="loginApiUrl" type="url" placeholder="https://your-render-service.onrender.com (blank = this origin / local)"/></label>
+      <label>ECHOGRAPH_API_TOKEN <input id="loginToken" type="password" autocomplete="off" placeholder="Only needed when the backend requires auth"/></label>
       <button class="primary big" type="submit">Enter control panel →</button>
     </form>
-    <div class="row between small"><label class="check"><input type="checkbox" checked/> Remember this device</label><a href="#" id="demoLink">Use demo session</a></div>
-    <p class="tiny" id="authNote">Demo mode runs entirely in your browser (localStorage). Connect the FastAPI backend in <code>control-panel/backend/</code> for real auth on Render.</p>
+    <div class="row between small"><span class="tiny" id="authNote">The token is sent as the <code>x-token</code> header and kept only in this tab's sessionStorage. There is no email/password account — the backend token is the only credential.</span><a href="#" id="demoLink">Demo shell (no backend, simulated scans)</a></div>
     <div class="pipeline-strip" id="authPipeline"></div>
   </div>
   <aside class="auth-side">
@@ -89,6 +88,7 @@
 
         <p class="section-tag">SCAN MODE PRESET <span class="info-dot" tabindex="0" data-tip="A preset is a bundle: which engines run, which vulnerability classes are in scope, token budget and how much source context is kept. Picking a preset below the Quick/All buttons sets the engine switches for you — you can still fine-tune them.">i</span></p>
         <label>Mode <select id="fMode">
+          <option value="">Custom — engine toggles below apply</option>
           <option value="full" selected>Full — all classes, all engines</option>
           <option value="quick">Quick — builtin only, stops at Cog 4</option>
           <option value="decjan">Dec–Jan high-threat window (Wordfence classes only)</option>
@@ -114,7 +114,9 @@
       <div>
         <div class="card">
           <h3>2 · Engines <span class="info-dot" tabindex="0" data-tip="Each engine is an independent analyzer. Switch one on, then tap focus chips to tell it what to look for. Individual flags always override the mode preset. Findings from every engine still pass through the same Cog 4 gates.">i</span></h3>
-          <p class="help">Flip an engine on, then choose what it focuses on. Leave focus empty = engine defaults.</p>
+          <p class="help">Engine toggles take effect in <b>Custom</b> mode (or they are overridden by the scan-mode preset). The focus shortcuts below set the real scan mode — there are no per-engine rule chips, because the CLI has no such input.</p>
+          <p class="section-tag">FOCUS SHORTCUTS → SCAN MODE</p>
+          <div class="focus-chips" id="focusChips"></div>
           <div id="engineList"></div>
         </div>
 
@@ -125,7 +127,7 @@
           <label>Eligibility policy <span class="info-dot" tabindex="0" data-tip="Cog 2 rules that decide whether a plugin/class is in scope for the program at all. Strict = fail-closed (anything unclear is out). Lenient = keep borderline items in the review queue instead of dropping them.">i</span>
             <select><option>policies/ — default program</option><option>strict (fail-closed)</option><option>lenient (review queue)</option></select></label>
           <label>Triage mode <span class="info-dot" tabindex="0" data-tip="Mock = dry-run placeholder, must never be treated as confirmed evidence. Real = only claims a finding when eligibility + dedupe evidence actually supports it; unknowns stay parked for a human.">i</span>
-            <select id="fTriage"><option value="real" selected>Real — CLI default, fail-closed (recommended)</option><option value="mock">Mock (dry run only — never findings)</option></select></label>
+            <select id="fTriage"><option value="real" selected>Real — CLI default, fail-closed (recommended)</option><option value="adapter">Adapter — pattern triage</option><option value="mock">Mock (dry run only — never findings)</option></select></label>
           <label>Max plugins (batch) <input type="number" id="fMax" value="25" min="1"/></label>
           <div class="checks">
             <label class="check"><input type="checkbox"/> <span>Runtime lab (opt-in, disposable Docker only) <span class="info-dot" tabindex="0" data-tip="A separate facility that executes selected plugin code in a throwaway local Docker sandbox to observe behavior. Never part of a normal static audit — disposable fixtures only.">i</span></span></label>
@@ -144,7 +146,7 @@
   <!-- WATCH -->
   <main id="view-watch" class="view hidden">
     <div class="row between"><div><p class="eyebrow">LIVE · STREAMING</p><h2 class="page-title" id="watchTitle">No active scan</h2><p class="muted" id="watchSub">Start a scan and watch each cog light up as evidence flows through.</p></div><span class="badge" id="watchBadge">IDLE</span></div>
-    <div class="card"><div id="watchPipeline"></div><div class="progress"><i id="progBar"></i></div><div class="row between small muted"><span id="progLabel">0%</span><span id="elapsed">00:00</span></div></div>
+    <div class="card"><div id="watchPipeline"></div><div class="progress"><i id="progBar"></i></div><div class="row between small muted"><span id="progLabel">0%</span><span id="elapsed">00:00</span></div><div id="degradedBanner" class="banner degraded hidden"></div></div>
     <div class="grid2">
       <div class="card"><div class="card-h"><h3 data-tip="x">Event stream</h3><button class="ghost small" id="clearLog">Clear</button></div><div id="eventLog" class="log"></div></div>
       <div class="card"><div class="card-h"><h3>Findings emerging</h3><span class="badge" id="findCount">0</span></div><div id="watchFindings"></div></div>
@@ -167,7 +169,7 @@
     <div class="grid2">
       <div class="card">
         <div class="card-h"><h3>Scans in the trove</h3><span class="badge" id="troveCount">0</span></div>
-        <div class="row gap"><input id="troveSearch" placeholder="Search target, slug, version, status…"/><select id="troveFilter"><option value="">All statuses</option><option>completed</option><option>completed_partial</option><option>failed</option></select></div>
+        <div class="row gap"><input id="troveSearch" placeholder="Search target, slug, version, status…"/><select id="troveFilter"><option value="">All statuses</option><option>completed</option><option>completed_partial</option><option>failed</option></select><label class="check"><input type="checkbox" id="troveShowDemo"/> Show demo scans</label></div>
         <div id="troveList"></div>
       </div>
       <div class="card">
@@ -261,8 +263,8 @@
     <div class="grid2">
       <div class="card">
         <h3>Session &amp; operator</h3>
-        <div class="stat-row"><span>Signed in as</span><b id="whoEmail2">—</b></div>
-        <div class="stat-row"><span>Workspace</span><b id="whoWs">main — wp-audit-harness</b></div>
+        <div class="stat-row"><span>Session</span><b id="whoEmail2">—</b></div>
+        <div class="stat-row"><span>Backend</span><b id="whoWs">—</b></div>
         <div class="stat-row"><span>Scans stored locally</span><b id="storedCount">0</b></div>
         <label>Display name <input id="setName" placeholder="Operator"/></label>
         <button class="primary" id="saveName">Save display name</button>
