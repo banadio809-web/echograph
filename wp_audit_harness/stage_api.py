@@ -456,7 +456,9 @@ def execute_stage_operation(
 def execute_cog_stage(stage: str, run_dir: Path, arguments: dict[str, Any]) -> dict[str, Any]:
     """Execute one Cog stage. Delegates to pipeline (the sole Cog1-6 wiring)."""
     from .pipeline import execute_cog_stage as _impl
-    return _impl(stage, run_dir, arguments)
+    resolved = dict(arguments)
+    resolved.setdefault("launcher", "stage_api")
+    return _impl(stage, run_dir, resolved)
 
 
 # _read_manifest_artifact lives in pipeline.py (the sole Cog wiring);
@@ -492,10 +494,28 @@ def inspect_run(run_dir: Path, run_id: str) -> dict[str, Any]:
             "warnings": list(record.get("warnings", []))[:50],
             **({"skip_reason": record["skip_reason"]} if record.get("skip_reason") else {}),
         }
+    _receipt_path = run_dir / "run_receipt.json"
+    _receipt: dict[str, Any] | None = None
+    if _receipt_path.is_file():
+        try:
+            _receipt = json.loads(_receipt_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            _receipt = None
     return {
         "schema_version": state.manifest["schema_version"],
         "run_id": state.run_id,
         "status": state.manifest["status"],
+        "run_receipt": str(_receipt_path) if _receipt is not None else None,
+        "run_receipt_summary": (
+            {
+                "launcher": _receipt.get("launcher"),
+                "degraded": _receipt.get("degraded"),
+                "status": _receipt.get("status"),
+                "stages": _receipt.get("stages"),
+            }
+            if isinstance(_receipt, dict)
+            else None
+        ),
         "plugin": state.manifest["plugin"],
         "stages": stages,
         "artifacts": state.manifest["artifacts"],
@@ -554,6 +574,7 @@ def run_batch_audits(
     plugins: list[dict[str, Any]],
     *,
     run_php_worker: bool = False,
+    launcher: str = "stage_api_batch",
 ) -> dict[str, Any]:
     """Run explicitly requested full offline audits for a bounded set of local plugins."""
     from .pipeline import PipelineConfig, run_pipeline
@@ -581,6 +602,7 @@ def run_batch_audits(
             triage_mode="real",
             stop_after="cog6",
             run_php_worker=run_php_worker,
+            launcher=launcher,
         )
         summary = run_pipeline(config)
         stage_statuses = [
@@ -596,13 +618,17 @@ def run_batch_audits(
             {
                 "index": index,
                 "run_id": summary.run_id,
+                "launcher": launcher,
+                "degraded": bool(getattr(summary, "degraded", False)),
+                "run_receipt": summary.artifacts.get("run_receipt"),
                 "plugin_slug": summary.plugin_slug,
                 "plugin_version": summary.plugin_version,
                 "status": run_status,
                 "stages": summary.stages,
                 "counts": summary.counts,
                 "artifacts": {key: value for key, value in summary.artifacts.items() if key in {
-                    "run_manifest", "sarif", "remediation_jsonl", "dedupe_summary",
+                    "run_manifest", "run_receipt", "sarif", "remediation_jsonl", "dedupe_summary",
+                    "survivors_jsonl",
                     "php_bridge_receipts", "php_bridge_receipts_duckdb",
                 }},
             }

@@ -32,6 +32,10 @@
       "type": "string",
       "minLength": 1
     },
+    "launcher": {
+      "type": "string",
+      "minLength": 1
+    },
     "target": {
       "type": "object",
       "required": [

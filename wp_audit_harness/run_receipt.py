@@ -18,7 +18,7 @@ from typing import Any
 __all__ = [
     "RECEIPT_SCHEMA_VERSION", "ReceiptValidationError", "build_run_receipt",
     "validate_receipt", "load_receipt_schema", "policy_file_hashes",
-    "write_run_receipt",
+    "write_run_receipt", "build_not_applicable_receipt",
 ]
 
 RECEIPT_SCHEMA_VERSION = "1.0.0"
@@ -169,14 +169,22 @@ def _stage_receipt_status(record: dict[str, Any], stage: str, stop_after: str) -
     return "not_applicable" if beyond else "skipped"
 
 
-def _cog4_section(summary: dict[str, Any], stages_status: dict[str, str], out_dir: Path) -> dict[str, Any]:
+def _cog4_section(summary: dict[str, Any], stages_status: dict[str, str], out_dir: Path, manifest: dict[str, Any] | None = None) -> dict[str, Any]:
     chain = {}
     summary_chain = summary.get("receipt_chain") or {}
     if isinstance(summary_chain, dict) and isinstance(summary_chain.get("cog4_gates"), dict):
         chain = dict(summary_chain["cog4_gates"])
+    elif isinstance(manifest, dict):
+        mc = manifest.get("receipt_chain") or {}
+        if isinstance(mc, dict) and isinstance(mc.get("components"), dict) and isinstance(mc["components"].get("cog4_gates"), dict):
+            chain = dict(mc["components"]["cog4_gates"])
     if stages_status.get("cog4") in ("skipped", "not_applicable"):
         return {"gate_decisions": {}, "ledger_reason_codes": {}, "chain": chain}
-    artifacts = summary.get("artifacts") or {}
+    artifacts = dict(summary.get("artifacts") or {})
+    if isinstance(manifest, dict):
+        for _name, _ref in (manifest.get("artifacts") or {}).items():
+            if isinstance(_ref, dict) and _ref.get("path"):
+                artifacts.setdefault(_name, _ref["path"])
     kills: dict[str, int] = {}
     cog4_summary_path = str(artifacts.get("cog4_summary") or "")
     if cog4_summary_path:
@@ -202,19 +210,23 @@ def _cog4_section(summary: dict[str, Any], stages_status: dict[str, str], out_di
     return {"gate_decisions": kills, "ledger_reason_codes": reason_codes, "chain": chain}
 
 
-def _cog6_section(summary: dict[str, Any], stages_status: dict[str, str], out_dir: Path) -> dict[str, Any]:
+def _cog6_section(summary: dict[str, Any], stages_status: dict[str, str], out_dir: Path, manifest: dict[str, Any] | None = None) -> dict[str, Any]:
     counts = summary.get("counts") or {}
     stages = summary.get("stages") or {}
     cog6_stage = stages.get("cog6") if isinstance(stages.get("cog6"), dict) else {}
     if stages_status.get("cog6") in ("skipped", "not_applicable"):
         return {"dedupe_groups": {}, "selected_survivors": [], "exported_findings": {"count": 0, "packets_written_count": 0, "packets_written": []}}
-    artifacts = summary.get("artifacts") or {}
+    artifacts = dict(summary.get("artifacts") or {})
+    if isinstance(manifest, dict):
+        for _name, _ref in (manifest.get("artifacts") or {}).items():
+            if isinstance(_ref, dict) and _ref.get("path"):
+                artifacts.setdefault(_name, _ref["path"])
     dedupe_doc: dict[str, Any] = {}
     dedupe_path = str(artifacts.get("dedupe_summary") or "")
     if dedupe_path and _resolve(out_dir, dedupe_path).is_file():
         dedupe_doc = _read_json_file(_resolve(out_dir, dedupe_path))
     selected: list[str] = []
-    survivors_path = str(artifacts.get("survivors_jsonl") or "")
+    survivors_path = str(artifacts.get("survivors_jsonl") or artifacts.get("survivors_for_cog6") or artifacts.get("survivors_raw_jsonl") or "")
     if survivors_path:
         path = _resolve(out_dir, survivors_path)
         if path.is_file():
@@ -229,7 +241,10 @@ def _cog6_section(summary: dict[str, Any], stages_status: dict[str, str], out_di
                     fid = row.get("finding_id") or row.get("id") or row.get("candidate_id")
                     if fid:
                         selected.append(str(fid))
-    if not dedupe_doc and counts.get("dedupe_verdicts") is None and stages_status.get("cog6") == "succeeded":
+    _cov6 = {}
+    if isinstance(manifest, dict):
+        _cov6 = ((manifest.get("stages") or {}).get("cog6") or {}).get("coverage") or {}
+    if not dedupe_doc and counts.get("dedupe_verdicts") is None and not _cov6 and stages_status.get("cog6") == "succeeded":
         raise ReceiptValidationError("Cog6 ran but its dedupe summary artifact is missing.")
     decision = dedupe_doc.get("decision") if isinstance(dedupe_doc.get("decision"), dict) else {}
     groups: dict[str, Any] = {
@@ -243,14 +258,24 @@ def _cog6_section(summary: dict[str, Any], stages_status: dict[str, str], out_di
         "dedupe_groups": groups,
         "selected_survivors": selected,
         "exported_findings": {
-            "count": _int_or_none(dedupe_doc.get("findings_count")) or _int_or_none(cog6_stage.get("findings_count")) or 0,
+            "count": _int_or_none(dedupe_doc.get("findings_count")) or _int_or_none(cog6_stage.get("findings_count")) or _int_or_none(_cov6.get("findings")) or 0,
             "packets_written_count": _int_or_none(cog6_stage.get("packets_written_count")) or len(packets),
             "packets_written": packets,
         },
     }
 
 
-def build_run_receipt(summary: dict[str, Any], manifest: dict[str, Any], out_dir: Path, policy_dir: Path) -> dict[str, Any]:
+def _cog4_open(manifest_stages: dict[str, Any]) -> Any:
+    cov = ((manifest_stages.get("cog4") or {}).get("coverage") or {}) if isinstance(manifest_stages.get("cog4"), dict) else {}
+    # single-stage cog4 payload open_count is not in coverage; cog5 coverage paths_bridged is open entering cog5
+    cov5 = ((manifest_stages.get("cog5") or {}).get("coverage") or {}) if isinstance(manifest_stages.get("cog5"), dict) else {}
+    v = _int_or_none(cov.get("open_count"))
+    if v is not None:
+        return v
+    return _int_or_none(cov5.get("paths_bridged"))
+
+
+def build_run_receipt(summary: dict[str, Any], manifest: dict[str, Any], out_dir: Path, policy_dir: Path, *, launcher: str | None = None) -> dict[str, Any]:
     """Assemble the unified receipt from the finalized summary + run manifest."""
     if not isinstance(manifest, dict) or not manifest.get("run_id"):
         raise ReceiptValidationError("Run manifest missing run_id; cannot build receipt.")
@@ -269,7 +294,17 @@ def build_run_receipt(summary: dict[str, Any], manifest: dict[str, Any], out_dir
         policy_version = (manifest_stages["cog2"].get("coverage") or {}).get("policy_version")
 
     cog3_stage = stages.get("cog3") if isinstance(stages.get("cog3"), dict) else {}
-    degraded = bool(summary.get("degraded"))
+    # Manifest fallbacks (single-stage runs have no PipelineSummary): degraded
+    # + parser identity live in manifest coverage cog3_php_bridge and the
+    # cog3 stage coverage recorded by execute_cog_stage.
+    _cov_all = manifest.get("coverage") or {}
+    _bridge_cov = _cov_all.get("cog3_php_bridge") if isinstance(_cov_all.get("cog3_php_bridge"), dict) else {}
+    _cog3_cov = ((manifest_stages.get("cog3") or {}).get("coverage") or {}) if isinstance(manifest_stages.get("cog3"), dict) else {}
+    _cov_degraded = bool(_bridge_cov.get("degraded")) or _bridge_cov.get("degraded_label") == "degraded"
+    degraded = bool(summary.get("degraded")) or _cov_degraded
+    _degraded_reasons = [str(r) for r in (summary.get("degraded_reasons") or [])]
+    if not _degraded_reasons:
+        _degraded_reasons = [str(r) for r in (_bridge_cov.get("degraded_reasons") or [])]
     if cog3_stage:
         engine = cog3_stage.get("engine")
         bridge = cog3_stage.get("php_bridge") if isinstance(cog3_stage.get("php_bridge"), dict) else {}
@@ -280,36 +315,52 @@ def build_run_receipt(summary: dict[str, Any], manifest: dict[str, Any], out_dir
             "parser_version": str(bridge.get("parser_version")) if bridge.get("parser_version") else None,
             "bridge_status": str(cog3_stage.get("status") or bridge.get("status")) if (cog3_stage.get("status") or bridge.get("status")) else None,
         }
+    elif stages_status.get("cog3") in ("succeeded", "failed"):
+        _engine = _cog3_cov.get("engine")
+        parser = {
+            "mode": "degraded_fallback" if degraded else "canonical_bridge",
+            "status": "succeeded" if _engine else ("failed" if stages_status.get("cog3") == "failed" else "succeeded"),
+            "engine": str(_engine) if _engine else None,
+            "parser_version": str(_bridge_cov.get("parser_version") or _cog3_cov.get("php_bridge", {}).get("parser_version") if isinstance(_cog3_cov.get("php_bridge"), dict) else _bridge_cov.get("parser_version")) if (_bridge_cov.get("parser_version") or (isinstance(_cog3_cov.get("php_bridge"), dict) and _cog3_cov["php_bridge"].get("parser_version"))) else None,
+            "bridge_status": str(_bridge_cov.get("status") or ( _cog3_cov.get("php_bridge") or {}).get("status")) if (_bridge_cov.get("status") or (isinstance(_cog3_cov.get("php_bridge"), dict) and _cog3_cov["php_bridge"].get("status"))) else None,
+        }
     else:
         parser = {"mode": "not_run", "status": "not_applicable", "engine": None, "parser_version": None, "bridge_status": None}
+
+    def _cov(stage_name: str) -> dict[str, Any]:
+        rec = manifest_stages.get(stage_name) or {}
+        return rec.get("coverage") or {} if isinstance(rec, dict) else {}
 
     def entering(stage: str) -> Any:
         if stages_status.get(stage) in ("skipped", "not_applicable"):
             return None
         source = {
             "cog1": 0,
-            "cog2": _int_or_none(counts.get("files_ingested")),
-            "cog3": _int_or_none(counts.get("files_ingested")),
-            "cog4": _int_or_none(counts.get("graph_paths")),
-            "cog5": _int_or_none(counts.get("open_paths_after_cog4")),
-            "cog6": _int_or_none(counts.get("survivor_verdicts")),
+            "cog2": _int_or_none(counts.get("files_ingested")) if _int_or_none(counts.get("files_ingested")) is not None else _int_or_none(_cov("cog1").get("included_php_files")),
+            "cog3": _int_or_none(counts.get("files_ingested")) if _int_or_none(counts.get("files_ingested")) is not None else _int_or_none(_cov("cog1").get("included_php_files")),
+            "cog4": _int_or_none(counts.get("graph_paths")) if _int_or_none(counts.get("graph_paths")) is not None else _int_or_none(_cov("cog4").get("candidates")),
+            "cog5": _int_or_none(counts.get("open_paths_after_cog4")) if _int_or_none(counts.get("open_paths_after_cog4")) is not None else _int_or_none(_cov("cog4").get("candidates")) if False else _int_or_none((_cog4_open(manifest_stages))),
+            "cog6": _int_or_none(counts.get("survivor_verdicts")) if _int_or_none(counts.get("survivor_verdicts")) is not None else _int_or_none(_cov("cog5").get("survivors")),
         }
-        return source.get(stage)
+        v = source.get(stage)
+        return v
 
     candidate_counts = {name: entering(name) for name in _STAGE_ORDER}
 
     cog5_stage = stages.get("cog5") if isinstance(stages.get("cog5"), dict) else {}
+    _cog5_cov = _cov("cog5")
     cog5_decisions: dict[str, Any] = {}
     if stages_status.get("cog5") == "succeeded":
         cog5_decisions = {
-            "survivors": _int_or_none(counts.get("survivor_verdicts")) or 0,
-            "disproved_killed": _int_or_none(counts.get("kill_verdicts")) or 0,
-            "review_parked": _int_or_none(counts.get("review_parked")) or 0,
-            "paths_processed": _int_or_none(cog5_stage.get("paths_processed")) or 0,
-            "errors": _int_or_none(cog5_stage.get("errors_count")) or 0,
+            "survivors": (_int_or_none(counts.get("survivor_verdicts")) if _int_or_none(counts.get("survivor_verdicts")) is not None else _int_or_none(_cog5_cov.get("survivors"))) or 0,
+            "disproved_killed": (_int_or_none(counts.get("kill_verdicts")) if _int_or_none(counts.get("kill_verdicts")) is not None else _int_or_none(_cog5_cov.get("disproved"))) or 0,
+            "review_parked": (_int_or_none(counts.get("review_parked")) if _int_or_none(counts.get("review_parked")) is not None else _int_or_none(_cog5_cov.get("review"))) or 0,
+            "paths_processed": _int_or_none(cog5_stage.get("paths_processed")) or _int_or_none(_cog5_cov.get("paths_processed")) or 0,
+            "errors": _int_or_none(cog5_stage.get("errors_count")) or _int_or_none(_cog5_cov.get("errors")) or 0,
         }
+    _triage_mode = summary.get("triage_mode") or (manifest.get("execution") or {}).get("triage_mode")
     cog5 = {
-        "triage_mode": str(summary.get("triage_mode")) if stages_status.get("cog5") == "succeeded" and summary.get("triage_mode") else None,
+        "triage_mode": str(_triage_mode) if stages_status.get("cog5") == "succeeded" and _triage_mode else None,
         "decisions": cog5_decisions,
     }
 
@@ -339,18 +390,22 @@ def build_run_receipt(summary: dict[str, Any], manifest: dict[str, Any], out_dir
     if isinstance(dedupe_verdicts, dict) and dedupe_verdicts.get("DEDUPE_UNKNOWN"):
         unresolved.append("cog6 dedupe UNKNOWN x" + str(dedupe_verdicts["DEDUPE_UNKNOWN"]))
     review = _int_or_none(counts.get("review_parked"))
+    if review is None:
+        review = _int_or_none(_cog5_cov.get("review"))
     if review:
         unresolved.append("cog5 review_parked x" + str(review))
-    cog5_errors = _int_or_none(cog5_stage.get("errors_count")) if cog5_stage else None
+    cog5_errors = _int_or_none(cog5_stage.get("errors_count")) if cog5_stage else _int_or_none(_cog5_cov.get("errors"))
     if cog5_errors:
         unresolved.append("cog5 errors x" + str(cog5_errors))
 
     raw_status = str(manifest.get("status") or "incomplete")
     status = raw_status if raw_status in ("completed", "failed") else "incomplete"
     plugin = manifest.get("plugin") or {}
+    _launcher = launcher or (manifest.get("execution") or {}).get("launcher") or "pipeline"
     receipt: dict[str, Any] = {
         "schema_version": RECEIPT_SCHEMA_VERSION,
         "run_id": str(manifest.get("run_id")),
+        "launcher": str(_launcher),
         "target": {
             "slug": str(plugin.get("slug") or summary.get("plugin_slug") or ""),
             "version": str(plugin.get("version") or summary.get("plugin_version") or ""),
@@ -369,12 +424,12 @@ def build_run_receipt(summary: dict[str, Any], manifest: dict[str, Any], out_dir
         },
         "parser": parser,
         "degraded": degraded,
-        "degraded_reasons": [str(r) for r in (summary.get("degraded_reasons") or [])],
+        "degraded_reasons": _degraded_reasons,
         "stages": stages_status,
         "candidate_counts": candidate_counts,
-        "cog4": _cog4_section(summary, stages_status, Path(out_dir)),
+        "cog4": _cog4_section(summary, stages_status, Path(out_dir), manifest),
         "cog5": cog5,
-        "cog6": _cog6_section(summary, stages_status, Path(out_dir)),
+        "cog6": _cog6_section(summary, stages_status, Path(out_dir), manifest),
         "warnings": warnings,
         "partial_failures": partial,
         "unresolved": unresolved,
@@ -386,12 +441,72 @@ def build_run_receipt(summary: dict[str, Any], manifest: dict[str, Any], out_dir
     return receipt
 
 
-def write_run_receipt(summary: dict[str, Any], manifest: dict[str, Any], out_dir: Path, policy_dir: Path) -> Path:
+def write_run_receipt(summary: dict[str, Any], manifest: dict[str, Any], out_dir: Path, policy_dir: Path, *, launcher: str | None = None) -> Path:
     """Build, validate (fail-closed), and write run_receipt.json; return its path."""
-    receipt = build_run_receipt(summary, manifest, out_dir, policy_dir)
+    receipt = build_run_receipt(summary, manifest, out_dir, policy_dir, launcher=launcher)
     target = Path(out_dir) / "run_receipt.json"
     target.parent.mkdir(parents=True, exist_ok=True)
     tmp = target.with_suffix(".json.tmp")
     tmp.write_text(json.dumps(receipt, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     tmp.replace(target)
     return target
+
+
+def build_not_applicable_receipt(
+    *,
+    run_id: str,
+    slug: str,
+    version: str,
+    out_dir: Path,
+    policy_dir: Path,
+    launcher: str = "cog7_batch",
+    status: str = "completed",
+    started_at: str = "",
+    finished_at: str = "",
+    warnings: list[str] | None = None,
+    exported_count: int = 0,
+    exported_labels: list[str] | None = None,
+    source_sha256: str = "",
+    workspace_sha256: str = "",
+) -> dict[str, Any]:
+    """Canonical receipt for a launcher whose scope is outside Cog1-Cog6
+    (cog7 batch). All pipeline stages are not_applicable; the exported
+    findings are the joined/scanned candidates that launcher produced."""
+    if status not in ("completed", "incomplete", "failed"):
+        status = "incomplete"
+    manifest_version, hashes = policy_file_hashes(policy_dir)
+    receipt: dict[str, Any] = {
+        "schema_version": RECEIPT_SCHEMA_VERSION,
+        "run_id": str(run_id),
+        "launcher": str(launcher),
+        "target": {
+            "slug": str(slug or ""),
+            "version": str(version or ""),
+            "source_sha256": str(source_sha256 or ""),
+            "workspace_sha256": str(workspace_sha256 or ""),
+        },
+        "started_at": str(started_at or finished_at or ""),
+        "finished_at": str(finished_at or started_at or ""),
+        "status": status,
+        "stop_after": None,
+        "offline": True,
+        "policy": {"manifest_version": manifest_version, "policy_version": None, "file_hashes": hashes},
+        "parser": {"mode": "not_run", "status": "not_applicable", "engine": None, "parser_version": None, "bridge_status": None},
+        "degraded": False,
+        "degraded_reasons": [],
+        "stages": {s: "not_applicable" for s in _STAGE_ORDER},
+        "candidate_counts": {s: None for s in _STAGE_ORDER},
+        "cog4": {"gate_decisions": {}, "ledger_reason_codes": {}, "chain": {}},
+        "cog5": {"triage_mode": None, "decisions": {}},
+        "cog6": {
+            "dedupe_groups": {},
+            "selected_survivors": [],
+            "exported_findings": {"count": int(exported_count or 0), "packets_written_count": 0, "packets_written": [], "labels": [str(x) for x in (exported_labels or [])]},
+        },
+        "warnings": [str(w) for w in (warnings or [])],
+        "partial_failures": [],
+        "unresolved": [],
+        "receipt_chain": {},
+    }
+    validate_receipt(receipt)
+    return receipt

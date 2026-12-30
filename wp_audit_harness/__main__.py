@@ -51,6 +51,7 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="Storage home (defaults to WPHARNESS_HOME or ./var/wp-audit-harness).",
     )
+    parser.add_argument("--launcher", default="cli", help="Launcher identity stamped into the run receipt (milestone 3).")
     parser.add_argument("--slug", default=None, help="Optional explicit plugin slug override for Cog 1.")
     parser.add_argument(
         "--expected-version",
@@ -337,6 +338,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         echospider_container=args.echospider_container,
         echospider_roles=tuple(r.strip() for r in str(args.echospider_roles).split(",") if r.strip()),
         env_flags=tuple(dict.fromkeys(_env_flags)),
+        launcher=str(getattr(args, "launcher", "cli") or "cli"),
     )
 
     if args.triage_mode == "mock":

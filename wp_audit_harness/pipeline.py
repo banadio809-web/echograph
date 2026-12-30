@@ -268,6 +268,8 @@ class PipelineConfig:
     # or a scan mode). Applied to os.environ at the start of run_pipeline so
     # library callers get the same surface as the CLI.
     env_flags: tuple[str, ...] = ()
+    # Milestone 3: launcher identity stamped into manifest execution + receipt.
+    launcher: str = "pipeline"
 
     def __post_init__(self) -> None:
         if (
@@ -309,6 +311,7 @@ class PipelineSummary:
     artifacts: dict[str, str] = field(default_factory=dict)
     run_id: str = ""
     run_manifest_path: str = ""
+    launcher: str = "pipeline"
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -1165,7 +1168,7 @@ def _pipeline_config_hash(config: PipelineConfig) -> str:
 
     excluded = {
         "out_dir", "plugin_zip", "plugin_dir", "registry_url", "skip_if_seen",
-        "skip_parked", "run_id", "wpharness_home", "triage_adapter",
+        "skip_parked", "run_id", "wpharness_home", "triage_adapter", "launcher",
     }
     config_values: dict[str, Any] = {}
     for name, value in vars(config).items():
@@ -1376,6 +1379,7 @@ def _run_pipeline(config: PipelineConfig, storage: StorageContext) -> PipelineSu
         offline=config.offline,
         triage_mode=config.triage_mode,
         stop_after=config.stop_after,
+        launcher=config.launcher,
     )
     summary._stage_starts = _stage_starts
     summary._stage_ends = _stage_ends
@@ -1408,6 +1412,7 @@ def _run_pipeline(config: PipelineConfig, storage: StorageContext) -> PipelineSu
     from .triage import feature_enabled as _triage_feature_enabled
 
     run_state.manifest["execution"].update(
+        launcher=config.launcher,
         triage_mode=config.triage_mode,
         run_psalm=config.run_psalm,
         run_opengrep=config.run_opengrep,
@@ -2455,6 +2460,10 @@ def _stamp_stage_durations(summary) -> None:
             pass
 
 
+def config_launcher(summary: PipelineSummary) -> str:
+    return str(getattr(summary, "launcher", "") or "pipeline")
+
+
 def _finalize_summary(summary: PipelineSummary, out_dir: Path) -> None:
     _stamp_stage_durations(summary)
     manifest_path = out_dir / "run_manifest.json"
@@ -2490,7 +2499,8 @@ def _finalize_summary(summary: PipelineSummary, out_dir: Path) -> None:
             effective = out_dir / "cog2" / "effective_policies"
             policy_dir = effective if (effective / "manifest.json").is_file() else _repo_root() / "policies"
             receipt_path = write_run_receipt(
-                summary.to_dict(), run_state.manifest, out_dir, policy_dir
+                summary.to_dict(), run_state.manifest, out_dir, policy_dir,
+                launcher=str((run_state.manifest.get("execution") or {}).get("launcher") or config_launcher(summary)),
             )
             summary.artifacts["run_receipt"] = str(receipt_path)
             summary.counts.pop("receipt_error", None)
@@ -2598,6 +2608,43 @@ def _operation_payload(
     }
 
 
+def _emit_single_stage_receipt(state: RunEvidence, run_dir: Path) -> Path:
+    """Milestone 3: after cog6, emit the canonical receipt for a single-stage run.
+
+    Mirrors _finalize_summary semantics: pending stages are skipped, final
+    status derived from stage outcomes, receipt built from manifest
+    coverage/artifacts (no PipelineSummary exists on this path). Fail-closed:
+    ReceiptValidationError marks the run incomplete and propagates.
+    """
+    from .run_receipt import ReceiptValidationError, write_run_receipt
+    state.skip_pending_stages("Single-stage run ended at cog6; no later stage was executed.")
+    statuses = [r["status"] for r in state.manifest["stages"].values()]
+    if "failed" in statuses:
+        final = "failed"
+    elif all(s in ("succeeded", "incomplete") for s in statuses):
+        final = "incomplete" if "incomplete" in statuses else "completed"
+    else:
+        final = "incomplete"
+    state.set_status(final)
+    # triage_mode stamp so receipt cog5.triage_mode is populated (single-stage cog5 records none)
+    try:
+        receipt_path = write_run_receipt(
+            {}, state.manifest, run_dir, _repo_root() / "policies",
+            launcher=str((state.manifest.get("execution") or {}).get("launcher") or "stage_api"),
+        )
+    except ReceiptValidationError as exc:
+        if state.manifest.get("status") != "failed":
+            state.set_status("incomplete")
+        (run_dir / "pipeline_summary.json").write_text(
+            json.dumps({"schema_version": "1.0.0", "run_id": state.run_id, "status": "incomplete",
+                        "counts": {"receipt_error": str(exc)}, "artifacts": {}}, indent=2, sort_keys=True) + chr(10),
+
+            encoding="utf-8",
+        )
+        raise
+    return receipt_path
+
+
 def execute_cog_stage(stage: str, run_dir: Path, arguments: dict[str, Any]) -> dict[str, Any]:
     """Execute exactly one requested Cog after validating run identity and prerequisites."""
     if stage not in STAGE_ORDER:
@@ -2621,6 +2668,8 @@ def execute_cog_stage(stage: str, run_dir: Path, arguments: dict[str, Any]) -> d
             offline=True,
             stop_after="cog6",
         )
+        state.manifest["execution"]["launcher"] = str(arguments.get("launcher") or "stage_api")
+        state.write()
         output_dir = run_dir / "cog1"
         result = execute_stage_operation(
             state,
@@ -3036,6 +3085,9 @@ def execute_cog_stage(stage: str, run_dir: Path, arguments: dict[str, Any]) -> d
             arguments, "context_lines", 12, 0, MAX_CONTEXT_LINES
         )
 
+        state.manifest["execution"]["triage_mode"] = triage_mode
+        state.manifest["execution"].setdefault("launcher", str(arguments.get("launcher") or (state.manifest["execution"].get("launcher") or "stage_api")))
+        state.write()
         manifest = _read_manifest_artifact(state, "workspace_manifest")
         eligibility = _read_manifest_artifact(state, "eligibility_decision")
         workspace = state.resolve_artifact(state.manifest["artifacts"]["workspace"]["path"])
@@ -3286,15 +3338,19 @@ def execute_cog_stage(stage: str, run_dir: Path, arguments: dict[str, Any]) -> d
             status=cog6_status,
         )
         state.set_status("incomplete" if state.manifest["stages"][stage]["status"] == "incomplete" else "completed")
-        return _operation_payload(
+        _receipt_path = _emit_single_stage_receipt(state, run_dir)
+        payload = _operation_payload(
             state,
             stage,
             {
                 "findings": summary.get("findings_count", 0),
                 "dedupe_items": len(summary.get("items", [])),
                 "auto_submitted": bool(summary.get("auto_submitted", False)),
+                "run_receipt": str(_receipt_path),
             },
         )
+        payload["run_receipt"] = str(_receipt_path)
+        return payload
 
     raise RunContractError(f"Stage operation is not implemented: {stage}")
 

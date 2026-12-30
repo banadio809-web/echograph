@@ -533,6 +533,7 @@ def _handle_run_audit(args: dict[str, Any]) -> dict[str, Any]:
         eligible_classes=scan_cfg.eligible_classes if scan_cfg else None,
         hook_types=scan_cfg.hook_types if scan_cfg else None,
         focus_components=scan_cfg.focus_components if scan_cfg else None,
+        launcher="mcp",
     )
     summary = run_pipeline(config)
     return summary.to_dict()
@@ -541,6 +542,7 @@ def _handle_run_audit(args: dict[str, Any]) -> dict[str, Any]:
 def _handle_cog_stage(stage: str, args: dict[str, Any]) -> dict[str, Any]:
     run_dir = _resolve_allowed_path(str(args.get("run_dir", "")), must_exist=stage != "cog1")
     resolved = dict(args)
+    resolved.setdefault("launcher", "mcp_stage")
     resolved["run_dir"] = run_dir
     path_fields = {
         "plugin_dir", "plugin_zip", "mvdp_index", "program_policy",
@@ -599,6 +601,7 @@ def _handle_batch_audit(args: dict[str, Any]) -> dict[str, Any]:
         out_dir,
         resolved_plugins,
         run_php_worker=bool(args.get("run_php_worker", False)),
+        launcher="mcp_batch",
     )
 
 

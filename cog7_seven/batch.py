@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 import os
 import time
 from datetime import datetime, timezone
@@ -30,6 +31,31 @@ def _write_json_atomic(path: Path, data: dict[str, Any]) -> None:
     tmp = path.with_suffix(path.suffix + ".tmp")
     tmp.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     os.replace(tmp, path)
+
+
+def _repo_policies() -> Path:
+    return Path(__file__).resolve().parents[1] / "policies"
+
+
+def _emit_plugin_receipt(plugin_out: Path, *, slug: str, version: str, status: str, warnings: list[str], exported_count: int, exported_labels: list[str], started: str) -> str:
+    """Milestone 3: canonical not-applicable receipt per cog7 plugin."""
+    try:
+        import hashlib
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+        from wp_audit_harness.run_receipt import build_not_applicable_receipt as _build
+        finished = _now()
+        receipt = _build(
+            run_id=f"cog7-{slug}-{version or 'unknown'}",
+            slug=slug, version=version, out_dir=plugin_out,
+            policy_dir=_repo_policies(), launcher="cog7_batch", status=status,
+            started_at=started, finished_at=finished, warnings=warnings,
+            exported_count=exported_count, exported_labels=exported_labels,
+        )
+        _write_json_atomic(plugin_out / "run_receipt.json", receipt)
+        return str(plugin_out / "run_receipt.json")
+    except Exception as exc:  # noqa: BLE001 - receipt failure must be visible, not silent
+        (_write_json_atomic(plugin_out / "run_receipt.json", {"error": f"receipt_build_failed: {exc}"}))
+        return ""
 
 
 def _load_json(path: Path) -> dict[str, Any]:
@@ -117,6 +143,10 @@ def run_batch(
 
         if not zip_path.is_file():
             skipped_no_zip += 1
+            _rlabels = [str(f.get("label") or f.get("candidate_id") or "") for f in group]
+            _emit_plugin_receipt(plugin_out, slug=slug, version=version, status="incomplete",
+                                   warnings=["zip_missing: plugin zip not found; marked processed (frozen M1 behaviour)"],
+                                   exported_count=len(group), exported_labels=[x for x in _rlabels if x], started=_now())
             processed.add(key)
             bookmark.update({
                 "updated_at": _now(), "plugins_seen": len(grouped),
@@ -185,6 +215,25 @@ def run_batch(
             errors += 1
             status = f"error:{type(exc).__name__}"
 
+        _labels: list[str] = []
+        try:
+            _jp = plugin_out / "joined_candidates.jsonl"
+            if _jp.is_file():
+                for _line in _jp.read_text(encoding="utf-8", errors="ignore").splitlines():
+                    if _line.strip():
+                        _rec = json.loads(_line)
+                        _lab = str(_rec.get("label") or _rec.get("static_candidate_id") or "")
+                        if _lab:
+                            _labels.append(_lab)
+        except Exception:
+            _labels = []
+        _rcpt_status = "completed" if status == "ok" else "incomplete"
+        _rcpt_path = _emit_plugin_receipt(
+            plugin_out, slug=slug, version=version, status=_rcpt_status,
+            warnings=[] if _rcpt_status == "completed" else [f"cog7 status: {status}"],
+            exported_count=len(_labels) if _labels else int(locals().get("labels_n", 0) or 0),
+            exported_labels=_labels, started=_now(),
+        )
         processed.add(key)
         new_done += 1
         bookmark.update({
@@ -207,6 +256,7 @@ def run_batch(
             "skipped_no_zip": skipped_no_zip,
             "errors": errors,
             "last_plugin": key,
+            "last_run_receipt": locals().get("_rcpt_path", ""),
             "last_result": status,
             "processed_plugin_keys": sorted(processed),
             "elapsed_s": round(time.time() - started, 1),
