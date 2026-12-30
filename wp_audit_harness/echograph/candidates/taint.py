@@ -40,12 +40,12 @@ def _guard_dominates(*args, **kwargs):
 
 
 def _parse_call_expr(expr):
-    from ._core import _parse_call_expr as _f
+    from .proofs import _parse_call_expr as _f
     return _f(expr)
 
 
 def _strip_casts(expr):
-    from ._core import _strip_casts as _f
+    from .proofs import _strip_casts as _f
     return _f(expr)
 
 

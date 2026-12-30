@@ -18,17 +18,17 @@ from policies.constants import OPTION_SINKS
 
 
 def _norm_expr(expr):
-    from ._core import _norm_expr as _f
+    from .proofs import _norm_expr as _f
     return _f(expr)
 
 
 def _strip_casts(expr):
-    from ._core import _strip_casts as _f
+    from .proofs import _strip_casts as _f
     return _f(expr)
 
 
 def _parse_call_expr(expr):
-    from ._core import _parse_call_expr as _f
+    from .proofs import _parse_call_expr as _f
     return _f(expr)
 
 
@@ -48,22 +48,22 @@ def _reg_depth(body, offset):
 
 
 def _atom_variants(*args, **kwargs):
-    from ._core import _atom_variants as _f
+    from .proofs import _atom_variants as _f
     return _f(*args, **kwargs)
 
 
 def _call_span(text, start):
-    from ._core import _call_span as _f
+    from .proofs import _call_span as _f
     return _f(text, start)
 
 
 def _die_short_circuit(body, start, end):
-    from ._core import _die_short_circuit as _f
+    from .proofs import _die_short_circuit as _f
     return _f(body, start, end)
 
 
 def _enclosing_apply_filters(body, start, end):
-    from ._core import _enclosing_apply_filters as _f
+    from .proofs import _enclosing_apply_filters as _f
     return _f(body, start, end)
 
 
@@ -78,7 +78,7 @@ def _filter_override_true(*args, **kwargs):
 
 
 def _nonce_action_detail(*args, **kwargs):
-    from ._core import _nonce_action_detail as _f
+    from .proofs import _nonce_action_detail as _f
     return _f(*args, **kwargs)
 
 
@@ -88,7 +88,7 @@ def _token_guards_before(*args, **kwargs):
 
 
 def _unconditional_before(body, call_offset, sink_offset):
-    from ._core import _unconditional_before as _f
+    from .proofs import _unconditional_before as _f
     return _f(body, call_offset, sink_offset)
 
 
@@ -98,22 +98,22 @@ def _class_ancestors(hierarchy, cls):
 
 
 def _body_guard_guarantee(*args, **kwargs):
-    from ._core import _body_guard_guarantee as _f
+    from .proofs import _body_guard_guarantee as _f
     return _f(*args, **kwargs)
 
 
 def _call_bindings(fn, call_args, outer_bindings=None):
-    from ._core import _call_bindings as _f
+    from .proofs import _call_bindings as _f
     return _f(fn, call_args, outer_bindings)
 
 
 def _class_descendants(hierarchy, cls):
-    from ._core import _class_descendants as _f
+    from .proofs import _class_descendants as _f
     return _f(hierarchy, cls)
 
 
 def _property_class_from_functions(functions, prop, class_hint=None, hierarchy=None):
-    from ._core import _property_class_from_functions as _f
+    from .proofs import _property_class_from_functions as _f
     return _f(functions, prop, class_hint, hierarchy)
 
 
@@ -123,7 +123,7 @@ def _token_guards_in_body(body, via, symbols=None, functions=None, hierarchy=Non
 
 
 def _return_exprs(body):
-    from ._core import _return_exprs as _f
+    from .proofs import _return_exprs as _f
     return _f(body)
 
 
