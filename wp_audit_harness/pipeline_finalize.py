@@ -16,9 +16,7 @@ import os
 from pathlib import Path
 from typing import Any
 
-from typing import TYPE_CHECKING
-if TYPE_CHECKING:
-    from .pipeline import PipelineConfig, PipelineSummary
+from .pipeline_config import PipelineConfig, PipelineSummary
 from .stage_api import RunContractError, RunEvidence, hash_path
 from .storage_ports import StorageContext
 
