@@ -117,7 +117,7 @@ class ScanIn(BaseModel):
     mode: Literal["", "full", "quick", "decjan", "rest-api", "ajax", "shortcode", "file-ops", "database", "auth", "xss", "deserialization"] = "full"  # "" = custom (engine flags apply)
     stop_after: Literal["cog1", "cog2", "cog3", "cog4", "cog5", "cog6"] = "cog6"
     engines: list = []                        # EngineIn[] — recorded; flags only sent when mode is empty/custom
-    triage_mode: Literal["mock", "real"] = "real"  # real = CLI default, fail-closed
+    triage_mode: Literal["mock", "adapter", "real"] = "real"  # real = CLI default, fail-closed
     # Divergence closure: bridge + Cog2 policy overrides forwarded to the CLI.
     prefer_php_bridge: bool = True
     require_php_bridge: bool = False
@@ -216,7 +216,7 @@ async def run_harness(scan):
     if summary_path.exists():
         try:
             summary = json.loads(summary_path.read_text(encoding="utf-8"))
-            scan["summary"] = {k: summary.get(k) for k in ("plugin_slug", "plugin_version", "triage_mode", "stop_after", "counts", "artifacts", "degraded", "degraded_reasons", "degraded_label", "run_id", "launcher")}
+            scan["summary"] = {k: summary.get(k) for k in ("plugin_slug", "plugin_version", "triage_mode", "mock_warning", "contracts_digest", "stop_after", "counts", "artifacts", "degraded", "degraded_reasons", "degraded_label", "run_id", "launcher")}
             _receipt_path = out_dir / "run_receipt.json"
             scan["run_receipt"] = str(_receipt_path) if _receipt_path.exists() else (summary.get("artifacts") or {}).get("run_receipt")
             if _receipt_path.exists():

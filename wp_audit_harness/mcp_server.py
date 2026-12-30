@@ -23,7 +23,7 @@ from typing import Any
 
 from cog5_agent.contracts import DEFAULT_PLUGIN_TOKEN_BUDGET, MAX_CONTEXT_LINES, MAX_PLUGIN_TOKEN_BUDGET
 
-from .pipeline import STAGES, PipelineConfig, run_pipeline
+from .pipeline import STAGES, TRIAGE_MODES_SORTED, PipelineConfig, run_pipeline, validate_triage_mode, warn_if_mock_triage
 from .registry import RegistryStore
 from .scan_modes import ScanModeConfig, get_scan_mode, scan_mode_choices
 from .stage_api import execute_cog_stage, inspect_run, read_run_artifact, run_batch_audits
@@ -106,7 +106,7 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
                 },
                 "triage_mode": {
                     "type": "string",
-                    "enum": ["mock", "real"],
+                    "enum": list(TRIAGE_MODES_SORTED),
                     "default": "real",
                     "description": "Cog 5 triage adapter mode (real = reachability-backed, default; mock = loud pattern-only, MOCK_UNVERIFIED).",
                 },
@@ -337,7 +337,7 @@ TOOL_DEFINITIONS.extend(
             {
                 "run_dir": _RUN_DIR,
                 "run_id": _RUN_ID,
-                "triage_mode": {"type": "string", "enum": ["mock", "real"], "default": "real"},
+                "triage_mode": {"type": "string", "enum": list(TRIAGE_MODES_SORTED), "default": "real"},
                 "max_tokens": {"type": "integer", "minimum": 1, "maximum": MAX_PLUGIN_TOKEN_BUDGET},
                 "context_lines": {"type": "integer", "minimum": 0, "maximum": MAX_CONTEXT_LINES},
                 "wordfence_cache": {"type": "string"},
@@ -388,7 +388,7 @@ TOOL_DEFINITIONS.extend(
                 "run_php_worker": {"type": "boolean", "default": False},
                 "run_echograph": {"type": "boolean", "default": False},
                 "stop_after": {"type": "string", "enum": list(STAGES), "default": "cog6"},
-                "triage_mode": {"type": "string", "enum": ["mock", "real"], "default": "real"},
+                "triage_mode": {"type": "string", "enum": list(TRIAGE_MODES_SORTED), "default": "real"},
                 "as_of": {"type": "string"},
                 "prefer_php_bridge": {"type": "boolean", "default": True},
                 "require_php_bridge": {"type": "boolean", "default": False},
@@ -510,6 +510,8 @@ def _validate_schema_value(value: Any, schema: dict[str, Any], path: str) -> Non
 
 
 def _handle_run_audit(args: dict[str, Any]) -> dict[str, Any]:
+    _mode = validate_triage_mode(str(args.get("triage_mode", "real")))
+    warn_if_mock_triage(_mode, surface="mcp.run_audit")
     plugin_dir_raw = args.get("plugin_dir")
     plugin_zip_raw = args.get("plugin_zip")
     if bool(plugin_dir_raw) == bool(plugin_zip_raw):
@@ -571,6 +573,8 @@ def _handle_run_audit(args: dict[str, Any]) -> dict[str, Any]:
 
 
 def _handle_cog_stage(stage: str, args: dict[str, Any]) -> dict[str, Any]:
+    _mode = validate_triage_mode(str(args.get("triage_mode", "real")))
+    warn_if_mock_triage(_mode, surface="mcp.cog_stage")
     run_dir = _resolve_allowed_path(str(args.get("run_dir", "")), must_exist=stage != "cog1")
     resolved = dict(args)
     resolved.setdefault("launcher", "mcp_stage")
@@ -615,6 +619,8 @@ def _handle_read_artifact(args: dict[str, Any]) -> dict[str, Any]:
 
 
 def _handle_batch_audit(args: dict[str, Any]) -> dict[str, Any]:
+    _mode = validate_triage_mode(str(args.get("triage_mode", "real")))
+    warn_if_mock_triage(_mode, surface="mcp.batch_audit")
     out_dir = _resolve_allowed_path(str(args["out_dir"]), must_exist=False)
     plugins = args.get("plugins")
     if not isinstance(plugins, list) or not 1 <= len(plugins) <= 25:

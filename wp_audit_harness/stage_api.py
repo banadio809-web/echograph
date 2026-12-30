@@ -14,6 +14,12 @@ from pathlib import Path
 from typing import Any, Callable, TypeVar
 
 RUN_SCHEMA_VERSION = "1.0.0"
+
+
+def _warn_mock_surface(triage_mode: Any, surface: str) -> None:
+    from .pipeline import warn_if_mock_triage
+    warn_if_mock_triage(triage_mode, surface=surface)
+
 _AUDIT_RUN_SCHEMA_PATH = Path(__file__).resolve().parent.parent / "schema" / "audit_run.schema.json"
 _audit_run_schema_cache: Any = None
 
@@ -478,6 +484,7 @@ def execute_cog_stage(stage: str, run_dir: Path, arguments: dict[str, Any]) -> d
     # run_id identity check happens inside _run_pipeline for resumed stages;
     # for cog1 a mismatch is impossible (fresh create uses the supplied id).
     triage_mode = str(arguments.get("triage_mode", "real"))
+    _warn_mock_surface(triage_mode, "stage_api.execute_cog_stage")
     if stage == "cog1":
         plugin_dir = arguments.get("plugin_dir")
         plugin_zip = arguments.get("plugin_zip")
@@ -569,6 +576,9 @@ def execute_cog_stage(stage: str, run_dir: Path, arguments: dict[str, Any]) -> d
         _summary_payload = dict(_summary_payload)
         _summary_payload.setdefault("run_receipt", str(summary.artifacts.get("run_receipt") or (run_dir / "run_receipt.json")))
     payload = _operation_payload(state, stage, _summary_payload, evidence=evidence)
+    payload.setdefault("triage_mode", getattr(summary, "triage_mode", triage_mode))
+    if getattr(summary, "mock_warning", None):
+        payload.setdefault("mock_warning", summary.mock_warning)
     if stage == "cog6":
         payload["run_receipt"] = str(summary.artifacts.get("run_receipt") or (run_dir / "run_receipt.json"))
     return payload
@@ -701,6 +711,7 @@ def run_batch_audits(
 ) -> dict[str, Any]:
     """Run explicitly requested full offline audits for a bounded set of local plugins."""
     from .pipeline import PipelineConfig, run_pipeline
+    _warn_mock_surface(triage_mode, "stage_api.run_batch_audits")
 
     if not isinstance(plugins, list) or not plugins or len(plugins) > 25:
         raise RunContractError("Batch requires between 1 and 25 plugin entries.")

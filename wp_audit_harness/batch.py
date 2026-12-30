@@ -44,7 +44,7 @@ from cog1_intake.fetcher import (
     make_writable_tree,
 )
 
-from .pipeline import PipelineConfig, run_pipeline
+from .pipeline import TRIAGE_MODES_SORTED, PipelineConfig, run_pipeline, validate_triage_mode, warn_if_mock_triage
 
 _CLASS_WEIGHT = {
     "privilege_escalation": 100,
@@ -93,6 +93,11 @@ class BatchConfig:
     program_policy: Path | None = None
     own_bounty: bool = False
     mvdp_index: Path | None = None
+
+    def __post_init__(self) -> None:
+        if self.triage_mode is not None:
+            validate_triage_mode(self.triage_mode)
+            warn_if_mock_triage(self.triage_mode, surface="batch")
 
 
 @dataclass
@@ -331,6 +336,9 @@ def run_batch(config: BatchConfig) -> BatchResult:
                 "degraded_reasons": list(getattr(summary, "degraded_reasons", []) or []),
                 "degraded_label": getattr(summary, "degraded_label", "degraded" if getattr(summary, "degraded", False) else "canonical"),
                 "stop_after": config.stop_after,
+                "triage_mode": getattr(summary, "triage_mode", None) or (config.triage_mode or ("adapter" if config.triage_adapter else "real")),
+                "mock_warning": getattr(summary, "mock_warning", None),
+                "contracts_digest": getattr(summary, "contracts_digest", ""),
                 "run_id": getattr(summary, "run_id", ""),
                 "version": summary.plugin_version,
                 "decision": summary.counts.get("eligibility_verdict"),
@@ -408,7 +416,7 @@ def run_batch(config: BatchConfig) -> BatchResult:
             "stop_after": config.stop_after,
             "degraded_count": len(_degraded_completed),
             "degraded_reasons": {r.get("slug"): r.get("degraded_reasons", []) for r in _degraded_completed},
-            "triage_mode": config.triage_mode or ("adapter" if config.triage_adapter else "real"),
+            "triage_mode": (str(next((r.get("triage_mode") for r in result.completed if r.get("triage_mode")), "")) or config.triage_mode or ("adapter" if config.triage_adapter else "real")),
             "completed": result.completed,
             "skipped": result.skipped,
             "errors": result.errors,
@@ -441,7 +449,7 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Run the optional static PHP AST worker for each plugin; incomplete coverage is reported.",
     )
-    ap.add_argument("--triage-mode", choices=["mock", "real"], default=None,
+    ap.add_argument("--triage-mode", choices=list(TRIAGE_MODES_SORTED), default=None,
                     help="Cog 5 triage mode (default: real; adapter only via in-process triage_adapter).")
     ap.add_argument("--no-php-bridge", action="store_true",
                     help="Disable the canonical PHP bridge; every plugin is labelled degraded.")

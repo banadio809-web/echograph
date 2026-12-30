@@ -523,10 +523,10 @@ class Cog5TestSuite(unittest.TestCase):
             def __init__(self) -> None:
                 self.path_ids: list[str] = []
 
-            def propose_symbols(self, helper_candidates, contracts_digest):
+            def propose_symbols(self, helper_candidates):
                 return []
 
-            def triage_path(self, path_summary, slice_result, contracts_digest):
+            def triage_path(self, path_summary, slice_result):
                 path_id = str(path_summary["path_id"])
                 self.path_ids.append(path_id)
                 raise TriageReviewRequired(path_id, "REVIEW", ["test keeps candidate open"])
@@ -583,10 +583,10 @@ class Cog5TestSuite(unittest.TestCase):
         external_write_lock = threading.Lock()
 
         class ConcurrentVerdictAdapter:
-            def propose_symbols(self, helper_candidates, contracts_digest):
+            def propose_symbols(self, helper_candidates):
                 return []
 
-            def triage_path(self, path_summary, slice_result, contracts_digest):
+            def triage_path(self, path_summary, slice_result):
                 with external_write_lock:
                     connection = sqlite3.connect(str(db_path), timeout=1.0)
                     try:

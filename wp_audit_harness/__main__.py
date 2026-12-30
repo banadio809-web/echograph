@@ -11,7 +11,7 @@ from typing import Sequence
 from cog3_graph.indexer import BridgeRequiredError
 from cog5_agent.contracts import DEFAULT_PLUGIN_TOKEN_BUDGET, MAX_PLUGIN_TOKEN_BUDGET
 
-from .pipeline import STAGES, PipelineConfig, run_pipeline
+from .pipeline import STAGES, TRIAGE_MODES_SORTED, PipelineConfig, run_pipeline, warn_if_mock_triage
 from .scan_modes import ALL_ENV_FLAGS, KNOWN_ENV_FLAGS, ScanModeConfig, apply_env_flags, get_scan_mode, list_scan_modes, scan_mode_choices
 
 
@@ -75,7 +75,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.set_defaults(offline=True)
     parser.add_argument(
         "--triage-mode",
-        choices=["mock", "real"],
+        choices=list(TRIAGE_MODES_SORTED),
         default="real",
         help="Cog 5 triage: mock (pattern hints) or real (reachability + "
         "dedupe caches + eligibility merge, fail-closed).",
@@ -342,14 +342,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         launcher=str(getattr(args, "launcher", "cli") or "cli"),
     )
 
-    if args.triage_mode == "mock":
-        print(
-            "WARNING: Cog 5 triage engine in effect: mock (DeterministicMockAdapter "
-            "pattern matching). Reachability is NOT evaluated; survivors are "
-            "review-only (MOCK_UNVERIFIED), never findings. Use --triage-mode real "
-            "for reachability-backed triage.",
-            file=sys.stderr,
-        )
+    _marker = warn_if_mock_triage(args.triage_mode, surface="cli")
+    if _marker.get("mock_warning"):
+        print(f"WARNING: {_marker['mock_warning']}", file=sys.stderr)
     if getattr(args, "require_php_bridge", False) and getattr(args, "no_php_bridge", False):
         print("ERROR: --require-php-bridge and --no-php-bridge are mutually exclusive.", file=sys.stderr)
         return 2

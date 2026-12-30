@@ -6,6 +6,7 @@ from .contracts import (
     RetryExecutor,
     TokenBudgetTracker,
     estimate_tokens,
+    contracts_digest_hash,
     format_contracts_digest,
     load_wp_helper_contracts,
 )
@@ -52,6 +53,7 @@ __all__ = [
     "TriageAdapter",
     "connect_db",
     "estimate_tokens",
+    "contracts_digest_hash",
     "format_contracts_digest",
     "init_db",
     "load_wp_helper_contracts",

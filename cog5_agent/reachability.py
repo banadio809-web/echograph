@@ -526,18 +526,3 @@ def trace_reachability(
         notes=tuple(dict.fromkeys(notes)),
     )
 
-
-def verify_proof_path(hops, cpg_edges):
-    edge_set = set()
-    for e in (cpg_edges or []):
-        if isinstance(e, (tuple, list)) and len(e) >= 2:
-            edge_set.add((e[0], e[1]))
-    missing = []
-    for h in hops or []:
-        f = h.get("from", h.get("caller"))
-        t = h.get("to", h.get("callee"))
-        if (f, t) not in edge_set:
-            missing.append(h)
-    return (len(missing) == 0, missing)
-
-__all__ = ["verify_proof_path"]

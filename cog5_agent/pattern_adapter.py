@@ -18,7 +18,6 @@ class TriageAdapter(Protocol):
     def propose_symbols(
         self,
         helper_candidates: list[dict[str, Any]],
-        contracts_digest: str,
     ) -> list[dict[str, Any]]:
         """Return candidate `register_symbol` payloads for shared controllers/traits/helpers."""
 
@@ -26,7 +25,6 @@ class TriageAdapter(Protocol):
         self,
         path_summary: dict[str, Any],
         slice_result: dict[str, Any],
-        contracts_digest: str,
     ) -> dict[str, Any]:
         """Return {'tool': 'emit_finding' | 'emit_kill', 'payload': {...}} for a sliced path."""
 
@@ -112,7 +110,6 @@ class DeterministicMockAdapter:
     def propose_symbols(
         self,
         helper_candidates: list[dict[str, Any]],
-        contracts_digest: str,  # noqa: ARG002
     ) -> list[dict[str, Any]]:
         proposals: list[dict[str, Any]] = []
         for cand in helper_candidates:
@@ -154,7 +151,6 @@ class DeterministicMockAdapter:
         self,
         path_summary: dict[str, Any],
         slice_result: dict[str, Any],
-        contracts_digest: str,  # noqa: ARG002
     ) -> dict[str, Any]:
         lines = _iter_slice_lines(slice_result)
         path_id = str(path_summary["path_id"])

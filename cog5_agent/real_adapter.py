@@ -118,7 +118,7 @@ class RealTriageAdapter:
 
     # -- symbol resolution -------------------------------------------------
     def propose_symbols(
-        self, helper_candidates: list[dict[str, Any]], contracts_digest: str  # noqa: ARG002
+        self, helper_candidates: list[dict[str, Any]]
     ) -> list[dict[str, Any]]:
         proposals: list[dict[str, Any]] = []
         for cand in helper_candidates:
@@ -163,17 +163,8 @@ class RealTriageAdapter:
             })
         return TriageReviewRequired(path_id, disposition, reasons)
 
-    def deep_triage(
-        self, path_summary: dict[str, Any], slice_result: dict[str, Any],
-        contracts_digest: str, primitives: Cog5Primitives | None = None,
-    ) -> dict[str, Any]:
-        """Use the same bounded authority as standard triage; graph facts are witnesses only."""
-        _ = primitives
-        return self.triage_path(path_summary, slice_result, contracts_digest)
-
     def triage_path(
         self, path_summary: dict[str, Any], slice_result: dict[str, Any],
-        contracts_digest: str,  # noqa: ARG002
     ) -> dict[str, Any]:
         path_id = str(path_summary["path_id"])
         vuln_class = normalize_vuln_class(str(path_summary.get("vuln_class", "")))

@@ -153,6 +153,37 @@ _COG4_CLASS_TO_COG5_CLASS = {
 
 _log = logging.getLogger(__name__)
 
+TRIAGE_MODES = frozenset({"mock", "adapter", "real"})
+TRIAGE_MODES_SORTED = tuple(sorted(TRIAGE_MODES))
+MOCK_TRIAGE_WARNING = (
+    "TRIAGE MODE MOCK IN EFFECT: Cog 5 triage results are mocked "
+    "(pattern matching only); verdicts must not be treated as real security "
+    "conclusions and packets are suitable only for testing harness/pipeline "
+    "behaviour. Reachability is NOT evaluated; survivors are MOCK_UNVERIFIED "
+    "review-only rows, never findings. Use triage_mode='real' for "
+    "reachability-backed triage."
+)
+
+
+def validate_triage_mode(triage_mode: Any) -> str:
+    """Single authoritative triage-mode validation for every entry point."""
+    mode = triage_mode if isinstance(triage_mode, str) else str(triage_mode)
+    if mode not in TRIAGE_MODES:
+        raise ValueError(
+            f"Unsupported triage mode: {triage_mode!r}; valid choices are "
+            f"{', '.join(repr(m) for m in TRIAGE_MODES_SORTED)} (mock, adapter, real)."
+        )
+    return mode
+
+
+def warn_if_mock_triage(triage_mode: Any, *, surface: str = "pipeline") -> dict[str, Any]:
+    """Emit the shared loud mock warning; return a structured marker."""
+    mode = validate_triage_mode(triage_mode)
+    if mode != "mock":
+        return {"triage_mode": mode, "mock_warning": None}
+    _log.warning("%s [surface=%s]", MOCK_TRIAGE_WARNING, surface)
+    return {"triage_mode": mode, "mock_warning": MOCK_TRIAGE_WARNING}
+
 
 def _repo_root() -> Path:
     return Path(__file__).resolve().parent.parent
@@ -277,6 +308,7 @@ class PipelineConfig:
     launcher: str = "pipeline"
 
     def __post_init__(self) -> None:
+        validate_triage_mode(self.triage_mode)
         if self.entry_stage not in ("cog1", "cog2", "cog3", "cog4", "cog5", "cog6"):
             raise ValueError(f"Invalid entry_stage: {self.entry_stage!r}")
         if self.stop_after not in ("cog1", "cog2", "cog3", "cog4", "cog5", "cog6"):
@@ -311,6 +343,9 @@ class PipelineSummary:
     plugin_version: str = ""
     offline: bool = True
     triage_mode: str = "real"
+    mock_warning: str | None = None
+    triage_mode_fallback_reason: str | None = None
+    contracts_digest: str = ""
     stop_after: str = "cog6"
     auto_submitted: bool = False
     stages: dict[str, dict[str, Any]] = field(default_factory=dict)
@@ -883,10 +918,12 @@ def stamp_survivor_provenance(
     out: list[dict[str, Any]] = []
     for rec in records:
         row = dict(rec)
-        row.setdefault("triage_mode", triage_mode)
-        row.setdefault("engine_set", list(engine_set))
-        row.setdefault("config_fingerprint", config_fingerprint)
-        row.setdefault("reachability_evaluated", evaluated)
+        # Stamp the mode that actually executed this run, not an
+        # adapter-supplied claim, so fallback-to-mock cannot read as real.
+        row["triage_mode"] = triage_mode
+        row["engine_set"] = list(engine_set)
+        row["config_fingerprint"] = config_fingerprint
+        row["reachability_evaluated"] = evaluated
         out.append(row)
     return out
 
@@ -1393,9 +1430,8 @@ def _run_pipeline(config: PipelineConfig, storage: StorageContext) -> PipelineSu
             raise ValueError("One of --plugin-zip or --plugin-dir is required.")
         if config.plugin_zip is not None and config.plugin_dir is not None:
             raise ValueError("Specify only one of --plugin-zip or --plugin-dir.")
-    if config.triage_mode not in ("mock", "adapter", "real"):
-        raise ValueError(
-            f"Unsupported triage mode: {config.triage_mode!r}; use 'mock', 'real', or 'adapter'.")
+    _executed_triage_mode = validate_triage_mode(config.triage_mode)
+    _mock_marker = warn_if_mock_triage(_executed_triage_mode, surface="run_pipeline")
     if config.triage_mode == "adapter" and config.triage_adapter is None:
         raise ValueError("triage_mode='adapter' requires triage_adapter hook.")
     # Report §2.1: fail fast before plugin 1 if a requested engine binary is missing.
@@ -1448,7 +1484,8 @@ def _run_pipeline(config: PipelineConfig, storage: StorageContext) -> PipelineSu
     _stage_ends: dict = {}
     summary = PipelineSummary(
         offline=config.offline,
-        triage_mode=config.triage_mode,
+        triage_mode=_executed_triage_mode,
+        mock_warning=_mock_marker.get("mock_warning"),
         stop_after=config.stop_after,
         entry_stage=config.entry_stage,
         launcher=config.launcher,
@@ -1492,7 +1529,8 @@ def _run_pipeline(config: PipelineConfig, storage: StorageContext) -> PipelineSu
 
     run_state.manifest["execution"].update(
         launcher=config.launcher,
-        triage_mode=config.triage_mode,
+        triage_mode=_executed_triage_mode,
+        mock_warning=_mock_marker.get("mock_warning"),
         run_psalm=config.run_psalm,
         run_opengrep=config.run_opengrep,
         run_phpstan=config.run_phpstan,
@@ -2384,7 +2422,7 @@ def _run_pipeline(config: PipelineConfig, storage: StorageContext) -> PipelineSu
             )
             if config.triage_adapter is not None:
                 adapter = config.triage_adapter
-            elif config.triage_mode == "real":
+            elif _executed_triage_mode == "real":
                 adapter = RealTriageAdapter(
                     eligibility=decision_payload,
                     dedupe_checker=DedupeChecker.from_caches(
@@ -2398,11 +2436,9 @@ def _run_pipeline(config: PipelineConfig, storage: StorageContext) -> PipelineSu
                     require_dedupe=True,
                 )
             else:
-                _log.warning(
-                    "TRIAGE MODE MOCK IN EFFECT: DeterministicMockAdapter pattern "
-                    "matching only — reachability NOT evaluated; survivors are "
-                    "MOCK_UNVERIFIED review-only rows, never findings. "
-                    "Use triage_mode='real' for reachability-backed triage.")
+                # Only reachable when _executed_triage_mode == "mock":
+                # no adapter hook was supplied and real mode was not chosen.
+                warn_if_mock_triage(_executed_triage_mode, surface="cog5_adapter_selection")
                 adapter = DeterministicMockAdapter()
             loop = Cog5Loop(
                 primitives=primitives,
@@ -2411,6 +2447,10 @@ def _run_pipeline(config: PipelineConfig, storage: StorageContext) -> PipelineSu
                 graph_port=graph_port,
             )
             cog5_result = loop.run()
+            _cdh = str(getattr(cog5_result, "contracts_digest_hash", "") or "")
+            if _cdh:
+                summary.contracts_digest = _cdh
+                run_state.manifest.setdefault("execution", {})["contracts_digest"] = _cdh
             # Report §1/§3: stamp provenance; verified-only reaches Cog 6.
             # Mock rows go to survivors.mock.jsonl AND review_queue — never dropped silently,
             # never presented as findings.
@@ -2418,7 +2458,7 @@ def _run_pipeline(config: PipelineConfig, storage: StorageContext) -> PipelineSu
             _engine_set = [n for n, s in _engines.items() if s["found"]]
             _fp = str(getattr(cog4_summary, "cache_fingerprint", "") or _pipeline_config_hash(config))
             cog5_result.survivor_records = stamp_survivor_provenance(
-                cog5_result.survivor_records, triage_mode=config.triage_mode,
+                cog5_result.survivor_records, triage_mode=_executed_triage_mode,
                 config_fingerprint=_fp, engine_set=_engine_set)
             # Item 6: Cog7 dynamic feedback (labels/closure) promotes/demotes
             # Cog5 survivors before they reach Cog6. Refuted rows park in review.
@@ -2438,7 +2478,7 @@ def _run_pipeline(config: PipelineConfig, storage: StorageContext) -> PipelineSu
                 _log.warning(
                     "TRIAGE ENGINE IN EFFECT: %s (mock/pattern triage; reachability NOT evaluated; "
                     "%d survivor(s) routed to review_queue as MOCK_UNVERIFIED, never findings)",
-                    config.triage_mode, len(mock_records))
+                    _executed_triage_mode, len(mock_records))
             for _m in mock_records:
                 cog5_result.review_records.append({
                     "path_id": str(_m.get("path_id") or ""),
@@ -2483,7 +2523,8 @@ def _run_pipeline(config: PipelineConfig, storage: StorageContext) -> PipelineSu
         _kills = dict(getattr(cog4_summary, "kills_by_gate", {}) or {})
         _total_kills = sum(int(v) for v in _kills.values()) or 1
         summary.counts["run_quality"] = {
-            "triage_mode": config.triage_mode,
+            "triage_mode": _executed_triage_mode,
+            "mock_warning": _mock_marker.get("mock_warning"),
             "cog4_total_candidates": int(getattr(cog4_summary, "total_candidates", 0) or 0),
             "cog4_open": int(getattr(cog4_summary, "open_count", 0) or 0),
             "cog4_killed": int(getattr(cog4_summary, "killed_count", 0) or 0),

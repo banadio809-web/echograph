@@ -532,27 +532,6 @@ class Cog5Primitives:
             self.conn.commit()
 
     # ------------------------------------------------------------------
-    # Primitive 2b: query_data_flow(symbol_fqname)
-    # ------------------------------------------------------------------
-    def query_data_flow(self, symbol_fqname: str) -> list[dict[str, Any]]:
-        """Retrieve intra-procedural data flow edges for a given function/method."""
-        # Note: We need code_graph.db for this, but Cog 5 usually only has agent.db.
-        # However, Cog 5's RealTriageAdapter often has access to the full context.
-        # For simplicity in this 'superpower' update, I'll assume agent.db 
-        # has been seeded with data flow edges if available.
-        
-        rows = self.conn.execute(
-            """
-            SELECT df.* FROM data_flow_edges df
-            JOIN symbols s ON s.symbol_id = df.symbol_id
-            WHERE s.fqname = ?
-            """,
-            (symbol_fqname,)
-        ).fetchall()
-        
-        return [dict(r) for r in rows]
-
-    # ------------------------------------------------------------------
     # Primitive 3: register_symbol(fqname, role, evidence_line, confidence)
     # ------------------------------------------------------------------
     def register_symbol(
