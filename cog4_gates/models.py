@@ -256,6 +256,10 @@ class PipelineSummary:
     graph_facts_count: int = 0
     guard_proof_count: int = 0
     guard_proof_dominating_count: int = 0
+    taint_proof_attach_count: int = 0
+    taint_regex_fallback_count: int = 0
+    escaping_proof_attach_count: int = 0
+    ssrf_gate: str = "off(evidence-only)"
     external_tool_versions: dict[str, str] = field(default_factory=dict)
     raw_analyzer_reports: dict[str, dict[str, Any]] = field(default_factory=dict)
     receipt_schema_version: str = "0.0"

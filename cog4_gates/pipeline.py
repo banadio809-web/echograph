@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import hashlib
+import os
 import re
 import shutil
 import sqlite3
@@ -93,6 +94,85 @@ def _ssrf_gate_on() -> bool:
         return False
 
 
+_FINGERPRINT_SCHEMA_VERSION = "cog4-fingerprint-v2"
+
+# Canonical (module, flag_env) pairs for every flag-gated module whose
+# toggle can change Cog4 decisions. Derived from the registry in
+# wp_audit_harness/scan_modes.py:KNOWN_ENV_FLAGS (cog4 + cog3 groups)
+# plus WP_AUDIT_ACTIVE_LEARNING_TRIAGE_SLICE, which is registered but
+# consumed outside Cog4 (triage); it is included so no registered cog4
+# or cog3-input toggle can flip without invalidating the fingerprint.
+# NOTE: keep this list in sync by preferring feature_enabled() of the
+# owning module over raw env reads -- modules disagree on polarity
+# (default-on opt-outs vs default-off opt-ins), so env-derived values
+# would lie for the default-on planes.
+_FINGERPRINT_FLAG_MODULES: tuple[tuple[str, str], ...] = (
+    (".guard_prover", "WP_AUDIT_GUARD_DOMINANCE_PROVER"),
+    (".taint_map", "WP_AUDIT_TAINT_MAP_TRIE"),
+    (".escaping_state", "WP_AUDIT_ESCAPING_STATE"),
+    (".ssrf_gate", "WP_AUDIT_SSRF_GATE"),
+    (".privilege_crossing", "WP_AUDIT_PRIVILEGE_CROSSING"),
+    (".mass_assignment", "WP_AUDIT_MASS_ASSIGNMENT_KEY_CONTROL"),
+    (".sql_context", "WP_AUDIT_SQL_QUERY_CONTEXT_SOLVER"),
+    (".value_domain", "WP_AUDIT_SANITIZER_CONTEXT_VALUE_DOMAIN"),
+    (".type_juggling", "WP_AUDIT_TYPE_JUGGLING_ORACLE"),
+    (".template_engine", "WP_AUDIT_TEMPLATE_ENGINE"),
+    (".artifact_ledger", "WP_AUDIT_ARTIFACT_LEDGER"),
+    (".ecosystem_feed", "WP_AUDIT_ECOSYSTEM_FEED"),
+    (".nonce_exposure", "WP_AUDIT_NONCE_EXPOSURE_GRAPH"),
+    (".file_model", "WP_AUDIT_UPLOAD_EXECUTABILITY_PATH_MODEL"),
+    (".duckdb_layer", "WP_AUDIT_DUCKDB"),
+    (".duckdb_layer", "WP_AUDIT_MOTHERDUCK"),
+    (".duckdb_layer", "WP_AUDIT_DUCKDB_PARQUET"),
+    ("cog3_graph.actor_lattice", "WP_AUDIT_ACTOR_LATTICE_REGISTRATION_SOLVER"),
+    ("cog3_graph.summaries", "WP_AUDIT_HOOK_MEDIATED_SUMMARIES"),
+    ("cog3_graph.state_flow", "WP_AUDIT_SECOND_ORDER_STATE_FLOW"),
+    ("wp_audit_harness.triage", "WP_AUDIT_ACTIVE_LEARNING_TRIAGE_SLICE"),
+)
+
+
+def _env_truthy(flag: str) -> str:
+    """Canonical on/off for flags read directly from the environment."""
+    return "1" if os.environ.get(flag, "").strip().lower() in {"1", "true", "yes", "on"} else "0"
+
+
+def _feature_flag_components() -> dict[str, str]:
+    """Fingerprint components for every Cog4/Cog3-input engine toggle.
+
+    Each entry is '<FLAG_ENV>_enabled' -> '1'/'0', resolved through the
+    owning module's feature_enabled() (correct default polarity per
+    module), with a fallback to that module's extra helpers:
+    duckdb_layer's motherduck/parquet accessors. Flags without a
+    feature_enabled() (zip-stream AST cache, AST cache dir) are read
+    from the environment / path directly. Toggling any of these thus
+    changes the fingerprint and reopens cached decisions.
+    """
+    import importlib
+
+    components: dict[str, str] = {"fingerprint_schema_version": _FINGERPRINT_SCHEMA_VERSION}
+    for module_name, flag_env in _FINGERPRINT_FLAG_MODULES:
+        try:
+            module = importlib.import_module(module_name, package=__package__)
+            getter = getattr(module, "feature_enabled", None)
+            if callable(getter):
+                if flag_env.endswith("MOTHERDUCK"):
+                    value = "1" if module.motherduck_enabled() else "0"
+                elif flag_env.endswith("PARQUET"):
+                    value = "1" if module.parquet_enabled() else "0"
+                else:
+                    value = "1" if getter() else "0"
+            else:
+                value = _env_truthy(flag_env)
+        except Exception:  # noqa: BLE001 - a missing optional plane must not break fingerprinting
+            value = _env_truthy(flag_env)
+        components[f"{flag_env}_enabled"] = value
+    # Cog3 input flags without a feature_enabled() accessor.
+    for _extra in ("WP_AUDIT_ZIP_STREAM_SIEVE_AST_CACHE", "WP_AUDIT_AST_CACHE_DIR"):
+        components[_extra + "_enabled"] = _env_truthy(_extra)
+    return components
+
+
+
 def _fingerprint_components(
     eligibility_path: Path,
     *,
@@ -138,12 +218,7 @@ def _fingerprint_components(
         "echograph_frontier_sha256": _hash_file(root / "wp_audit_harness" / "echograph" / "frontier.py"),
         "echograph_scope_sha256": _hash_file(root / "wp_audit_harness" / "echograph" / "scope.py"),
         "guard_prover_tree_sha256": _hash_tree(gate_root / "guard_prover"),
-        "guard_prover_enabled": "1" if _guard_prover_on() else "0",
-        "taint_map_enabled": "1" if _taint_map_on() else "0",
-        "escaping_state_enabled": "1" if _escaping_state_on() else "0",
-        # G10 SSRF kill gate: toggling WP_AUDIT_SSRF_GATE must invalidate
-        # cached candidate decisions, like the other feature flags above.
-        "ssrf_gate_enabled": "1" if _ssrf_gate_on() else "0",
+        **_feature_flag_components(),
         "pattern_policies_sha256": _hash_file(root / "policies" / "echograph" / "pattern_policies.json"),
         "taint_lattice_policy_sha256": _hash_file(root / "policies" / "echograph" / "taint_lattice.json"),
         "php_worker_source_sha256": _hash_file(root / "php_worker" / "worker.php"),
@@ -845,66 +920,162 @@ def run_cog4_pipeline(
                         )
                 conn.commit()
 
-        # Taint-map trie + escaping-state kill path (item 2 policy plane):
-        # both planes are default-on (env vars are explicit opt-outs).
+        # S3: taint-map trie + escaping-state kill path (item 2 policy plane).
+        # Proofs are built by walking Cog3 graph facts (and the guard-prover
+        # proof attached above) into a real TaintMap trie; the old regex-only
+        # attachment is kept ONLY as a labelled fallback when no graph facts
+        # are available, and G3T cannot kill on fallback provenance.
+        # Escaping credit is granted context-specifically via value_domain
+        # (sanitize_* / esc_* cover only their declared sink contexts) or by
+        # a dominating guard proof -- never blanket credit.
+        # Both planes are default-on (env vars are explicit opt-outs) except
+        # the value-domain plane, which is opt-in (dormant otherwise).
         # Attach positive safe proofs to metadata BEFORE evaluate_all_gates;
         # G3T kills only on a proven-safe proof -- unknown state never clears
         # taint. Metadata is persisted so the kill is receipted/replayable.
         taint_attach_count = 0
+        taint_regex_fallback_count = 0
         escaping_attach_count = 0
         try:
-            from .taint_map import feature_enabled as _tm_enabled
+            from .taint_map import TaintMap as _TaintMap
             from .taint_map import detect_key_injection as _tm_detect
+            from .taint_map import feature_enabled as _tm_enabled
         except Exception:  # noqa: BLE001 - taint plane is optional evidence
             _tm_enabled = lambda: False  # type: ignore[assignment]
             _tm_detect = None  # type: ignore[assignment]
+            _TaintMap = None  # type: ignore[assignment]
         try:
-            from .escaping_state import feature_enabled as _es_enabled
             from .escaping_state import detect_wp_unslash_preservation as _es_detect
+            from .escaping_state import feature_enabled as _es_enabled
         except Exception:  # noqa: BLE001 - escaping plane is optional evidence
             _es_enabled = lambda: False  # type: ignore[assignment]
             _es_detect = None  # type: ignore[assignment]
+        try:
+            from .value_domain import feature_enabled as _vd_enabled
+            from .value_domain import sanitizer_effect as _sanitizer_effect
+        except Exception:  # noqa: BLE001 - value-domain plane is optional evidence
+            _vd_enabled = lambda: False  # type: ignore[assignment]
+            _sanitizer_effect = None  # type: ignore[assignment]
         _tm_on = bool(_tm_enabled()) if _tm_detect is not None else False
         _es_on = bool(_es_enabled()) if _es_detect is not None else False
+        _vd_on = bool(_vd_enabled()) if _sanitizer_effect is not None else False
         if _tm_on or _es_on:
             import re as _re
             _OPT_SINK_RE = _re.compile(r"\b(update_(?:site_)?option|update_(?:post_|user_|term_)?meta|add_(?:site_)?option|set_(?:site_)?transient)\s*\(")
             _REQ_RE = _re.compile(r"\$_(?:GET|POST|REQUEST|COOKIE|FILES)|php://input")
             _UNSLASH_RE = _re.compile(r"\b(?:wp_unslash|stripslashes)\s*\(")
             _CALL_RE = _re.compile(r"\b(wp_unslash|stripslashes|esc_sql|absint|intval|sanitize_\w+)\s*\(")
+            _ESC_CALL_RE = _re.compile(r"\b(esc_html|esc_attr|esc_js|esc_url|esc_sql|wp_kses(?:_post)?|sanitize_\w+)\s*\(")
             for cand in open_candidates:
                 try:
                     _text = cand.context or cand.snippet or ""
                     _line = cand.snippet or cand.sink_node or ""
-                    if _tm_on:
+                    _graph_facts = cand.metadata.get("graph_facts") or []
+                    _has_graph_facts = bool(_graph_facts)
+                    if _tm_on and _TaintMap is not None:
+                        _trie = _TaintMap()
+                        for _fact in _graph_facts:
+                            _ft = str(_fact.get("fact_type") or "")
+                            _obj = str(_fact.get("object") or "")
+                            _subj = str(_fact.get("subject") or "")
+                            if _ft == "request_source":
+                                _trie.set(_obj or _subj or "*", mask=0x400, source=_obj or _subj)
                         _m = _OPT_SINK_RE.search(_line) or _OPT_SINK_RE.search(_text)
                         if _m:
                             _args = _line[_line.find("(") + 1:] if "(" in _line else _text[_m.end():]
                             _first = _args.split(",", 1)[0] if "," in _args else _args
+                            _rest = _args.split(",", 1)[1] if "," in _args else ""
                             _req_line = bool(_REQ_RE.search(_line))
-                            _key_tainted = bool(_REQ_RE.search(_first)) or (_req_line and bool(_re.search(r"\$\w+", _first)))
-                            _val_tainted = _req_line
-                            _rec = _tm_detect(cand.id, _m.group(1), 0x400 if _key_tainted else 0, 0x400 if _val_tainted else 0)
+                            if _has_graph_facts:
+                                # Walk window assignments into the trie: a var
+                                # assigned from a request source (or from an
+                                # already-tainted var, incl. concatenation)
+                                # is tainted; query the trie per sink-arg token.
+                                _tainted: set[str] = set()
+                                for _fact in _graph_facts:
+                                    if str(_fact.get("fact_type") or "") == "request_source":
+                                        for _tok in _re.findall(r"\$\w+", str(_fact.get("object") or "") + " " + str(_fact.get("subject") or "")):
+                                            _tainted.add(_tok)
+                                for _assign in _re.finditer(r"(\$\w+)\s*=\s*([^;\n]+)", _text or ""):
+                                    _rhs = _assign.group(2)
+                                    if _REQ_RE.search(_rhs) or any(_t in _rhs for _t in _tainted):
+                                        _tainted.add(_assign.group(1))
+                                for _tv in _tainted:
+                                    _trie.set(_tv, mask=0x400, source=_tv)
+                                def _trie_mask(_expr: str) -> int:
+                                    _mask = 0
+                                    if _REQ_RE.search(_expr):
+                                        _mask |= 0x400
+                                    for _tok in _re.findall(r"\$\w+", _expr):
+                                        _hit = _trie.get(_tok)
+                                        if _hit:
+                                            _mask |= int(_hit.get("mask") or 0)
+                                    return _mask
+                                _key_mask = _trie_mask(_first)
+                                _val_mask = _trie_mask(_rest)
+                                _prov = "cog4_taint_map"
+                            else:
+                                _key_tainted = bool(_REQ_RE.search(_first)) or (_req_line and bool(_re.search(r"\$\w+", _first)))
+                                _key_mask = 0x400 if _key_tainted else 0
+                                _val_mask = 0x400 if _req_line else 0
+                                _prov = "cog4_taint_map_regex_fallback"
+                            _rec = _tm_detect(cand.id, _m.group(1), _key_mask, _val_mask)
                             if _rec.get("verdict") == "killed":
                                 cand.metadata["taint_map_proof"] = {
                                     "candidate_id": cand.id,
                                     "option_sink": _m.group(1),
-                                    "key_taint_mask": 0,
-                                    "value_taint_mask": 0,
-                                    "key_vulnerable": False,
-                                    "value_vulnerable": False,
+                                    "key_taint_mask": _key_mask,
+                                    "value_taint_mask": _val_mask,
+                                    "key_vulnerable": _key_mask > 0,
+                                    "value_vulnerable": _val_mask > 0,
                                     "verdict": "proven_untainted",
-                                    "provenance": "cog4_taint_map",
+                                    "provenance": _prov,
                                     "receipt": _rec.get("receipt", ""),
                                 }
                                 taint_attach_count += 1
+                                if _prov.endswith("regex_fallback"):
+                                    taint_regex_fallback_count += 1
                     if _es_on:
                         _window = (_text + "\n" + _line) if _text else _line
-                        if _UNSLASH_RE.search(_window):
+                        _credit_reason = ""
+                        _credit_calls: list[str] = []
+                        # (a) Dominating guard proof grants escaping credit.
+                        _gp = cand.metadata.get("guard_proof")
+                        if isinstance(_gp, dict) and _gp.get("verdict") == "dominating_guard" and _gp.get("decision") == "kill" and _gp.get("dominating_guards"):
+                            _credit_reason = "guard_prover_dominating_guard"
+                        # (b) value_domain: sanitizer covers the sink context.
+                        _sink_ctx = ""
+                        _cls = (cand.class_id or "").lower()
+                        _sink_l = (_line or "").lower() + " " + (cand.sink_node or "").lower() + " " + _cls
+                        if "sql" in _sink_l or "query" in _sink_l or "wpdb" in _sink_l:
+                            _sink_ctx = "sql_value"
+                        elif "xss" in _cls or "echo" in _sink_l or "print" in _sink_l:
+                            _sink_ctx = "html_body"
+                        elif "upload" in _sink_l or "file" in _cls or "path" in _sink_l or "include" in _sink_l:
+                            _sink_ctx = "path"
+                        elif "option" in _sink_l or "meta" in _sink_l:
+                            _sink_ctx = "option_key"
+                        elif "header" in _sink_l:
+                            _sink_ctx = "header"
+                        if _vd_on and _sanitizer_effect is not None and _sink_ctx:
+                            _credit_calls = _ESC_CALL_RE.findall(_window)
+                            if not _credit_reason:
+                                for _fn in _credit_calls:
+                                    if _sanitizer_effect(_fn, _sink_ctx).get("effect") == "effective":
+                                        _credit_reason = f"sanitizer_context:{_fn}->{_sink_ctx}"
+                                        break
+                        _unslash = bool(_UNSLASH_RE.search(_window))
+                        if (_unslash or _credit_reason) and _es_detect is not None:
                             _calls = _CALL_RE.findall(_window)
+                            if _credit_calls and _credit_reason.startswith("sanitizer_context:"):
+                                _fn = _credit_reason.split(":", 1)[1].split("->")[0]
+                                if _fn not in _calls:
+                                    _calls.append(_fn)
                             _var_m = _re.search(r"\$(\w+)", _line) or _re.search(r"wp_unslash\s*\(\s*\$(\w+)", _window)
                             _variable = "$" + _var_m.group(1) if _var_m else "$input"
                             _mask = 0xFFFF if _REQ_RE.search(_window) else 0
+                            if _credit_reason == "guard_prover_dominating_guard":
+                                _calls = list(_calls) + ["esc_sql"]
                             _erec = _es_detect(cand.id, _variable, _mask, _calls, sink=(_line.strip()[:120] or cand.sink_node))
                             if _erec.get("verdict") == "killed":
                                 cand.metadata["escaping_state_proof"] = {
@@ -914,11 +1085,12 @@ def run_cog4_pipeline(
                                     "verdict": "proven_safe",
                                     "provenance": "cog4_escaping_state",
                                     "receipt": _erec.get("receipt", ""),
+                                    "credit_reason": _credit_reason or "unslash_sanitizer",
                                 }
                                 escaping_attach_count += 1
                 except Exception:  # noqa: BLE001 - never break the kill path
                     continue
-            if taint_attach_count or escaping_attach_count:
+            if taint_attach_count or escaping_attach_count or taint_regex_fallback_count:
                 for cand in open_candidates:
                     if "taint_map_proof" in cand.metadata or "escaping_state_proof" in cand.metadata:
                         conn.execute(
@@ -1011,6 +1183,8 @@ def run_cog4_pipeline(
                 "incomplete_reasons": list(php_worker_result.warnings)[:5],
                 "stderr_excerpt": (php_worker_result.warnings[0][:500] if php_worker_result.warnings else ""),
             }
+        coverage_details["ssrf_gate"] = "on" if _ssrf_gate_on() else "off(evidence-only)"
+        coverage_details["taint_proofs"] = {"attached": taint_attach_count, "regex_fallback": taint_regex_fallback_count}
         coverage_details["gate_receipts"] = {
             "schema_version": RECEIPT_SCHEMA_VERSION,
             "chain_status": chain.status,
@@ -1057,6 +1231,10 @@ def run_cog4_pipeline(
             graph_facts_count=graph_facts_count,
             guard_proof_count=guard_proof_count,
             guard_proof_dominating_count=guard_proof_dominating,
+            taint_proof_attach_count=taint_attach_count,
+            taint_regex_fallback_count=taint_regex_fallback_count,
+            escaping_proof_attach_count=escaping_attach_count,
+            ssrf_gate=("on" if _ssrf_gate_on() else "off(evidence-only)"),
             external_tool_versions=tool_versions,
             raw_analyzer_reports=raw_analyzer_reports,
             receipt_schema_version=RECEIPT_SCHEMA_VERSION,

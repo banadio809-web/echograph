@@ -617,6 +617,10 @@ def _capability_guard_dominates(candidate: CandidatePath) -> bool:
     return _condition_dominates_sink(candidate, _capability_condition)
 
 
+_TAINT_PROOF_PROVENANCE = frozenset({"cog4_taint_map"})
+_ESCAPE_PROOF_PROVENANCE = frozenset({"cog4_escaping_state"})
+
+
 def _taint_map_kill_proof(candidate: CandidatePath) -> dict:
     """Positive taint-trie proof attached by the Cog4 pipeline.
 
@@ -629,7 +633,9 @@ def _taint_map_kill_proof(candidate: CandidatePath) -> dict:
         return {}
     if proof.get("verdict") != "proven_untainted":
         return {}
-    if proof.get("provenance") != "cog4_taint_map":
+    # Allowlist: regex-fallback proofs (cog4_taint_map_regex_fallback) and
+    # any other provenance must never kill.
+    if proof.get("provenance") not in _TAINT_PROOF_PROVENANCE:
         return {}
     if proof.get("key_taint_mask") != 0 or proof.get("value_taint_mask") != 0:
         return {}
@@ -652,7 +658,7 @@ def _escaping_state_kill_proof(candidate: CandidatePath) -> dict:
         return {}
     if proof.get("verdict") != "proven_safe":
         return {}
-    if proof.get("provenance") != "cog4_escaping_state":
+    if proof.get("provenance") not in _ESCAPE_PROOF_PROVENANCE:
         return {}
     try:
         remaining = int(proof.get("effective_mask"))
@@ -675,8 +681,10 @@ def gate_g3t_taint_and_escape(candidate: CandidatePath) -> GateDecision:
     """
     taint_proof = _taint_map_kill_proof(candidate)
     escape_proof = _escaping_state_kill_proof(candidate)
-    has_taint = candidate.metadata.get("taint_map_proof") is not None
-    has_escape = candidate.metadata.get("escaping_state_proof") is not None
+    _tp = candidate.metadata.get("taint_map_proof")
+    _ep = candidate.metadata.get("escaping_state_proof")
+    has_taint = isinstance(_tp, dict) and _tp.get("provenance") in _TAINT_PROOF_PROVENANCE
+    has_escape = isinstance(_ep, dict) and _ep.get("provenance") in _ESCAPE_PROOF_PROVENANCE
     # When both planes ran, they must agree: one safe proof plus one
     # non-safe proof never kills.
     if has_taint and has_escape and (bool(taint_proof) != bool(escape_proof)):
