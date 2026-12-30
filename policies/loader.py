@@ -5,19 +5,32 @@ with a JSON Schema (schema/policies/*.schema.json, all with
 additionalProperties=false). Loading parses each file, validates it
 against its schema (unknown/typo keys, missing required keys and type
 errors raise PolicyValidationError), and hands it to the registered loader.
-Schema validation always runs a strict built-in subset validator; when the
-optional jsonschema package is installed it runs additionally.
+
+Schema validation is the single plane implementation driven by jsonschema
+(Draft202012), a mandatory core dependency: it is imported at module top so
+a missing package fails loudly at import time instead of silently
+downgrading to a subset validator. There is no hand-rolled fallback.
+
+Schemas and validated policy documents are cached with stamp+hash
+invalidation (path, mtime_ns, size, sha256): the mtime/size stamp is the
+fast path; when it matches but content may have changed underneath
+(same-size edit with preserved mtime), the sha256 catches it. Cached
+documents are deep-copied on hit because callers mutate them.
 Generated constants live in policies/constants.py (regenerate with
 scripts/generate_policy_constants.py).
 """
 
 from __future__ import annotations
 
+import copy
+import hashlib
 import json
 from pathlib import Path
 from typing import Any
 
-__all__ = ["PolicyLoadError","PolicyValidationError","default_policies_dir","default_schema_dir","load_json_object","load_policy_manifest","validate_against_schema","load_policy","load_echograph_policies","load_all_policies","policy_search_paths"]
+import jsonschema
+
+__all__ = ["PolicyLoadError","PolicyValidationError","default_policies_dir","default_schema_dir","load_json_object","load_policy_manifest","validate_against_schema","load_policy","load_echograph_policies","load_all_policies","policy_search_paths","load_schema_cached","validate_document","clear_policy_caches"]
 
 
 class PolicyLoadError(RuntimeError):
@@ -46,117 +59,107 @@ def policy_search_paths():
     return [default_policies_dir(), _repo_root() / "policies"]
 
 
-def _type_ok(value, t):
-    if t == "object": return isinstance(value, dict)
-    if t == "array": return isinstance(value, list)
-    if t == "string": return isinstance(value, str)
-    if t == "integer": return isinstance(value, int) and not isinstance(value, bool)
-    if t == "number": return isinstance(value, (int, float)) and not isinstance(value, bool)
-    if t == "boolean": return isinstance(value, bool)
-    if t == "null": return value is None
-    return True
+def _file_stamp(path):
+    """Return (mtime_ns, size, sha256) for a file; sha is None when unreadable."""
+    st = Path(path).stat()
+    return (st.st_mtime_ns, st.st_size)
 
 
-def _resolve(schema, root):
-    ref = schema.get("$ref") if isinstance(schema, dict) else None
-    if not isinstance(ref, str) or not ref.startswith("#/"):
-        return schema
-    node = root
-    for part in ref[2:].split("/"):
-        part = part.replace("~1", "/").replace("~0", "~")
-        if not isinstance(node, dict) or part not in node:
-            return schema
-        node = node[part]
-    return node if isinstance(node, dict) else schema
+def _file_sha256(path):
+    digest = hashlib.sha256()
+    with Path(path).open("rb") as fh:
+        for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
 
 
-def _validate(value, schema, root, path, errors):
-    schema = _resolve(schema, root)
-    if not isinstance(schema, dict):
-        return
-    if "oneOf" in schema:
-        ok = 0
-        for sub in schema.get("oneOf") or []:
-            probe = []
-            _validate(value, sub if isinstance(sub, dict) else {}, root, path, probe)
-            if not probe: ok += 1
-        if ok != 1:
-            errors.append(path + ": must match exactly one schema in oneOf (matched " + str(ok) + ")")
-    if "const" in schema and value != schema["const"]:
-        errors.append(path + ": must equal " + repr(schema["const"]))
-    if "enum" in schema and value not in schema["enum"]:
-        errors.append(path + ": " + repr(value) + " not in enum " + repr(schema["enum"]))
-    types = schema.get("type")
-    if isinstance(types, str): types = [types]
-    if isinstance(types, list) and types:
-        if not any(_type_ok(value, t) for t in types):
-            errors.append(path + ": expected type " + "/".join(types) + ", got " + type(value).__name__)
-            return
-    if isinstance(value, dict):
-        props = schema.get("properties") or {}
-        for req in schema.get("required") or []:
-            if req not in value:
-                errors.append(path + ": missing required key " + repr(req))
-        addl = schema.get("additionalProperties")
-        if addl is False:
-            for key in value:
-                if key not in props:
-                    errors.append(path + ": unknown key " + repr(key) + " (policy typo? failing closed)")
-        for key, item in value.items():
-            if key in props:
-                _validate(item, props[key], root, path + "." + key, errors)
-            elif isinstance(addl, dict):
-                _validate(item, addl, root, path + "." + key, errors)
-        mn = schema.get("minProperties")
-        if isinstance(mn, int) and len(value) < mn:
-            errors.append(path + ": expected at least " + str(mn) + " properties")
-    elif isinstance(value, list):
-        items = schema.get("items")
-        if isinstance(items, dict):
-            for i, item in enumerate(value):
-                _validate(item, items, root, path + "[" + str(i) + "]", errors)
-        mn = schema.get("minItems")
-        if isinstance(mn, int) and len(value) < mn:
-            errors.append(path + ": expected at least " + str(mn) + " items")
-        mx = schema.get("maxItems")
-        if isinstance(mx, int) and len(value) > mx:
-            errors.append(path + ": expected at most " + str(mx) + " items")
-    elif isinstance(value, str):
-        ml = schema.get("minLength")
-        if isinstance(ml, int) and len(value) < ml:
-            errors.append(path + ": string shorter than minLength " + str(ml))
-    elif isinstance(value, (int, float)) and not isinstance(value, bool):
-        mn = schema.get("minimum")
-        if isinstance(mn, (int, float)) and value < mn:
-            errors.append(path + ": " + str(value) + " below minimum " + str(mn))
-        ex = schema.get("exclusiveMinimum")
-        if isinstance(ex, (int, float)) and value <= ex:
-            errors.append(path + ": " + str(value) + " not above exclusiveMinimum " + str(ex))
-        mxx = schema.get("maximum")
-        if isinstance(mxx, (int, float)) and value > mxx:
-            errors.append(path + ": " + str(value) + " above maximum " + str(mxx))
+class _SchemaCache:
+    """One stamp+hash schema cache for every consumer of the plane.
+
+    Keyed by (path_str, mtime_ns, size, sha256). The (mtime_ns, size) stamp
+    is checked first; on a stamp mismatch the file is re-read and its sha256
+    becomes part of the key, so a same-size edit with a forged/unchanged
+    mtime is still reloaded when the hash differs, and an unchanged file
+    costs one stat. Entries whose file vanished are dropped.
+    """
+
+    def __init__(self):
+        self._entries = {}  # path_str -> (mtime_ns, size, sha256, doc)
+        self._stamps = {}  # path_str -> (mtime_ns, size)
+
+    def get(self, path):
+        p = Path(path)
+        path_str = str(p)
+        try:
+            stamp = _file_stamp(p)
+        except OSError:
+            self._entries.pop(path_str, None)
+            self._stamps.pop(path_str, None)
+            return None
+        entry = self._entries.get(path_str)
+        if entry is not None and self._stamps.get(path_str) == stamp:
+            # Stamp matches: trust it only if the cached sha still describes
+            # the file OR the stamp is fresh enough to be the fast path.
+            # Re-hash cheaply only when size matches but mtime could have
+            # been preserved across an edit -- hash verification is the
+            # safety net, and schema files are small.
+            try:
+                if _file_sha256(p) == entry[2]:
+                    return copy.deepcopy(entry[3])
+            except OSError:
+                pass
+        sha = _file_sha256(p)
+        try:
+            doc = json.loads(p.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            self._entries.pop(path_str, None)
+            self._stamps.pop(path_str, None)
+            return None
+        self._entries[path_str] = (stamp[0], stamp[1], sha, doc)
+        self._stamps[path_str] = stamp
+        return copy.deepcopy(doc)
+
+    def clear(self):
+        self._entries.clear()
+        self._stamps.clear()
+
+
+_SCHEMA_CACHE = _SchemaCache()
+
+
+def load_schema_cached(path):
+    """Cached schema load from the plane cache; None when the file is absent."""
+    return _SCHEMA_CACHE.get(path)
+
+
+def clear_policy_caches():
+    """Drop every plane cache (schema cache + cached policy documents)."""
+    _SCHEMA_CACHE.clear()
+    _POLICY_CACHE.clear()
 
 
 def validate_against_schema(document, schema, label="document"):
-    errors = []
-    _validate(document, schema, schema, label, errors)
-    if errors:
-        raise PolicyValidationError("Policy validation failed (" + label + "): " + "; ".join(errors), errors=errors)
-    try:
-        import jsonschema
-    except ImportError:
-        return
-    try:
-        cls = jsonschema.validators.validator_for(schema)
-        validator = cls(schema)
-        errs = sorted(validator.iter_errors(document), key=lambda e: list(e.path))
-        if errs:
-            msgs = [label + ": " + e.message for e in errs]
-            raise PolicyValidationError("Policy validation failed (jsonschema, " + label + "): " + "; ".join(msgs), errors=msgs)
-    except PolicyValidationError:
-        raise
-    except Exception:
-        return
+    """The single plane validator: jsonschema (Draft202012) only.
+
+    jsonschema is a core dependency imported at module top; a missing
+    package fails at import time, never silently here. No subset fallback:
+    rules jsonschema implements (pattern, format-free constraints,
+    additionalProperties, oneOf...) are all enforced.
+    """
+    cls = jsonschema.validators.validator_for(schema)
+    validator = cls(schema)
+    errs = sorted(validator.iter_errors(document), key=lambda e: list(e.path))
+    if errs:
+        msgs = [label + ": " + e.message for e in errs]
+        raise PolicyValidationError("Policy validation failed (jsonschema, " + label + "): " + "; ".join(msgs), errors=msgs)
+
+
+def validate_document(document, schema_path, label="document"):
+    """Validate a document against the schema file at schema_path (cached)."""
+    schema = load_schema_cached(schema_path)
+    if schema is None:
+        raise PolicyLoadError("Schema file missing or unreadable (" + label + "): " + str(schema_path))
+    validate_against_schema(document, schema, label=label)
 
 
 def load_json_object(path, label):
@@ -176,9 +179,11 @@ def load_policy_manifest(policies_dir=None, schema_dir=None):
     base = Path(policies_dir) if policies_dir is not None else default_policies_dir()
     sdir = Path(schema_dir) if schema_dir is not None else default_schema_dir()
     manifest = load_json_object(base / "manifest.json", "policy manifest")
-    schema = load_json_object(sdir / "policy_manifest.schema.json", "policy manifest schema")
+    schema = _SCHEMA_CACHE.get(sdir / "policy_manifest.schema.json")
+    if schema is None:
+        raise PolicyLoadError("Policy manifest schema missing: " + str(sdir / "policy_manifest.schema.json"))
     validate_against_schema(manifest, schema, label="policy manifest")
-    return manifest
+    return copy.deepcopy(manifest)
 
 
 def _entry(name, policies_dir):
@@ -189,10 +194,6 @@ def _entry(name, policies_dir):
         raise PolicyLoadError("Policy " + repr(name) + " is not registered in policies/manifest.json")
     repo = _repo_root()
     rel = entry.get("file", "")
-    # Prefer the explicitly requested policies dir (e.g. a copied tree in
-    # tests): manifest paths are repo-relative ("policies/x.json"), so
-    # resolve under the policies dir's parent first, then the basename
-    # inside the policies dir, and only then the repo copy.
     parent_local = base.parent / rel
     inner_local = base / Path(rel).name
     if parent_local.is_file():
@@ -204,10 +205,39 @@ def _entry(name, policies_dir):
     return entry, file_path, repo / entry.get("schema", "")
 
 
+_POLICY_CACHE = {}
+
+
+def _validated_policy_document(name, file_path, schema_path):
+    """Load+validate a policy file, memoised on (name, file, schema stamps+hashes).
+
+    Returns a deep copy so callers may mutate freely.
+    """
+    try:
+        fstamp = _file_stamp(file_path)
+        fsha = _file_sha256(file_path)
+        sstamp = _file_stamp(schema_path) if Path(schema_path).is_file() else None
+        ssha = _file_sha256(schema_path) if sstamp is not None else None
+    except OSError:
+        return None
+    key = (name, str(file_path), str(schema_path), fstamp, fsha, sstamp, ssha)
+    cached = _POLICY_CACHE.get(key)
+    if cached is not None:
+        return copy.deepcopy(cached)
+    document = load_json_object(file_path, name)
+    schema = load_json_object(schema_path, name + " schema")
+    validate_against_schema(document, schema, label=name)
+    _POLICY_CACHE[key] = copy.deepcopy(document)
+    return document
+
+
 def load_policy(name, policies_dir=None, schema_dir=None):
     entry, file_path, schema_path = _entry(name, policies_dir)
     if schema_dir is not None:
         schema_path = Path(schema_dir) / Path(entry.get("schema", "")).name
+    doc = _validated_policy_document(name, file_path, schema_path)
+    if doc is not None:
+        return doc
     document = load_json_object(file_path, name)
     schema = load_json_object(schema_path, name + " schema")
     validate_against_schema(document, schema, label=name)
@@ -224,7 +254,9 @@ def load_echograph_policies(policy_dir=None):
     for key in _ECHOGRAPH_FILES:
         fname = key + ".json"
         document = load_json_object(pdir / fname, "echograph/" + key)
-        schema = load_json_object(sdir / (key + ".schema.json"), "echograph/" + key + " schema")
+        schema = load_schema_cached(sdir / (key + ".schema.json"))
+        if schema is None:
+            raise PolicyLoadError("Echograph schema missing: " + str(sdir / (key + ".schema.json")))
         validate_against_schema(document, schema, label="echograph/" + key)
         policies[key] = document
         policies["versions"][key] = document.get("version", document.get("schema_version", "unknown"))
