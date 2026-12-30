@@ -183,6 +183,12 @@ class PipelineConfig:
     offline: bool = True
     triage_mode: str = "real"  # default: reachability-backed; mock is loud pattern-only
     prefer_php_bridge: bool = True
+    # Section 9 item 3: parser consolidation controls.
+    # require_php_bridge=True fails closed: Cog 3 raises instead of falling
+    # back when the canonical PHP bridge cannot parse a file.
+    require_php_bridge: bool = False
+    allow_python_fallback: bool = True
+    allow_tree_sitter_fallback: bool = False
     mvdp_index: Path | None = None
     own_bounty: bool = False
     program_policy: Path | None = None
@@ -294,6 +300,11 @@ class PipelineSummary:
     auto_submitted: bool = False
     stages: dict[str, dict[str, Any]] = field(default_factory=dict)
     counts: dict[str, Any] = field(default_factory=dict)
+    # Section 9 item 3: single degraded-fallback label for the whole run.
+    # True whenever Cog 3 produced results without a successful canonical
+    # PHP bridge parse. Mirrored into the run manifest coverage block.
+    degraded: bool = False
+    degraded_reasons: list[str] = field(default_factory=list)
     receipt_chain: dict[str, Any] = field(default_factory=dict)
     artifacts: dict[str, str] = field(default_factory=dict)
     run_id: str = ""
@@ -1715,6 +1726,9 @@ def _run_pipeline(config: PipelineConfig, storage: StorageContext) -> PipelineSu
         indexed_at=graph_port.created_at,
         receipt_dir=cog3_out,
         prefer_php_bridge=config.prefer_php_bridge,
+        allow_python_fallback=config.allow_python_fallback,
+        allow_tree_sitter_fallback=config.allow_tree_sitter_fallback,
+        require_php_bridge=config.require_php_bridge,
     )
     def run_cog3_operation():
         if config.cog3_timeout_seconds:
@@ -1787,12 +1801,14 @@ def _run_pipeline(config: PipelineConfig, storage: StorageContext) -> PipelineSu
             },
         },
         warnings=lambda result: (
-            [f"Cog 3 PHP bridge is {result.bridge_status}; Python fallback or partial parsing was used."]
-            if result.bridge_status in {"incomplete", "unavailable"}
+            ["DEGRADED: Cog 3 did not produce this result with the canonical PHP bridge "
+             f"(bridge_status={result.bridge_status}; reasons={getattr(result, 'degraded_reasons', [])}). "
+             "Python/tree-sitter fallback or partial parsing was used; see cog3_php_bridge coverage in the run manifest."]
+            if getattr(result, "degraded", False)
             else []
         ),
         status=lambda result: (
-            "incomplete" if result.bridge_status in {"incomplete", "unavailable"} else "succeeded"
+            "incomplete" if getattr(result, "degraded", False) else "succeeded"
         ),
     )
     run_state.update_metadata(
@@ -1806,6 +1822,10 @@ def _run_pipeline(config: PipelineConfig, storage: StorageContext) -> PipelineSu
         coverage={
             "cog3_php_bridge": {
                 "status": index_res.bridge_status,
+                "degraded": index_res.degraded,
+                "degraded_label": "degraded" if index_res.degraded else "canonical",
+                "degraded_reasons": index_res.degraded_reasons,
+                "degraded_files": index_res.degraded_files[:200],
                 "partial_files": index_res.bridge_partial_files,
                 "requests": index_res.bridge_requests,
                 "receipt_count": index_res.bridge_receipt_count,
@@ -1824,8 +1844,14 @@ def _run_pipeline(config: PipelineConfig, storage: StorageContext) -> PipelineSu
             "cog3_fingerprint_components": index_res.cache_fingerprint_components,
         }
     )
+    summary.degraded = index_res.degraded
+    summary.degraded_reasons = list(index_res.degraded_reasons)
     summary.stages["cog3"] = {
-        "status": "INCOMPLETE" if index_res.bridge_status in {"incomplete", "unavailable"} else "OK",
+        "status": "INCOMPLETE" if index_res.degraded else "OK",
+        "degraded": index_res.degraded,
+        "degraded_label": "degraded" if index_res.degraded else "canonical",
+        "degraded_reasons": index_res.degraded_reasons,
+        "degraded_files": index_res.degraded_files[:200],
         "engine": index_res.engine,
         "files_indexed": index_res.files_indexed,
         "symbols_count": index_res.symbols_count,
@@ -2717,12 +2743,14 @@ def execute_cog_stage(stage: str, run_dir: Path, arguments: dict[str, Any]) -> d
                 },
             },
             warnings=lambda item: (
-                [f"Cog 3 PHP bridge is {item.bridge_status}; Python fallback or partial parsing was used."]
-                if item.bridge_status in {"incomplete", "unavailable"}
+                ["DEGRADED: Cog 3 did not produce this result with the canonical PHP bridge "
+                 f"(bridge_status={item.bridge_status}; reasons={getattr(item, 'degraded_reasons', [])}). "
+                 "Python/tree-sitter fallback or partial parsing was used; see cog3_php_bridge coverage in the run manifest."]
+                if getattr(item, "degraded", False)
                 else []
             ),
             status=lambda item: (
-                "incomplete" if item.bridge_status in {"incomplete", "unavailable"} else "succeeded"
+                "incomplete" if getattr(item, "degraded", False) else "succeeded"
             ),
         )
         state.update_metadata(
@@ -2737,6 +2765,10 @@ def execute_cog_stage(stage: str, run_dir: Path, arguments: dict[str, Any]) -> d
             coverage={
                 "cog3_php_bridge": {
                     "status": result.bridge_status,
+                    "degraded": result.degraded,
+                    "degraded_label": "degraded" if result.degraded else "canonical",
+                    "degraded_reasons": result.degraded_reasons,
+                    "degraded_files": result.degraded_files[:200],
                     "partial_files": result.bridge_partial_files,
                     "requests": result.bridge_requests,
                     "receipt_count": result.bridge_receipt_count,
@@ -2766,6 +2798,9 @@ def execute_cog_stage(stage: str, run_dir: Path, arguments: dict[str, Any]) -> d
                 "semantic_facts": result.semantic_facts_count,
                 "php_bridge": {
                     "status": result.bridge_status,
+                    "degraded": result.degraded,
+                    "degraded_label": "degraded" if result.degraded else "canonical",
+                    "degraded_reasons": result.degraded_reasons,
                     "protocol_version": result.bridge_protocol_version,
                     "php_version": result.bridge_php_version,
                     "parser_version": result.bridge_parser_version,

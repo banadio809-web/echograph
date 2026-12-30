@@ -1,4 +1,14 @@
-"""PHP Code Property Graph (CPG) analyzer implementing Skoruppa et al. (2017) strategies.
+"""DEPRECATED duplicate (roadmap section 9 item 3) — use the Cog4 `cpg` engine.
+
+The adopted implementation is `cog4_gates/engines/cpg_scanner.py::scan_workspace_cpg`,
+wired into `cog4_gates/pipeline.py` behind `use_cpg` with receipted
+`engine_statuses["cpg"]` coverage. This module is kept only as a legacy
+shim: its `scan_workspace_cpg` delegates to the Cog4 engine, and its
+Skoruppa helper API (`trace_backward_flows`, `find_low_sources`,
+`resolve_unique_method_name`) remains for its unit tests. New code must
+not import this module for scanning.
+
+PHP Code Property Graph (CPG) analyzer implementing Skoruppa et al. (2017) strategies.
 
 References:
     Backes, Rieck, Skoruppa, Stock, Yamaguchi — "Efficient and Flexible Discovery
@@ -445,11 +455,6 @@ def resolve_unique_method_name(method_name: str, method_index: dict[str, list[in
     return None
 
 
-_EXCLUDED_DIRS = frozenset(
-    {"vendor", "freemius", "vendor_prefixed", "vendor-prefixed", "action-scheduler", "jetpack_vendor", "node_modules"}
-)
-
-
 def scan_workspace_cpg(
     workspace: Path,
     *,
@@ -457,27 +462,28 @@ def scan_workspace_cpg(
     vuln_classes: tuple[str, ...] | None = None,
     php_texts: dict[str, str] | None = None,
 ) -> list[FlowPath]:
-    """Run two-phase CPG backward taint traversal over PHP files in a workspace directory."""
-    files: dict[str, str] = {}
-    if php_texts is not None:
-        for rel, text in php_texts.items():
-            parts = rel.replace("\\", "/").split("/")
-            if any(part in _EXCLUDED_DIRS for part in parts[:-1]):
-                continue
-            if rel_files is not None and rel not in rel_files:
-                continue
-            files[rel] = text
-        return trace_backward_flows(files, vuln_classes=vuln_classes)
-    if rel_files is not None:
-        paths = [(rel, workspace / rel) for rel in rel_files]
-    else:
-        paths = []
-        for p in sorted(workspace.rglob("*.php")):
-            rel_parts = p.relative_to(workspace).parts
-            if any(part in _EXCLUDED_DIRS for part in rel_parts[:-1]):
-                continue
-            paths.append((str(p.relative_to(workspace)).replace("\\", "/"), p))
-    for rel, full in paths:
-        if full.is_file():
-            files[rel] = full.read_text(encoding="utf-8", errors="replace")
-    return trace_backward_flows(files, vuln_classes=vuln_classes)
+    """DEPRECATED duplicate entry point (item 3 dedupe).
+
+    Delegates to the adopted Cog4 engine so there is one CPG implementation
+    on the scanning path; kept only so legacy imports keep working. New code
+    must use cog4_gates.engines.cpg_scanner.scan_workspace_cpg.
+    """
+    from cog4_gates.engines.cpg_scanner import scan_workspace_cpg as _cog4_scan
+
+    _cands = _cog4_scan(
+        workspace,
+        eligible_classes=set(vuln_classes) if vuln_classes else None,
+        rel_files=rel_files,
+        php_texts=php_texts,
+    )
+    return [
+        FlowPath(
+            vuln_class=c.class_id,
+            sink_file=c.canonical_file,
+            sink_line=c.line,
+            sink_code=c.sink_node or "",
+            source_kind=c.source_node or "",
+            steps=[{"function": s} for s in (c.intermediates or [])] or [{"function": c.source_node or ""}],
+        )
+        for c in _cands
+    ]

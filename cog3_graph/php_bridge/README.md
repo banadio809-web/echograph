@@ -1,5 +1,7 @@
 # Cog 3 framed PHP parser bridge
 
+> **Canonical parser decision:** see [CANONICAL_PARSER.md](CANONICAL_PARSER.md). The bridge is the canonical PHP parser; fallbacks are opt-in and labelled `degraded`.
+
 Cog 3 starts `parse_plugin.php --worker` as a supervised subprocess and sends
 only source bytes plus a plugin identity and workspace-relative PHP path. The
 worker never receives an absolute plugin path and never includes or executes

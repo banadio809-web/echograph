@@ -82,7 +82,24 @@ def build_parser() -> argparse.ArgumentParser:
         "--no-php-bridge",
         action="store_true",
         help="Disable the nikic/php-parser PHP bridge; Cog 3 falls back to the "
-        "Python parser. Default: bridge enabled when PHP + vendor are present.",
+        "Python parser (run is labelled degraded). Default: bridge enabled when PHP + vendor are present.",
+    )
+    parser.add_argument(
+        "--require-php-bridge",
+        action="store_true",
+        help="Fail closed: refuse any Cog 3 file not parsed by the canonical PHP bridge "
+        "instead of falling back. Mutually exclusive with --no-php-bridge.",
+    )
+    parser.add_argument(
+        "--allow-tree-sitter-fallback",
+        action="store_true",
+        help="Opt in to the tree-sitter PHP fallback (syntax validation then Python "
+        "normalizer) when the bridge returns partial/error. Off by default.",
+    )
+    parser.add_argument(
+        "--no-python-fallback",
+        action="store_true",
+        help="Disable the Python fallback parser; without a bridge result Cog 3 fails closed.",
     )
     parser.add_argument(
         "--mvdp-index",
@@ -275,6 +292,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         offline=bool(args.offline),
         triage_mode=args.triage_mode,
         prefer_php_bridge=not bool(getattr(args, "no_php_bridge", False)),
+        require_php_bridge=bool(getattr(args, "require_php_bridge", False)),
+        allow_tree_sitter_fallback=bool(getattr(args, "allow_tree_sitter_fallback", False)),
+        allow_python_fallback=not bool(getattr(args, "no_python_fallback", False)),
         mvdp_index=args.mvdp_index,
         own_bounty=bool(args.own_bounty),
         program_policy=args.program_policy,
@@ -327,10 +347,14 @@ def main(argv: Sequence[str] | None = None) -> int:
             "for reachability-backed triage.",
             file=sys.stderr,
         )
+    if getattr(args, "require_php_bridge", False) and getattr(args, "no_php_bridge", False):
+        print("ERROR: --require-php-bridge and --no-php-bridge are mutually exclusive.", file=sys.stderr)
+        return 2
     if getattr(args, "no_php_bridge", False):
         print(
             "WARNING: PHP bridge disabled (--no-php-bridge); Cog 3 will use "
-            "the Python fallback parser instead of nikic/php-parser-5.",
+            "the Python fallback parser instead of nikic/php-parser-5. The run summary "
+            "and manifest will be labelled DEGRADED.",
             file=sys.stderr,
         )
 

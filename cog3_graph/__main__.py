@@ -39,7 +39,22 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--no-php-bridge",
         action="store_true",
-        help="Disable the nikic/php-parser PHP bridge; Cog 3 falls back to the Python parser.",
+        help="Disable the nikic/php-parser PHP bridge; Cog 3 falls back to the Python parser (run labelled degraded).",
+    )
+    parser.add_argument(
+        "--require-php-bridge",
+        action="store_true",
+        help="Fail closed: refuse any file not parsed by the canonical PHP bridge.",
+    )
+    parser.add_argument(
+        "--allow-tree-sitter-fallback",
+        action="store_true",
+        help="Opt in to the tree-sitter PHP fallback when the bridge returns partial/error. Off by default.",
+    )
+    parser.add_argument(
+        "--no-python-fallback",
+        action="store_true",
+        help="Disable the Python fallback parser; without a bridge result Cog 3 fails closed.",
     )
     parser.add_argument(
         "--incremental",
@@ -58,7 +73,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         db_path=args.db,
         stubs_dir=args.stubs_dir,
         prefer_php_bridge=not bool(getattr(args, "no_php_bridge", False)),
+        require_php_bridge=bool(getattr(args, "require_php_bridge", False)),
+        allow_tree_sitter_fallback=bool(getattr(args, "allow_tree_sitter_fallback", False)),
+        allow_python_fallback=not bool(getattr(args, "no_python_fallback", False)),
     )
+    if args.require_php_bridge and args.no_php_bridge:
+        raise SystemExit("--require-php-bridge and --no-php-bridge are mutually exclusive.")
     result = indexer.run(incremental=bool(args.incremental))
     print(json.dumps(asdict(result), indent=2))
     return 0
