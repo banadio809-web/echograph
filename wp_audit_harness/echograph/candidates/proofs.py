@@ -28,12 +28,12 @@ def _last_assignment(*args, **kwargs):
 
 
 def _reg_split_bool(expr, op):
-    from ._core import _reg_split_bool as _f
+    from .registration import _reg_split_bool as _f
     return _f(expr, op)
 
 
 def _reg_expr_never_true(expr):
-    from ._core import _reg_expr_never_true as _f
+    from .registration import _reg_expr_never_true as _f
     return _f(expr)
 
 

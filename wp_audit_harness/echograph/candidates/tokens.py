@@ -23,7 +23,7 @@ from .textutil import _split_top, match_delim, split_args, string_literal
 
 
 def _reg_split_bool(expr, op):
-    from ._core import _reg_split_bool as _f
+    from .registration import _reg_split_bool as _f
     return _f(expr, op)
 
 

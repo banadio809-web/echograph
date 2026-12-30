@@ -33,17 +33,17 @@ def _parse_call_expr(expr):
 
 
 def _reg_split_bool(expr, op):
-    from ._core import _reg_split_bool as _f
+    from .registration import _reg_split_bool as _f
     return _f(expr, op)
 
 
 def _reg_block_terminates(block):
-    from ._core import _reg_block_terminates as _f
+    from .registration import _reg_block_terminates as _f
     return _f(block)
 
 
 def _reg_depth(body, offset):
-    from ._core import _reg_depth as _f
+    from .registration import _reg_depth as _f
     return _f(body, offset)
 
 

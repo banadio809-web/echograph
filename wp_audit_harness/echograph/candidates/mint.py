@@ -29,17 +29,17 @@ from .textutil import (
 
 
 def _reg_enclosing(functions, file, offset):
-    from ._core import _reg_enclosing as _f
+    from .registration import _reg_enclosing as _f
     return _f(functions, file, offset)
 
 
 def _reg_gates_at_site(*args, **kwargs):
-    from ._core import _reg_gates_at_site as _f
+    from .registration import _reg_gates_at_site as _f
     return _f(*args, **kwargs)
 
 
 def _reg_call_sites(fn, functions, texts):
-    from ._core import _reg_call_sites as _f
+    from .registration import _reg_call_sites as _f
     return _f(fn, functions, texts)
 
 
