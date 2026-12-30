@@ -32,6 +32,9 @@ class _Result:
 
 
 def test_batch_skips_missing_zip_and_marks_processed(tmp_path):
+    # Divergence closure: zip-missing plugins are NOT marked processed;
+    # they stay pending and are retried once the zip arrives (see
+    # tests/test_divergence_closure.py::test_cog7_zip_missing_not_processed_and_retried).
     findings = _findings(tmp_path, [_row("alpha"), _row("beta")])
     out = tmp_path / "out"
     bookmark = batch.run_batch(
@@ -39,10 +42,10 @@ def test_batch_skips_missing_zip_and_marks_processed(tmp_path):
         Path("daemon.exe"), Path("worker.js"),
     )
     assert bookmark["plugins_total"] == 2
-    assert bookmark["plugins_processed"] == 2
+    assert bookmark["plugins_processed"] == 0
     assert bookmark["skipped_no_zip"] == 2
     saved = json.loads((out / "bookmark.json").read_text(encoding="utf-8"))
-    assert set(saved["processed_plugin_keys"]) == {"alpha@1.0", "beta@1.0"}
+    assert saved["processed_plugin_keys"] == []
 
 
 def test_batch_resume_skips_processed(tmp_path, monkeypatch):

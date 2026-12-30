@@ -82,6 +82,17 @@ class BatchConfig:
     run_php_worker: bool = False
     run_echograph: bool = False
     wpharness_home: Path | None = None
+    # Divergence closure: bridge + policy overrides expressible in batch
+    # (CLI flags below; default None = PipelineConfig defaults). Per-plugin
+    # triage_mode forces "adapter" when a triage_adapter is configured.
+    triage_mode: str | None = None
+    prefer_php_bridge: bool = True
+    require_php_bridge: bool = False
+    allow_python_fallback: bool = True
+    allow_tree_sitter_fallback: bool = False
+    program_policy: Path | None = None
+    own_bounty: bool = False
+    mvdp_index: Path | None = None
 
 
 @dataclass
@@ -208,6 +219,28 @@ def _atomic_write_json(path: Path, payload: Any) -> None:
 
 
 def run_batch(config: BatchConfig) -> BatchResult:
+    # Fresh policy state per batch: drop npm scope / Cog2 schema / dedupe
+    # parse caches so a long batch never gates on yesterday's files.
+    try:
+        from npm_leg.scope import clear_npm_scope_cache as _clear_npm
+        _clear_npm()
+    except Exception:
+        pass
+    try:
+        from cog2_eligibility.decision import clear_decision_schema_cache as _clear_dec
+        _clear_dec()
+    except Exception:
+        pass
+    try:
+        from cog6_export.dedupe import clear_dedupe_cache_parse_cache as _clear_dd
+        _clear_dd()
+    except Exception:
+        pass
+    try:
+        from cog6_export.scope_engine.json_policy import clear_scope_policy_cache as _clear_sp
+        _clear_sp()
+    except Exception:
+        pass
     # Report §2.1/§5: fail fast before plugin 1 on missing requested engines;
     # per-plugin failures below are recorded and the queue continues (never 0/N silent).
     from .pipeline import missing_requested_engines as _mre
@@ -267,10 +300,17 @@ def run_batch(config: BatchConfig) -> BatchResult:
                     slug=slug,
                     expected_version=version or None,
                     offline=True,  # metadata already resolved by driver
-                    triage_mode="adapter" if config.triage_adapter else "real",
+                    triage_mode=config.triage_mode or ("adapter" if config.triage_adapter else "real"),
                     triage_adapter=config.triage_adapter,
                     stop_after=config.stop_after,
                     as_of=config.as_of,
+                    prefer_php_bridge=config.prefer_php_bridge,
+                    require_php_bridge=config.require_php_bridge,
+                    allow_python_fallback=config.allow_python_fallback,
+                    allow_tree_sitter_fallback=config.allow_tree_sitter_fallback,
+                    program_policy=config.program_policy,
+                    own_bounty=config.own_bounty,
+                    mvdp_index=config.mvdp_index,
                     metadata_override=metadata,
                     skip_parked=config.skip_parked,
                     registry_url=config.registry_url,
@@ -278,6 +318,7 @@ def run_batch(config: BatchConfig) -> BatchResult:
                     run_php_worker=config.run_php_worker,
                     run_echograph=config.run_echograph,
                     wpharness_home=config.wpharness_home,
+                    launcher="batch",
                 )
             )
             open_rows = _export_open_candidates(
@@ -285,6 +326,9 @@ def run_batch(config: BatchConfig) -> BatchResult:
             )
             record = {
                 "slug": slug,
+                "run_receipt": summary.artifacts.get("run_receipt"),
+                "degraded": bool(getattr(summary, "degraded", False)),
+                "run_id": getattr(summary, "run_id", ""),
                 "version": summary.plugin_version,
                 "decision": summary.counts.get("eligibility_verdict"),
                 "candidates": summary.counts.get("graph_paths"),
@@ -345,6 +389,8 @@ def run_batch(config: BatchConfig) -> BatchResult:
     _atomic_write_json(
         out_dir / "batch_summary.json",
         {
+            "stop_after": config.stop_after,
+            "triage_mode": config.triage_mode or ("adapter" if config.triage_adapter else "real"),
             "completed": result.completed,
             "skipped": result.skipped,
             "errors": result.errors,
@@ -377,6 +423,22 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Run the optional static PHP AST worker for each plugin; incomplete coverage is reported.",
     )
+    ap.add_argument("--triage-mode", choices=["mock", "real"], default=None,
+                    help="Cog 5 triage mode (default: real; adapter only via in-process triage_adapter).")
+    ap.add_argument("--no-php-bridge", action="store_true",
+                    help="Disable the canonical PHP bridge; every plugin is labelled degraded.")
+    ap.add_argument("--require-php-bridge", action="store_true",
+                    help="Fail closed: refuse any file the PHP bridge cannot parse (per-plugin failure).")
+    ap.add_argument("--no-python-fallback", action="store_true",
+                    help="Disable the Python fallback parser for every plugin.")
+    ap.add_argument("--allow-tree-sitter-fallback", action="store_true",
+                    help="Opt in to the tree-sitter PHP fallback.")
+    ap.add_argument("--program-policy", type=Path, default=None,
+                    help="Custom policy directory or single policy JSON file overlay for Cog 2.")
+    ap.add_argument("--own-bounty", action="store_true",
+                    help="Mark every queued plugin as operating its own public bounty in Cog 2.")
+    ap.add_argument("--mvdp-index", type=Path, default=None,
+                    help="Explicit Patchstack mVDP index cache JSON for Cog 2.")
     args = ap.parse_args(argv)
     if args.verbose:
         logging.basicConfig(level=logging.DEBUG, format="%%(asctime)s %%(levelname)s %%(name)s %%(message)s", stream=sys.stderr)
@@ -397,6 +459,14 @@ def main(argv: list[str] | None = None) -> int:
             registry_url=args.registry_url,
             run_php_worker=bool(args.run_php_worker),
             wpharness_home=args.wpharness_home,
+            triage_mode=args.triage_mode,
+            prefer_php_bridge=not args.no_php_bridge,
+            require_php_bridge=bool(args.require_php_bridge),
+            allow_python_fallback=not args.no_python_fallback,
+            allow_tree_sitter_fallback=bool(args.allow_tree_sitter_fallback),
+            program_policy=args.program_policy,
+            own_bounty=bool(args.own_bounty),
+            mvdp_index=args.mvdp_index,
         )
     )
     print(json.dumps({
@@ -404,8 +474,11 @@ def main(argv: list[str] | None = None) -> int:
         "skipped": result.skipped,
         "errors": result.errors,
         "triage_queue": result.triage_queue_path,
+        "stop_after": args.stop_after,
+        "triage_mode": args.triage_mode or "real",
     }, indent=2))
-    return 1 if result.errors and not result.completed else 0
+    # Divergence closure (exit codes): partial failure is failure.
+    return 1 if result.errors else 0
 
 
 if __name__ == "__main__":

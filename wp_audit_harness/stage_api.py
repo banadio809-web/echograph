@@ -575,6 +575,16 @@ def run_batch_audits(
     *,
     run_php_worker: bool = False,
     launcher: str = "stage_api_batch",
+    stop_after: str = "cog6",
+    triage_mode: str = "real",
+    as_of: str | None = None,
+    prefer_php_bridge: bool = True,
+    require_php_bridge: bool = False,
+    allow_python_fallback: bool = True,
+    allow_tree_sitter_fallback: bool = False,
+    mvdp_index: Path | None = None,
+    own_bounty: bool = False,
+    program_policy: Path | None = None,
 ) -> dict[str, Any]:
     """Run explicitly requested full offline audits for a bounded set of local plugins."""
     from .pipeline import PipelineConfig, run_pipeline
@@ -599,12 +609,39 @@ def run_batch_audits(
             plugin_zip=plugin_zip,
             slug=str(item["slug"]) if item.get("slug") else None,
             offline=True,
-            triage_mode="real",
-            stop_after="cog6",
+            triage_mode=triage_mode,
+            stop_after=stop_after,
+            as_of=as_of,
+            prefer_php_bridge=prefer_php_bridge,
+            require_php_bridge=require_php_bridge,
+            allow_python_fallback=allow_python_fallback,
+            allow_tree_sitter_fallback=allow_tree_sitter_fallback,
+            mvdp_index=mvdp_index,
+            own_bounty=own_bounty,
+            program_policy=program_policy,
             run_php_worker=run_php_worker,
             launcher=launcher,
         )
-        summary = run_pipeline(config)
+        try:
+            summary = run_pipeline(config)
+        except Exception as exc:  # per-plugin isolation; queue continues
+            results.append({
+                "index": index,
+                "status": "failed",
+                "error": f"{type(exc).__name__}: {exc}",
+                "launcher": launcher,
+                "stop_after": stop_after,
+                "triage_mode": triage_mode,
+                "plugin_slug": str(item["slug"]) if item.get("slug") else None,
+                "plugin_version": None,
+                "run_id": None,
+                "run_receipt": None,
+                "degraded": False,
+                "stages": {},
+                "counts": {},
+                "artifacts": {},
+            })
+            continue
         stage_statuses = [
             value.get("status") for value in summary.stages.values() if isinstance(value, dict)
         ]
@@ -619,6 +656,8 @@ def run_batch_audits(
                 "index": index,
                 "run_id": summary.run_id,
                 "launcher": launcher,
+                "stop_after": stop_after,
+                "triage_mode": triage_mode,
                 "degraded": bool(getattr(summary, "degraded", False)),
                 "run_receipt": summary.artifacts.get("run_receipt"),
                 "plugin_slug": summary.plugin_slug,
@@ -633,7 +672,13 @@ def run_batch_audits(
                 }},
             }
         )
-    return {"count": len(results), "results": results}
+    return {
+        "count": len(results),
+        "results": results,
+        "stop_after": stop_after,
+        "triage_mode": triage_mode,
+        "failed": sum(1 for r in results if r.get("status") == "failed"),
+    }
 
 
 __all__ = [

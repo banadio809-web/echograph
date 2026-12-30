@@ -142,12 +142,13 @@ def run_batch(
                 fh.write(json.dumps(f) + "\n")
 
         if not zip_path.is_file():
+            # Divergence closure: zip-missing is NOT processed — a later run
+            # retries it once the zip arrives. Not added to processed keys.
             skipped_no_zip += 1
             _rlabels = [str(f.get("label") or f.get("candidate_id") or "") for f in group]
             _emit_plugin_receipt(plugin_out, slug=slug, version=version, status="incomplete",
-                                   warnings=["zip_missing: plugin zip not found; marked processed (frozen M1 behaviour)"],
+                                   warnings=["zip_missing: plugin zip not found; NOT marked processed — will retry when the zip appears"],
                                    exported_count=len(group), exported_labels=[x for x in _rlabels if x], started=_now())
-            processed.add(key)
             bookmark.update({
                 "updated_at": _now(), "plugins_seen": len(grouped),
                 "plugins_processed": len(processed), "skipped_no_zip": skipped_no_zip,
@@ -321,7 +322,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         "errors": result.get("errors"),
         "bookmark": str(Path(args.out) / "bookmark.json"),
     }, indent=2))
-    return 0
+    # Divergence closure (exit codes): any error or zip-missing skip is a
+    # non-zero exit; a fully clean run is 0.
+    return 1 if result.get("errors") or result.get("skipped_no_zip") else 0
 
 
 if __name__ == "__main__":

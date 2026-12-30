@@ -21,7 +21,7 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
-from cog5_agent.contracts import MAX_CONTEXT_LINES, MAX_PLUGIN_TOKEN_BUDGET
+from cog5_agent.contracts import DEFAULT_PLUGIN_TOKEN_BUDGET, MAX_CONTEXT_LINES, MAX_PLUGIN_TOKEN_BUDGET
 
 from .pipeline import STAGES, PipelineConfig, run_pipeline
 from .registry import RegistryStore
@@ -123,6 +123,13 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
                 "github_cache": {"type": "string"},
                 "registry_url": {"type": "string", "description": "Optional SQLite path or postgresql:// URL for version tracking."},
                 "skip_if_seen": {"type": "boolean", "default": False, "description": "Skip audit if (slug, version) is already recorded in the registry."},
+                "prefer_php_bridge": {"type": "boolean", "default": True},
+                "require_php_bridge": {"type": "boolean", "default": False},
+                "allow_python_fallback": {"type": "boolean", "default": True},
+                "allow_tree_sitter_fallback": {"type": "boolean", "default": False},
+                "program_policy": {"type": "string"},
+                "own_bounty": {"type": "boolean", "default": False},
+                "mvdp_index": {"type": "string"},
             },
             "required": ["out_dir"],
         },
@@ -299,7 +306,11 @@ TOOL_DEFINITIONS.extend(
         _stage_tool(
             "wp_audit_cog3_graph",
             "Run only Cog 3 graph indexing for a validated run after eligibility.",
-            {"run_dir": _RUN_DIR, "run_id": _RUN_ID, "incremental": {"type": "boolean", "default": False}},
+            {"run_dir": _RUN_DIR, "run_id": _RUN_ID, "incremental": {"type": "boolean", "default": False},
+             "prefer_php_bridge": {"type": "boolean", "default": True},
+             "require_php_bridge": {"type": "boolean", "default": False},
+             "allow_python_fallback": {"type": "boolean", "default": True},
+             "allow_tree_sitter_fallback": {"type": "boolean", "default": False}},
             ["run_dir", "run_id"],
         ),
         _stage_tool(
@@ -376,6 +387,16 @@ TOOL_DEFINITIONS.extend(
                 "out_dir": {"type": "string", "description": "Batch output root under an allowed root."},
                 "run_php_worker": {"type": "boolean", "default": False},
                 "run_echograph": {"type": "boolean", "default": False},
+                "stop_after": {"type": "string", "enum": list(STAGES), "default": "cog6"},
+                "triage_mode": {"type": "string", "enum": ["mock", "real"], "default": "real"},
+                "as_of": {"type": "string"},
+                "prefer_php_bridge": {"type": "boolean", "default": True},
+                "require_php_bridge": {"type": "boolean", "default": False},
+                "allow_python_fallback": {"type": "boolean", "default": True},
+                "allow_tree_sitter_fallback": {"type": "boolean", "default": False},
+                "program_policy": {"type": "string"},
+                "own_bounty": {"type": "boolean", "default": False},
+                "mvdp_index": {"type": "string"},
                 "plugins": {
                     "type": "array",
                     "minItems": 1,
@@ -498,6 +519,9 @@ def _handle_run_audit(args: dict[str, Any]) -> dict[str, Any]:
     plugin_zip = _resolve_allowed_path(plugin_zip_raw, must_exist=True) if plugin_zip_raw else None
     out_dir = _resolve_allowed_path(str(args["out_dir"]), must_exist=False)
 
+
+    program_policy = _resolve_allowed_path(args["program_policy"], must_exist=True) if args.get("program_policy") else None
+    mvdp_index = _resolve_allowed_path(args["mvdp_index"], must_exist=True) if args.get("mvdp_index") else None
     wf_cache = _resolve_allowed_path(args["wordfence_cache"], must_exist=True) if args.get("wordfence_cache") else None
     osv_cache = _resolve_allowed_path(args["osv_cache"], must_exist=True) if args.get("osv_cache") else None
     gh_cache = _resolve_allowed_path(args["github_cache"], must_exist=True) if args.get("github_cache") else None
@@ -527,6 +551,13 @@ def _handle_run_audit(args: dict[str, Any]) -> dict[str, Any]:
         osv_cache=osv_cache,
         github_cache=gh_cache,
         registry_url=args.get("registry_url"),
+        prefer_php_bridge=bool(args.get("prefer_php_bridge", True)),
+        require_php_bridge=bool(args.get("require_php_bridge", False)),
+        allow_python_fallback=bool(args.get("allow_python_fallback", True)),
+        allow_tree_sitter_fallback=bool(args.get("allow_tree_sitter_fallback", False)),
+        program_policy=program_policy,
+        own_bounty=bool(args.get("own_bounty", False)),
+        mvdp_index=mvdp_index,
         skip_if_seen=bool(args.get("skip_if_seen", False)),
         scan_mode=args.get("scan_mode"),
         wordfence_decjan_mode=scan_cfg.wordfence_decjan_mode if scan_cfg else False,
@@ -597,11 +628,23 @@ def _handle_batch_audit(args: dict[str, Any]) -> dict[str, Any]:
             if item.get(field):
                 item[field] = _resolve_allowed_path(str(item[field]), must_exist=True)
         resolved_plugins.append(item)
+    program_policy = _resolve_allowed_path(args["program_policy"], must_exist=True) if args.get("program_policy") else None
+    mvdp_index = _resolve_allowed_path(args["mvdp_index"], must_exist=True) if args.get("mvdp_index") else None
     return run_batch_audits(
         out_dir,
         resolved_plugins,
         run_php_worker=bool(args.get("run_php_worker", False)),
         launcher="mcp_batch",
+        stop_after=str(args.get("stop_after", "cog6")),
+        triage_mode=str(args.get("triage_mode", "real")),
+        as_of=args.get("as_of"),
+        prefer_php_bridge=bool(args.get("prefer_php_bridge", True)),
+        require_php_bridge=bool(args.get("require_php_bridge", False)),
+        allow_python_fallback=bool(args.get("allow_python_fallback", True)),
+        allow_tree_sitter_fallback=bool(args.get("allow_tree_sitter_fallback", False)),
+        mvdp_index=mvdp_index,
+        own_bounty=bool(args.get("own_bounty", False)),
+        program_policy=program_policy,
     )
 
 

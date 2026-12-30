@@ -13,6 +13,18 @@ named in each row.
 > The divergences below (stop_after defaults, degraded-blind batch/
 > dashboard, unreachable bridge flags) are otherwise still live.
 
+> **Divergence closure update (final pass):** divergences 1–9 are closed —
+> no entry point was deleted. stop_after/triage are now recorded by
+> batch/stage_api/dashboard; bridge flags and Cog2 policy overrides
+> (`--program-policy`, `--own-bounty`, `--mvdp-index`, `as_of`) are
+> expressible via batch, `run_batch_audits`, MCP `run_audit`/batch/cog3,
+> dashboard `ScanIn`, and single-stage cog3; `run_batch_audits` isolates
+> per-plugin failures and returns an aggregate; both batch CLIs exit
+> non-zero on any error/skip (partial failure is failure); cog7
+> zip-missing plugins are no longer marked processed and retry when the
+> zip arrives; dashboard demo mode stays explicitly receipt-less.
+> Each closure is pinned in `tests/test_divergence_closure.py`.
+
 ## Entry points
 
 | # | Entry point | Input format | Stage execution path | Policy-loading path | Parser / degraded reporting | Receipt / summary produced | Dedupe behaviour | Failure handling | Output location | Exit-code behaviour |

@@ -193,6 +193,9 @@ class PipelineConfig:
     own_bounty: bool = False
     program_policy: Path | None = None
     stop_after: str = "cog6"
+    # S2: resume at an existing run (single-stage entry). "cog1" = fresh
+    # intake; later values load run_dir state instead of re-running Cog 1.
+    entry_stage: str = "cog1"
     max_tokens: int = DEFAULT_PLUGIN_TOKEN_BUDGET
     context_lines: int = 12
     as_of: str | None = None
@@ -272,6 +275,14 @@ class PipelineConfig:
     launcher: str = "pipeline"
 
     def __post_init__(self) -> None:
+        if self.entry_stage not in ("cog1", "cog2", "cog3", "cog4", "cog5", "cog6"):
+            raise ValueError(f"Invalid entry_stage: {self.entry_stage!r}")
+        if self.stop_after not in ("cog1", "cog2", "cog3", "cog4", "cog5", "cog6"):
+            raise ValueError(f"Invalid stop_after stage: {self.stop_after!r}")
+        if ("cog1", "cog2", "cog3", "cog4", "cog5", "cog6").index(self.entry_stage) > (
+            "cog1", "cog2", "cog3", "cog4", "cog5", "cog6"
+        ).index(self.stop_after):
+            raise ValueError("entry_stage must be at or before stop_after")
         if (
             type(self.max_tokens) is not int
             or not 1 <= self.max_tokens <= MAX_PLUGIN_TOKEN_BUDGET
@@ -307,6 +318,7 @@ class PipelineSummary:
     # PHP bridge parse. Mirrored into the run manifest coverage block.
     degraded: bool = False
     degraded_reasons: list[str] = field(default_factory=list)
+    degraded_label: str = "canonical"
     receipt_chain: dict[str, Any] = field(default_factory=dict)
     artifacts: dict[str, str] = field(default_factory=dict)
     run_id: str = ""
@@ -755,6 +767,11 @@ def _should_run(stage: str, stop_after: str) -> bool:
     return STAGES.index(stage) <= STAGES.index(stop_after)
 
 
+def _skip_before(stage: str, entry_stage: str) -> bool:
+    """True when `stage` ran in a prior invocation and must not re-run (S2)."""
+    return STAGES.index(stage) < STAGES.index(entry_stage)
+
+
 def _write_json(path: Path, payload: dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
@@ -1168,7 +1185,7 @@ def _pipeline_config_hash(config: PipelineConfig) -> str:
 
     excluded = {
         "out_dir", "plugin_zip", "plugin_dir", "registry_url", "skip_if_seen",
-        "skip_parked", "run_id", "wpharness_home", "triage_adapter", "launcher",
+        "skip_parked", "run_id", "wpharness_home", "triage_adapter", "launcher", "entry_stage",
     }
     config_values: dict[str, Any] = {}
     for name, value in vars(config).items():
@@ -1851,6 +1868,7 @@ def _run_pipeline(config: PipelineConfig, storage: StorageContext) -> PipelineSu
     )
     summary.degraded = index_res.degraded
     summary.degraded_reasons = list(index_res.degraded_reasons)
+    summary.degraded_label = "degraded" if index_res.degraded else "canonical"
     summary.stages["cog3"] = {
         "status": "INCOMPLETE" if index_res.degraded else "OK",
         "degraded": index_res.degraded,
