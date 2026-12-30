@@ -1615,6 +1615,11 @@ class Cog3Indexer:
                 _reasons.append("python_fallback_requested_no_bridge")
             if result.bridge_quarantined_files:
                 _reasons.append(f"quarantined_files:{result.bridge_quarantined_files}")
+            if not _reasons:
+                # Invariant: degraded=True must always carry a reason, or
+                # downstream surfaces (batch/dashboard/receipts) cannot say
+                # why a run was degraded.
+                _reasons.append("degraded_no_specific_reason")
         result.degraded_reasons = _reasons
         result.degraded_files = list(self._degraded_files)[:500]
         if getattr(result, "bridge_metrics", None) is not None:

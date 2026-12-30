@@ -5,6 +5,14 @@ deleted or changed by this document; it records what each entry point does
 today so later dedupe can be judged against it. Line refs are to the files
 named in each row.
 
+> **Post-freeze note (autopsy round 2 quick wins):** the CLI now turns a
+> fail-closed parser refusal (`BridgeRequiredError`, e.g.
+> `--no-python-fallback` without a working bridge) into a clean
+> `ERROR: ...` + exit 2 instead of a traceback, and Cog3 guarantees
+> `degraded=True` always carries at least one `degraded_reasons` entry.
+> The divergences below (stop_after defaults, degraded-blind batch/
+> dashboard, unreachable bridge flags) are otherwise still live.
+
 ## Entry points
 
 | # | Entry point | Input format | Stage execution path | Policy-loading path | Parser / degraded reporting | Receipt / summary produced | Dedupe behaviour | Failure handling | Output location | Exit-code behaviour |

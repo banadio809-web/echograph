@@ -67,6 +67,15 @@ jobs:
         run: |
           python -m pip install --no-deps --target "$RUNNER_TEMP/wp-audit-wheel" dist/*.whl
           PYTHONPATH="$RUNNER_TEMP/wp-audit-wheel" python -c "from pathlib import Path; from wp_audit_harness.pipeline import _repo_root; assert (_repo_root() / 'policies' / 'wordfence-slowdown.json').is_file()"
+      # QUICK WIN (autopsy round 2): this step and tests/lab/ +
+      # tests/test_echospider_gate_lab.py must land in ONE commit; committing
+      # the step without the files breaks CI immediately.
+      - name: EchoSpider PHP gate lab (disposable WordPress, runtime gate test)
+        # Real-HTTP gate scenarios against a throwaway WP instance created
+        # under RUNNER_TEMP (deleted by the lab itself). Never a shared dev
+        # instance. php is already on the runner via setup-php above.
+        run: |
+          python -m pytest tests/test_echospider_gate_lab.py -q -rs
       - name: Run maintained test suite
         # Quick-wins S8.9: phase13/15/151/157/165 re-enabled \u2014 all pass
         # against current behavior (verified locally, 52 tests). Keep the

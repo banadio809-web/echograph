@@ -45,3 +45,11 @@ echograph-phase157/
 .agent/
 .junie/
 srgb_placeholder
+
+# Quick wins (autopsy round 2): benchmark outputs, archives/patches,
+# and regenerated fixture trees are not source.
+benchmarks/
+*.zip
+*.patch
+control-panel/tests-fixture/out/
+control-panel/tests-fixture/out2/

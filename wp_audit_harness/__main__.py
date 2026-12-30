@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 from typing import Sequence
 
+from cog3_graph.indexer import BridgeRequiredError
 from cog5_agent.contracts import DEFAULT_PLUGIN_TOKEN_BUDGET, MAX_PLUGIN_TOKEN_BUDGET
 
 from .pipeline import STAGES, PipelineConfig, run_pipeline
@@ -362,6 +363,17 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     try:
         summary = run_pipeline(config)
+    except BridgeRequiredError as exc:
+        # Fail-closed parser refusal (e.g. --no-python-fallback without a
+        # working PHP bridge): clean error + usage exit code, no traceback.
+        print(f"ERROR: {exc}", file=sys.stderr)
+        print(
+            "hint: install the Cog 3 PHP bridge (composer install in "
+            "cog3_graph/php_bridge, PHP on PATH) or drop --no-python-fallback "
+            "to accept a degraded Python-fallback run.",
+            file=sys.stderr,
+        )
+        return 2
     except Exception as exc:
         err = {"status": "error", "error_type": type(exc).__name__, "message": str(exc)}
         print(json.dumps(err, indent=2), file=sys.stderr)

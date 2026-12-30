@@ -84,6 +84,15 @@ def _escaping_state_on() -> bool:
         return False
 
 
+def _ssrf_gate_on() -> bool:
+    try:
+        from .ssrf_gate import feature_enabled
+
+        return bool(feature_enabled())
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def _fingerprint_components(
     eligibility_path: Path,
     *,
@@ -132,6 +141,9 @@ def _fingerprint_components(
         "guard_prover_enabled": "1" if _guard_prover_on() else "0",
         "taint_map_enabled": "1" if _taint_map_on() else "0",
         "escaping_state_enabled": "1" if _escaping_state_on() else "0",
+        # G10 SSRF kill gate: toggling WP_AUDIT_SSRF_GATE must invalidate
+        # cached candidate decisions, like the other feature flags above.
+        "ssrf_gate_enabled": "1" if _ssrf_gate_on() else "0",
         "pattern_policies_sha256": _hash_file(root / "policies" / "echograph" / "pattern_policies.json"),
         "taint_lattice_policy_sha256": _hash_file(root / "policies" / "echograph" / "taint_lattice.json"),
         "php_worker_source_sha256": _hash_file(root / "php_worker" / "worker.php"),

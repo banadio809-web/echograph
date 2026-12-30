@@ -406,7 +406,28 @@ SCAN_MODES["deserialization"] = ScanModeConfig(
 
 # Every WP_AUDIT_* feature flag the analysis reads, grouped by cog. These are
 # reachable without raw env via --enable-env-flag / scan modes (see __main__).
+# Registry completeness is enforced by tests/test_env_flag_registry.py:
+# every WP_AUDIT_* literal in the Python sources must appear here.
 KNOWN_ENV_FLAGS: dict[str, tuple[str, ...]] = {
+    "harness": (
+        # runtime/lab wiring and operator knobs (not analysis features)
+        "WP_AUDIT_ALLOWED_ROOTS",
+        "WP_AUDIT_ADMIN_PASSWORD",
+        "WP_AUDIT_DB_IMAGE",
+        "WP_AUDIT_DB_PASSWORD",
+        "WP_AUDIT_DB_ROOT_PASSWORD",
+        "WP_AUDIT_LAB_NETWORK",
+        "WP_AUDIT_LAB_SCRIPT",
+        "WP_AUDIT_PHP_INI",
+        "WP_AUDIT_PLUGIN_DIR",
+        "WP_AUDIT_PLUGIN_FILE",
+        "WP_AUDIT_PLUGIN_SLUG",
+        "WP_AUDIT_REGISTRY_URL",
+        "WP_AUDIT_RUNTIME_LAB_ENABLED",
+        "WP_AUDIT_URL",
+        "WP_AUDIT_WORDPRESS_IMAGE",
+        "WP_AUDIT_MAX_PAGES",
+    ),
     "cog3": (
         "WP_AUDIT_ZIP_STREAM_SIEVE_AST_CACHE",
         "WP_AUDIT_AST_CACHE_DIR",
@@ -444,6 +465,7 @@ KNOWN_ENV_FLAGS: dict[str, tuple[str, ...]] = {
         "WP_AUDIT_SCANNER_BRIDGE",
         "WP_AUDIT_ECHOSPIDER",
         "WP_AUDIT_TRACE_FILE",
+        "WP_AUDIT_TRACE_PLUGIN",
     ),
 }
 ALL_ENV_FLAGS: tuple[str, ...] = tuple(

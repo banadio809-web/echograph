@@ -37,11 +37,10 @@ COPY runtime_lab ./runtime_lab
 COPY npm_leg ./npm_leg
 COPY policies ./policies
 COPY schema ./schema
-COPY tests ./tests
 COPY wp_audit_harness ./wp_audit_harness
 
-# Install the harness package (stdlib-only core; optional jsonschema extra)
-RUN pip install --no-cache-dir -e ".[schema]" || pip install --no-cache-dir -e .
+# Install the harness package (jsonschema is a core dependency)
+RUN pip install --no-cache-dir -e .
 
 # Install Cog 3 nikic/php-parser-5 AST bridge dependencies if composer.json exists
 RUN if [ -f cog3_graph/php_bridge/composer.json ]; then \
