@@ -1,6 +1,8 @@
 """EchoSpider coverage model upgrades (§10.3): roles, baseline diff, seed,
 frontier, failure taxonomy. Pure planning helpers — no lab execution here;
-runtime_lab/runner remains the executor. Snapshot/rollback is tracked as a
+runtime_lab/runner (Lab A, authoritative per S9) remains the executor;
+the former Lab B stack is retired to experimental/echograph-lab/.
+Snapshot/rollback is tracked as a
 per-plugin requirement flag so state can never silently leak between plugins.
 
 Taxonomy note: role and failure names here intentionally mirror the live

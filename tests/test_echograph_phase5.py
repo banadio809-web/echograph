@@ -141,7 +141,7 @@ class TestReplay(unittest.TestCase):
 
 class TestSafeComposeOverride(unittest.TestCase):
     def test_override_mounts_safe_only(self):
-        text = (ROOT / "runtime_lab/echograph"
+        text = (ROOT / "experimental" / "echograph-lab"
                 / "docker-compose.safe.yml").read_text(
                     encoding="utf-8")
         self.assertIn("eg-fixture-sqli-safe", text)

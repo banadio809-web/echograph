@@ -9,7 +9,15 @@
  *    for internal-function sinks outside WordPress bootstrap.
  *
  * Configuration is environment only: EG_MANIFEST, EG_EVENTS,
- * EG_EXECUTION_ID, EG_STEP, EG_ACTOR, EG_PLUGIN_PATH.
+ * EG_EXECUTION_ID, EG_STEP, EG_ACTOR, EG_PLUGIN_PATH,
+ * EG_DIE_HANDLER_MODE (exit|record, default exit).
+ *
+ * S9 folds: patch_uopz_exit.py (uopz_allow_exit + Dockerfile
+ * uopz.exit=1), patch_dispatch_priority.py (dispatch observer at
+ * -PHP_INT_MAX, see eg_agent_register_wp_hooks), patch_die_handler.py
+ * (eg_agent_die_handler + EG_DIE_HANDLER_MODE, PHASE7_FIX1 evidence
+ * folded here), patch_state_replay.py (already landed in
+ * wp_audit_harness/echograph/__main__.py --state wiring).
  *
  * The agent never alters arguments, return values, or control
  * flow. Every hook is wrapped; agent failure emits agent_degraded
@@ -245,6 +253,9 @@ function eg_agent_register_wp_hooks() {
         return;
     }
     eg_agent_register_sink_hooks();
+    // Die recording (S9): terminating handler under EG_DIE_HANDLER_MODE.
+    add_filter('wp_die_handler', 'eg_agent_die_handler', PHP_INT_MAX);
+    add_filter('wp_die_ajax_handler', 'eg_agent_die_handler', PHP_INT_MAX);
     $manifest = $GLOBALS['eg_agent']['manifest'];
 
     add_action('update_option', function ($option, $old, $new) {
@@ -342,9 +353,26 @@ function eg_agent_register_wp_hooks() {
     }
 }
 
+function eg_agent_die_handler($message, $title = '', $args = array()) {
+    // EG_DIE_HANDLER_MODE (S9 fold of patch_die_handler.py / PHASE7_FIX1):
+    // record the die, then terminate. wp_die() resumes the caller when
+    // the handler returns, which bypassed check_ajax_referer /
+    // wp_send_json_* guards (403 + saved + trailing 0, state write).
+    // 'exit' (default) terminates like the stock handlers; 'record'
+    // preserves the old returning behaviour for A/B runs and is
+    // recorded in the emit extra so runs stay comparable.
+    $mode = getenv('EG_DIE_HANDLER_MODE') ?: 'exit';
+    eg_agent_emit('wp_die', null, null, array(
+        'message' => is_scalar($message) ? (string) $message : '',
+        'die_handler_mode' => $mode,
+    ));
+    if ($mode !== 'record') { exit; }
+}
+
 function eg_agent_start() {
     // uopz.exit defaults to 0: exit/die become no-ops, so guards
     // (check_ajax_referer, wp_send_json_*) fall through. Re-enable.
+    // (S9 fold of patch_uopz_exit.py; Dockerfile sets uopz.exit=1.)
     if (function_exists('uopz_allow_exit')) { uopz_allow_exit(true); }
     $agent = &$GLOBALS['eg_agent'];
     if ($agent['started']) { return; }

@@ -107,6 +107,14 @@ def write_osv_snapshot(
     return target
 
 
+def clear_dedupe_cache_parse_cache() -> None:
+    """Drop parsed dedupe-cache payloads (feed-refresh entrypoints call
+    this after rewriting a cache file; belt-and-braces on top of the
+    (path, mtime_ns, size) key, which already misses on any rewrite
+    except a same-tick same-size one on coarse-timestamp media)."""
+    _dedupe_cache_parse_cache.clear()
+
+
 def load_dedupe_cache(
     cache_path: str | Any | None,
     *,

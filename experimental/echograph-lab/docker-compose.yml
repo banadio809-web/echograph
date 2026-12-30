@@ -32,6 +32,9 @@ services:
       EG_EXECUTION_ID: exe_smoke_1
       EG_ACTOR: anonymous
       EG_PLUGIN_PATH: /var/www/html/wp-content/plugins/eg-fixture-sqli-vuln
+      # S9 recorded config (folded patch_die_handler.py): exit|record,
+      # recorded per wp_die event by eg_agent_die_handler.
+      EG_DIE_HANDLER_MODE: ${EG_DIE_HANDLER_MODE:-exit}
     volumes:
       - wp_data:/var/www/html
       - ./agent.php:/var/www/html/wp-content/mu-plugins/echograph/agent.php:ro

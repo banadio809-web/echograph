@@ -350,7 +350,7 @@ func writeJSONL(path string, events []Event) error {
 	// seeded with any events already in the target file (restart safety).
 	seed := seedFromFile(path)
 	finalizeEventIDs(events, seed)
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0644)
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0600)
 	if err != nil {
 		return err
 	}
@@ -575,9 +575,16 @@ func runExplore(args []string) int {
 				"--plugin", *plugin, "--version", *version, "--out", roleOut,
 				"--path", *path, "--budget-ms", fmt.Sprint(*budgetMs),
 				"--frontier-file", frontierPath}
+			// H3: credentials travel via env, never argv (argv is visible in
+			// process listings on every OS). ECHOSPIDER_WORKER_PASSWORD is
+			// read by the TS worker; username is not secret but rides along
+			// for symmetry. Values are cleared from the child env after spawn
+			// by the OS process exiting; the parent keeps them only in memory.
+			workerEnv := os.Environ()
 			if role != "anonymous" {
-				acc := account
-				cmdArgs = append(cmdArgs, "--username", acc.Username, "--password", acc.Password)
+				workerEnv = append(workerEnv,
+					"ECHOSPIDER_WORKER_USERNAME="+account.Username,
+					"ECHOSPIDER_WORKER_PASSWORD="+account.Password)
 			}
 			// Workers self-bound by --budget-ms for crawling, but a hung browser
 			// must not hang the whole explore: kill after budget + grace margin.
@@ -585,6 +592,7 @@ func runExplore(args []string) int {
 				time.Duration(*budgetMs)*time.Millisecond+60*time.Second)
 			defer cancel()
 			cmd := exec.CommandContext(workerCtx, *nodeBin, cmdArgs...)
+			cmd.Env = workerEnv
 			outBytes, err := cmd.CombinedOutput()
 			if workerCtx.Err() == context.DeadlineExceeded {
 				fmt.Fprintf(os.Stderr, "worker[%s] killed after %dms budget + grace: %v\n", role, *budgetMs, err)

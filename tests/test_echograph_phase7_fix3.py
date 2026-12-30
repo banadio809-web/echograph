@@ -1,5 +1,9 @@
-"""EchoGraph Phase 7 fix 3: state O6 replay + invariant."""
-import importlib.util
+"""EchoGraph Phase 7 fix 3: state O6 replay + invariant.
+
+S9: patch_state_replay.py (the __main__.py patcher) is retired — the
+--state wiring it inserted is permanent recorded config in
+wp_audit_harness/echograph/__main__.py, pinned by TestMainWiring.
+"""
 import json
 import tempfile
 import unittest
@@ -10,7 +14,6 @@ from wp_audit_harness.echograph.state_replay import (
     classify_guard, contradictory_attempts, replay_state_minimized)
 
 REPO = Path(__file__).resolve().parents[1]
-PATCHER = REPO / "runtime_lab/echograph/patch_state_replay.py"
 
 HYPOTHESIS = {
     "hypothesis_id": "H-b8606ce1ec8e",
@@ -210,70 +213,22 @@ class TestStateReplay(unittest.TestCase):
         self.assertEqual(result["O6"]["status"], "unsupported")
 
 
-def load_patcher():
-    spec = importlib.util.spec_from_file_location(
-        "patch_state_replay", PATCHER)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
 
 
-MAIN_SAMPLE = '''import json
-from pathlib import Path
-
-
-def main(argv=None):
-    command, rest = argv[0], argv[1:]
-    if command == "run":
-        import argparse
-        parser = argparse.ArgumentParser()
-        parser.add_argument("--state", action="store_true")
-        args = parser.parse_args(rest)
-        result = {"attempts": []}
-        text = json.dumps(result, indent=2, sort_keys=True)
-        print(text)
-        return 0
-    if command == "replay":
-        import argparse
-        parser = argparse.ArgumentParser()
-        parser.add_argument("hypotheses")
-        parser.add_argument("--run", required=True)
-        parser.add_argument("--stored", action="store_true")
-        parser.add_argument("--out", default=None)
-        args = parser.parse_args(rest)
-        hypothesis = {}
-        run_result = {}
-        if args.stored:
-            result = {"stored": True}
-        else:
-            result = {"stored": False}
-        text = json.dumps(result, indent=2, sort_keys=True)
-        print(text)
-        return 0
-    return 2
-'''
-
-
-class TestPatcher(unittest.TestCase):
-    def test_patch_main_idempotent_and_compiles(self):
-        mod = load_patcher()
-        once, changed, notes = mod.patch_main_text(MAIN_SAMPLE)
-        self.assertTrue(changed)
-        self.assertIn("apply_contradiction_invariant", once)
-        self.assertIn("replay_state_minimized", once)
-        self.assertIn('"--state"', once)
-        compile(once, "__main__.py", "exec")
-        twice, changed2, _ = mod.patch_main_text(once)
-        self.assertFalse(changed2)
-        self.assertEqual(once, twice)
+class TestMainWiring(unittest.TestCase):
+    """S9: the former patch_state_replay patch is permanent in __main__.py."""
 
     def test_real_main_wired(self):
         text = (REPO / "wp_audit_harness/echograph/__main__.py") \
             .read_text(encoding="utf-8")
-        self.assertIn("apply_contradiction_invariant", text, (
-            "run runtime_lab/echograph/patch_state_replay.py"))
-        self.assertIn("replay_state_minimized", text, (
-            "run runtime_lab/echograph/patch_state_replay.py"))
+        self.assertIn("apply_contradiction_invariant", text)
+        self.assertIn("replay_state_minimized", text)
+        self.assertIn('"--state"', text)
+
+    def test_mutator_gone(self):
+        self.assertFalse(
+            (REPO / "experimental" / "echograph-lab"
+             / "patch_state_replay.py").exists())
 
 
 if __name__ == "__main__":

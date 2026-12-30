@@ -26,6 +26,8 @@ import time
 import tracemalloc
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
 
 def _peak_rss_bytes() -> dict:
     out: dict = {}

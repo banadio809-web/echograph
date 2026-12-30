@@ -1,7 +1,8 @@
 """Sandbox profiles, doctor, seed, snapshots, isolation.
 
-Phase 2 core (EG-201, EG-202, EG-209). The Docker profile lives
-in runtime_lab/echograph/. This module owns the parts that must
+Phase 2 core (EG-201, EG-202, EG-209). The Docker profile was retired
+Lab B at experimental/echograph-lab/ (S9); authoritative execution is
+runtime_lab/runner.py (Lab A). This module owns the parts that must
 behave identically whether the sandbox is Docker, wp-env, or a
 local PHP server: doctor reporting, deterministic seed spec,
 content-addressed relevant-state snapshots, and crash or timeout

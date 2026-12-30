@@ -175,7 +175,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         "errors": result.get("errors"),
         "bookmark": str(Path(args.out) / "bookmark.json"),
     }, indent=2))
-    return 0
+    # S2 unified exit codes: 1 = any record error; clean run = 0.
+    return 1 if result.get("errors") else 0
 
 
 if __name__ == "__main__":

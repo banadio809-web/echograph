@@ -7,7 +7,7 @@ from wp_audit_harness.echograph.scope import (
     scope_record, scope_records)
 
 REPO = Path(__file__).resolve().parents[1]
-PATCHER = REPO / "runtime_lab/echograph/patch_dispatch_priority.py"
+AGENT = REPO / "experimental" / "echograph-lab" / "agent.php"  # S9: folded
 
 
 def candidate(sink, entry="wp_ajax_eg_action", arg=None, **kw):
@@ -148,43 +148,22 @@ class TestScopeGates(unittest.TestCase):
                          "rce")
 
 
-def load_patcher():
-    spec = importlib.util.spec_from_file_location(
-        "patch_dispatch_priority", PATCHER)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+# S9: patch_dispatch_priority.py folded into agent.php; the
+# mutator test becomes a recorded-config pin below.
 
-
-AGENT_SAMPLE = """<?php
-add_action('update_option', function () {}, PHP_INT_MAX, 3);
-foreach ($dispatch as $hook_name) {
-    add_action($hook_name, function () use ($hook_name) {
-        eg_agent_emit('dispatch', $hook_name, null,
-            array('callbacks' => array()));
-    }, PHP_INT_MAX, 0);
-}
-"""
 
 
 class TestDispatchPriority(unittest.TestCase):
-    def test_observer_moved_first_idempotent(self):
-        mod = load_patcher()
-        once, changed, _ = mod.patch_agent_text(AGENT_SAMPLE)
-        self.assertTrue(changed)
-        self.assertIn("}, -PHP_INT_MAX, 0);", once)
-        # Storage hook priority untouched.
-        self.assertIn("PHP_INT_MAX, 3", once)
-        twice, changed2, _ = mod.patch_agent_text(once)
-        self.assertFalse(changed2)
-        self.assertEqual(once, twice)
-
     def test_real_agent_observer_first(self):
-        text = (REPO / "runtime_lab/echograph/agent.php") \
-            .read_text(encoding="utf-8")
-        self.assertIn("}, -PHP_INT_MAX, 0);", text, (
-            "run runtime_lab/echograph/"
-            "patch_dispatch_priority.py"))
+        text = AGENT.read_text(encoding="utf-8")
+        self.assertIn("}, -PHP_INT_MAX, 0);", text)
+        # Storage hook priority untouched (fold kept it last).
+        self.assertIn("PHP_INT_MAX, 3", text)
+
+    def test_mutator_gone(self):
+        self.assertFalse(
+            (REPO / "experimental" / "echograph-lab"
+             / "patch_dispatch_priority.py").exists())
 
 
 if __name__ == "__main__":

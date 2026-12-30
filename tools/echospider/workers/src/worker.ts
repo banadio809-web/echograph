@@ -60,8 +60,10 @@ function parseArgs(): Args {
     role: (map["role"] || "anonymous") as Role,
     plugin: map["plugin"] || "unknown",
     version: map["version"] || "0.0.0",
-    username: map["username"],
-    password: map["password"],
+    // H3: credentials arrive via env (daemon sets ECHOSPIDER_WORKER_*);
+    // argv copies accepted for manual runs only.
+    username: process.env.ECHOSPIDER_WORKER_USERNAME || map["username"],
+    password: process.env.ECHOSPIDER_WORKER_PASSWORD || map["password"],
     out: map["out"] || "events.jsonl",
     path: map["path"] || "/",
     budgetMs: Number(map["budget-ms"] || "60000"),
@@ -117,6 +119,13 @@ function readFrontier(path?: string): string[] {
   if (!Array.isArray(parsed)) throw new Error("frontier input must be an array");
   return parsed.slice(0, 100).filter((value): value is string =>
     typeof value === "string" && value.length <= 2048);
+}
+
+// H3: nonce values are live credentials (12h WP tick). Record presence
+// plus a short fingerprint only; never persist the usable value.
+function redactNonce(value: string): string {
+  if (!value) return "";
+  return "sha256:" + crypto.createHash("sha256").update(value).digest("hex").slice(0, 16);
 }
 
 function sha256(value: string): string {
@@ -355,7 +364,7 @@ function emitPageObservations(
   for (const nonce of extracted.nonces || []) {
     if (!nonce.value) continue;
     emit(makeEvent(args, "nonce.observed", {
-      name: nonce.name, value: nonce.value, source_kind: nonce.source,
+      name: nonce.name, value: redactNonce(nonce.value), source_kind: nonce.source,
       page_url: extracted.url, role: args.role,
     }, {source: "browser_worker", worker: `ts-playwright:${args.role}`,
         url: extracted.url}, stateFingerprint));
@@ -425,7 +434,8 @@ async function main(): Promise<void> {
   const started = Date.now();
   const events: EventRecord[] = [];
   const seed = seedFromFile(args.out);
-  fs.writeFileSync(args.out, "", "utf8");
+  fs.writeFileSync(args.out, "", { encoding: "utf8", mode: 0o600 });
+  try { fs.chmodSync(args.out, 0o600); } catch { /* Windows ACLs */ }
   const emit = (event: EventRecord): void => {
     if (events.length >= 2000) throw new Error("event count budget exceeded");
     events.push(event);
@@ -433,7 +443,8 @@ async function main(): Promise<void> {
   const flushEvents = (): void => {
     finalizeEventIDs(events, seed);
     fs.writeFileSync(args.out, events.map((e) => JSON.stringify(e)).join("\n") +
-      (events.length ? "\n" : ""), "utf8");
+      (events.length ? "\n" : ""), { encoding: "utf8", mode: 0o600 });
+    try { fs.chmodSync(args.out, 0o600); } catch { /* Windows ACLs */ }
   };
 
   const browser: Browser = await chromium.launch({ channel: "chrome", headless: true });

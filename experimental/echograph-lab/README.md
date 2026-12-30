@@ -1,53 +1,48 @@
-# EchoGraph sandbox (Phase 2)
+# EchoGraph lab (retired Lab B) — experimental
 
-Sandbox only. The WordPress port binds to 127.0.0.1 and the
-credentials in compose and seed.sh are disposable constants.
-Never reuse them anywhere else, never expose this stack.
+> **S9: retired.** Lab A in [`runtime_lab/`](../../runtime_lab/README.md)
+> (`runner.py`, MCP `wp_audit_runtime_lab_trace`) is the one authoritative
+> lab. Nothing live launched this stack (no code invoked its compose
+> variants), so it was retired here rather than digest-pinned.
 
-## Layout
+## What this is
 
-- Dockerfile: WordPress PHP 8.3 Apache, uopz, PCOV, WP-CLI.
-- docker-compose.yml: MariaDB plus WordPress, agent mounted as
-  mu-plugin, one fixture variant mounted as a plugin.
-- agent.php: instrumentation agent. Manifest driven, defensive,
-  never alters arguments, returns, or control flow.
-- mu-plugin/echograph-agent.php: loader, registers WordPress
-  hooks on plugins_loaded.
-- seed.sh: users per role, seed posts, watched options.
-- state-hash.php: relevant-state canonical JSON plus SHA-256
-  for snapshot restore verification.
+The former EchoGraph Phase-2 sandbox: `agent.php` instrumentation agent,
+unpinned `wordpress:php8.3-apache` + `mariadb:11` compose stacks
+(6 variants), `seed.sh`, `state-hash.php`. Kept for fixture archaeology
+and re-running historical Phase 3-8 experiments by hand.
 
-## Run
+## Not a door
 
-From this directory:
+Do **not** run these compose files directly for new work, and do not add
+features here. Direct `docker compose` use bypasses Lab A's digest
+pinning, validation, and confirm gate. New runtime observation goes
+through Lab A (MCP tool or `runtime_lab/run.sh` via the runner).
 
-    docker compose up -d --build
-    docker compose exec wordpress eg-seed
-    docker compose exec wordpress wp plugin list --allow-root
-    docker compose exec wordpress wp eval-file /var/www/echograph/state-hash.php --allow-root
+## Folded behaviours (former patch_*.py mutators, S9)
 
-Doctor from the repo root, no Docker required to report:
+All four mutators were deleted; their transforms are recorded config:
 
-    py -m wp_audit_harness.echograph doctor
+| former patcher | folded into |
+|---|---|
+| patch_uopz_exit.py | `agent.php` `uopz_allow_exit(true)` in `eg_agent_start()` + `Dockerfile` `uopz.exit=1` conf.d |
+| patch_dispatch_priority.py | dispatch observer at `-PHP_INT_MAX` in `agent.php` |
+| patch_die_handler.py | `eg_agent_die_handler()` + `EG_DIE_HANDLER_MODE=exit/record` env (compose, default `exit`), recorded per `wp_die` event. PHASE7_FIX1 evidence folded into the handler/agent.php header comments |
+| patch_state_replay.py | already landed in `wp_audit_harness/echograph/__main__.py` (`--state` on run/replay, contradiction invariant, minimized replay) |
 
-## Manifest and events
+## Run data (`data/`)
 
-Write one hypothesis manifest from hypotheses.json to
-manifest.json beside this README and mount or copy it to
-/var/www/echograph/manifest.json in the container. Events append
-to /var/www/echograph/events.jsonl. Environment contract:
-EG_MANIFEST, EG_EVENTS, EG_EXECUTION_ID, EG_STEP, EG_ACTOR,
-EG_PLUGIN_PATH for PCOV scoping.
+`data/` is gitignored and **untracked** (S9): `events.jsonl`,
+`ledger.jsonl`, `manifest.json`, `state-hash.php` there are run outputs,
+not fixtures — no test read the committed copies. Regenerate locally:
+the compose stack mounts `./data` to `/var/www/echograph`;
+`seed.sh` (mounted as `eg-seed`) seeds WP users/posts/options inside the
+container, and a fresh run recreates `events.jsonl`/`ledger.jsonl` by
+appending. Create the dir if missing (`mkdir -p data`) before `up`.
 
-Agent failure modes are events, not silence: unreadable or
-invalid manifest, missing uopz, hook registration failure, and
-PCOV failure all emit agent_degraded. Echo sinks are observed
-through an output buffer because echo is a language construct
-and cannot be hooked. Coverage claims name the driver: PCOV is
-line coverage only.
+## Fixture paths
 
-## Fixtures
-
-Compose mounts eg-fixture-sqli-vuln by default. Change the mount
-to another fixture directory to run that variant. One variant at
-a time, never both members of a pair.
+Compose mounts use `../../tests/fixtures/echograph/...` relative to this
+directory's *original* home (`runtime_lab/echograph/`). From here that
+resolves incorrectly — adjust to `../../../tests/` if you ever revive it
+by hand. (Left as-is: archaeology, not a supported entry point.)
