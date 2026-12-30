@@ -18,6 +18,7 @@ re-exported here. Implementation:
 """
 from __future__ import annotations
 
+from .guards import _capability_detail
 from .rules import analyze_body
 from .scan import main, read_plugin_zip, scan_corpus, scan_plugin
 from .scan import slug_version_from_filename
