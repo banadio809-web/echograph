@@ -12,6 +12,7 @@ from typing import Any
 
 from ..gates import canonicalize_path
 from ..models import CandidatePath
+from .opengrep_runner import run_with_tree_timeout
 
 
 def parse_phpstan_json(data: dict[str, Any], *, workspace: Path) -> list[CandidatePath]:
@@ -123,12 +124,12 @@ def run_phpstan(
                 "--no-progress",
                 *targets,
             ]
-            process = subprocess.run(
+            process = run_with_tree_timeout(
                 command,
                 cwd=root,
                 capture_output=True,
                 text=True,
-                timeout=timeout_s,
+                timeout_s=timeout_s,
                 check=False,
             )
         if not process.stdout.strip():

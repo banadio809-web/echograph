@@ -1,0 +1,72 @@
+{
+  "registry_version": 1,
+  "note": "Bit positions are permanent and versioned. A guard kind may never be re-assigned a bit; new kinds append. Weak/strong classes are part of the contract used by the frontier nondominance comparison.",
+  "guards": [
+    {
+      "bit": 0,
+      "kind": "nonce_present",
+      "strength": "weak",
+      "description": "check_ajax_referer()/wp_verify_nonce() observed (CSRF only, not authz)"
+    },
+    {
+      "bit": 1,
+      "kind": "capability_present",
+      "strength": "strong",
+      "description": "current_user_can() with candidate capability observed before sink"
+    },
+    {
+      "bit": 2,
+      "kind": "capability_wrong",
+      "strength": "weak",
+      "description": "current_user_can() present but capability mismatches sink requirement"
+    },
+    {
+      "bit": 3,
+      "kind": "permission_callback",
+      "strength": "strong",
+      "description": "REST permission_callback present and not __return_true"
+    },
+    {
+      "bit": 4,
+      "kind": "permission_public",
+      "strength": "weak",
+      "description": "permission_callback is __return_true (explicitly public)"
+    },
+    {
+      "bit": 5,
+      "kind": "sanitizer_strong",
+      "strength": "strong",
+      "description": "context-correct sanitizer/escaper on the taint path"
+    },
+    {
+      "bit": 6,
+      "kind": "sanitizer_wrong_ctx",
+      "strength": "weak",
+      "description": "sanitizer present but wrong context (e.g. sanitize_text_field for HTML attr, esc_attr for href)"
+    },
+    {
+      "bit": 7,
+      "kind": "esc_sql_unquoted",
+      "strength": "weak",
+      "description": "esc_sql() value interpolated without quotes (not protective)"
+    },
+    {
+      "bit": 8,
+      "kind": "wpdb_prepare",
+      "strength": "strong",
+      "description": "$wpdb->prepare() with unquoted placeholder on the sink query"
+    },
+    {
+      "bit": 9,
+      "kind": "auth_unknown",
+      "strength": "weak",
+      "description": "auth level could not be determined; never collapse into unauthenticated"
+    },
+    {
+      "bit": 10,
+      "kind": "nonce_only_ajax_nopriv",
+      "strength": "weak",
+      "description": "wp_ajax_nopriv_ handler whose only guard is a nonce check"
+    }
+  ]
+}

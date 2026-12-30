@@ -376,7 +376,11 @@ class WordfenceFeedConnector(DedupeConnector):
         self.timeout = timeout
 
     def check(self, finding: SurvivorFinding, manifest: WorkspaceManifest) -> ConnectorResponse:
-        if self.offline:
+        # A supplied cache (or fixtures) is authoritative even in online
+        # mode: the live v2 scanner feed is dead (HTTP 410), and silently
+        # ignoring a fresh cache degraded every finding to UNKNOWN.
+        # A supplied-but-missing/stale cache still fails closed.
+        if self.offline or self.fixtures is not None or self.cache_path is not None:
             entries, err = self._offline_entries()
             if entries is None:
                 return ConnectorResponse(
@@ -507,7 +511,9 @@ class OSVAdvisoryConnector(DedupeConnector):
         self.timeout = timeout
 
     def check(self, finding: SurvivorFinding, manifest: WorkspaceManifest) -> ConnectorResponse:
-        if self.offline:
+        # Supplied cache/fixtures win over the (broken-shape) live query
+        # even when offline=False; missing/stale cache fails closed.
+        if self.offline or self.fixtures is not None or self.cache_path is not None:
             entries = self.fixtures
             if entries is None:
                 entries, err = load_dedupe_cache(
@@ -562,10 +568,27 @@ class OSVAdvisoryConnector(DedupeConnector):
                 and _normalize_package_name(str((item.get("package") or {}).get("name", ""))) == slug
             ]
             if not matching_packages:
-                if slug and slug in json.dumps(adv, sort_keys=True).lower():
-                    uncertainty.append(
-                        f"OSV advisory {advisory_id} mentions the plugin slug but lacks an exact affected package record."
-                    )
+                # Mention-uncertainty only when the advisory plausibly
+                # targets THIS package: (a) it has no affected packages at
+                # all, so ownership is genuinely unclear, or (b) some
+                # affected package name tokenizes to exactly this slug.
+                # A different plugin that merely shares a word (e.g. the
+                # plugin slug `stripe` vs advisories for
+                # payment-gateway-stripe-and-woocommerce-integration)
+                # must not force UNKNOWN. Prefix-guard is retained: a
+                # shorter slug that prefixes a longer package name
+                # (get-a-quote-button vs
+                # get-a-quote-button-for-woocommerce) does not count.
+                has_any_package = any(
+                    isinstance(item, dict) and (item.get("package") or {}).get("name")
+                    for item in affected
+                )
+                if slug and not has_any_package:
+                    adv_text = json.dumps(adv, sort_keys=True).lower()
+                    if re.search(rf"(?<![a-z0-9-]){re.escape(slug)}(?![a-z0-9-])", adv_text):
+                        uncertainty.append(
+                            f"OSV advisory {advisory_id} mentions the plugin slug but lacks an exact affected package record."
+                        )
                 continue
 
             alias_values = {advisory_id}
@@ -693,7 +716,7 @@ class GitHubIssuesConnector(DedupeConnector):
         self.timeout = timeout
 
     def check(self, finding: SurvivorFinding, manifest: WorkspaceManifest) -> ConnectorResponse:
-        if self.offline:
+        if self.offline or self.fixtures is not None or self.cache_path is not None:
             entries = self.fixtures
             if entries is None:
                 entries, err = load_dedupe_cache(
@@ -830,14 +853,32 @@ class DedupeEngine:
         self.pskey = pskey if pskey is not None else os.environ.get("PSKEY")
         self.wpscan_token = wpscan_token if wpscan_token is not None else os.environ.get("WPSCAN_API_TOKEN")
         self.require_optional_tokens = require_optional_tokens
-        self.connectors = connectors if connectors is not None else [
-            WordfenceFeedConnector(offline=offline, cache_path=wordfence_cache,
-                                   cache_max_age_hours=cache_max_age_hours),
-            OSVAdvisoryConnector(offline=offline, cache_path=osv_cache,
-                                 cache_max_age_hours=cache_max_age_hours),
-            GitHubIssuesConnector(offline=offline, cache_path=github_cache,
-                                  cache_max_age_hours=cache_max_age_hours),
-        ]
+        if connectors is not None:
+            self.connectors = connectors
+        else:
+            # Source policy: only build connectors for sources that were
+            # actually configured (cache path given, or online mode).
+            # An unconfigured source silently degrading every finding to
+            # UNKNOWN was the batch-wide bug (no GitHub cache existed).
+            # With no caches and offline=False all three live connectors
+            # are built (legacy behavior); with caches supplied, only
+            # those sources participate. A supplied-but-missing/stale
+            # cache still degrades to UNKNOWN via skipped_unconnected.
+            any_cache = any(
+                c is not None for c in (wordfence_cache, osv_cache, github_cache))
+            self.connectors = []
+            if wordfence_cache is not None or not any_cache:
+                self.connectors.append(WordfenceFeedConnector(
+                    offline=offline, cache_path=wordfence_cache,
+                    cache_max_age_hours=cache_max_age_hours))
+            if osv_cache is not None or not any_cache:
+                self.connectors.append(OSVAdvisoryConnector(
+                    offline=offline, cache_path=osv_cache,
+                    cache_max_age_hours=cache_max_age_hours))
+            if github_cache is not None or not any_cache:
+                self.connectors.append(GitHubIssuesConnector(
+                    offline=offline, cache_path=github_cache,
+                    cache_max_age_hours=cache_max_age_hours))
 
     def run(self, finding: SurvivorFinding, manifest: WorkspaceManifest) -> DedupeResult:
         all_matches: list[DedupeMatch] = []
@@ -849,7 +890,10 @@ class DedupeEngine:
         if not self.wpscan_token:
             connector_gaps.append("WPSCAN_API_TOKEN not configured (WPScan API feed skipped)")
 
-        had_degraded = False
+        # Fail-closed: an engine with no sources can never CLEAR.
+        had_degraded = not self.connectors
+        if had_degraded:
+            connector_gaps.append("no dedupe connectors configured")
         for connector in self.connectors:
             resp = connector.check(finding, manifest)
             connector_statuses[connector.source_name] = resp.status

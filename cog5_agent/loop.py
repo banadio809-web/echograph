@@ -20,6 +20,7 @@ from .contracts import (
 from .db import latest_receipt_hash
 from .llm import TriageAdapter
 from .primitives import Cog5Primitives, PrimitiveError
+from .ranking import rescore_open_paths
 
 
 @dataclass
@@ -38,6 +39,7 @@ class RunResult:
     receipt_chain_tip: str = ""
     survivor_records: list[dict[str, Any]] = field(default_factory=list)
     review_records: list[dict[str, Any]] = field(default_factory=list)
+    deferred_records: list[dict[str, Any]] = field(default_factory=list)  # budget-deferred, for review queue
     error_records: list[dict[str, str]] = field(default_factory=list)
 
     def to_summary_dict(self) -> dict[str, Any]:
@@ -47,6 +49,7 @@ class RunResult:
             "survivors_count": self.survivors_count,
             "disproved_count": self.disproved_count,
             "deferred_count": self.deferred_count,
+            "deferred_records": list(self.deferred_records),
             "review_count": self.review_count,
             "errors_count": self.errors_count,
             "tokens_used": self.tokens_used,
@@ -161,8 +164,8 @@ class Cog5Loop:
                 "inspected": True,
                 "retries": retries.retry_count,
             }
-        except BudgetExceededError:
-            return {"kind": "deferred", "path_id": path_id, "inspected": False, "retries": retries.retry_count}
+        except BudgetExceededError as exc:
+            return {"kind": "deferred", "path_id": path_id, "inspected": False, "retries": retries.retry_count, "reason": str(exc)[:500], "summary": summary}
         except Exception as exc:
             if type(exc).__name__ == "TriageReviewRequired":
                 return {
@@ -237,6 +240,12 @@ class Cog5Loop:
 
     def run(self) -> RunResult:
         result = RunResult()
+
+        # Rescore OPEN paths from all available signals before triage so
+        # paging/order reflect real priority, not the bridged binary rank.
+        # Cog5-owned (the harness that assigned the binary ranks is out of
+        # scope); no-op when every row lacks signals (legacy ranks kept).
+        rescore_open_paths(self.primitives.conn)
 
         # Step A: Adaptive Symbol-Resolution Pass
         helper_candidates = self._collect_helper_candidates()
@@ -371,6 +380,7 @@ class Cog5Loop:
             )
         elif persisted.get("kind") == "deferred":
             result.deferred_count += 1
+            result.deferred_records.append(_deferred_review_record(persisted))
         elif persisted.get("kind") == "verdict":
             verdict = persisted["result"]
             if verdict.get("status") == "SURVIVOR":
@@ -378,6 +388,29 @@ class Cog5Loop:
                 result.survivor_records.append(verdict["survivor_record"])
             elif verdict.get("status") == "DISPROVED":
                 result.disproved_count += 1
+
+
+def _deferred_review_record(outcome: dict[str, Any]) -> dict[str, Any]:
+    """Review-queue record for a budget-deferred path (never dropped).
+
+    Carries identifying triage context from the query_surface summary so
+    a human can re-queue the path; rank_score is the (rescored) value it
+    carried when deferred. Status DEFERRED is persisted separately by
+    ``Cog5Primitives.defer_path``.
+    """
+    summary = outcome.get("summary") if isinstance(outcome.get("summary"), dict) else {}
+    return {
+        "path_id": str(outcome.get("path_id", "")),
+        "disposition": "DEFERRED",
+        "reason": "budget_exceeded",
+        "detail": str(outcome.get("reason", ""))[:500],
+        "vuln_class": summary.get("vuln_class", ""),
+        "auth_context": summary.get("auth_context", ""),
+        "rank_score": summary.get("rank_score"),
+        "entry_point": summary.get("entry_point", ""),
+        "sink_symbol": summary.get("sink_symbol", ""),
+        "sink_file": summary.get("sink_file", ""),
+    }
 
 
 def write_survivors(out_path: str | Path, records: list[dict[str, Any]]) -> None:

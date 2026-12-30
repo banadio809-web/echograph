@@ -11,10 +11,11 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from dataclasses import dataclass, field
 from typing import Any, Iterable, Mapping, Sequence
 
-from .contract import Edge, Node, build_graph, canonical_json, seal
+from .contract import Edge, Node, build_graph, canonical_json, seal, unseal
 from .obligations import ObligationSpec, obligation_candidate, obligation_status
 
 LAB_SOURCE = "isolated_lab"
@@ -26,6 +27,28 @@ def _sha256_text(text: str) -> str:
 
 def _id(*parts: Any) -> str:
     return _sha256_text(canonical_json(list(parts)))[:32]
+
+
+#: A valid lab receipt is a SHA-256 hex digest (64 lowercase hex chars),
+#: exactly what contract.seal produces.
+RECEIPT_RE = re.compile(r"[0-9a-f]{64}")
+
+
+def compute_lab_receipt(record: Mapping[str, Any]) -> str:
+    body = {k: v for k, v in dict(record).items() if k != "receipt"}
+    return _sha256_text(canonical_json(body))
+
+
+def verify_lab_receipt(record: Mapping[str, Any], bound_obligation_id: str = "") -> tuple[bool, str]:
+    receipt = str(record.get("receipt") or "")
+    if not receipt or not RECEIPT_RE.fullmatch(receipt):
+        return False, "receipt_invalid"
+    if not unseal(dict(record)):
+        return False, "receipt_invalid"
+    carried = str(record.get("obligation_id") or "")
+    if carried and carried != bound_obligation_id:
+        return False, "receipt_invalid"
+    return True, ""
 
 
 def _obligation_node(spec: ObligationSpec, status: str) -> Node:
@@ -116,13 +139,16 @@ def close_from_lab_results(
         verdict = str(raw.get("verdict") or "unknown").lower()
         lab_id = str(raw.get("lab_id") or f"result[{index}]")
 
-        if not receipt:
-            unknown_reasons.append(f"{lab_id}: missing lab receipt")
+        bound_obligation = bind_by_lab.get(lab_id, "")
+        receipt_ok, receipt_reason = verify_lab_receipt(raw, bound_obligation)
+        if not receipt_ok:
+            unknown_reasons.append(f"{lab_id}: {receipt_reason} (missing, malformed or recomputation/binding mismatch)")
             node = _lab_node({**raw, "verdict": "unknown"})
             nodes.append(node)
             verifications.append({
-                "lab_id": lab_id, "receipt": "", "verdict": "unknown",
-                "obligation_id": bind_by_lab.get(lab_id, ""),
+                "lab_id": lab_id, "receipt": receipt, "verdict": "unknown",
+                "unknown_reason": receipt_reason,
+                "obligation_id": bound_obligation,
                 "matches_obligation": False,
             })
             continue

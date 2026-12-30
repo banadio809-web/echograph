@@ -291,6 +291,30 @@ def export_remediation_jsonl(
     return target
 
 
+# Static-candidate severity priors by CWE (triage ordering only -- every
+# finding here is still an unconfirmed static candidate; severity never
+# implies verification). FILE_READ/OPTIONS_UPDATE/FILE_UPLOAD/FILE_DELETE
+# dominate the batch and sort to error by default.
+_CWE_SARIF_LEVELS = {
+    "CWE-22": "error",    # path traversal / file read-delete
+    "CWE-73": "error",    # external control of file name
+    "CWE-434": "error",   # unrestricted upload
+    "CWE-862": "error",   # missing authorization
+    "CWE-352": "error",   # CSRF
+    "CWE-89": "error",    # SQL injection
+    "CWE-79": "error",    # XSS
+    "CWE-287": "warning", # authentication issues
+    "CWE-918": "warning", # SSRF
+    "CWE-601": "note",    # open redirect
+    "CWE-200": "note",    # info exposure
+    "CWE-502": "error",   # deserialization
+}
+
+
+def sarif_level_for_cwe(cwe_candidate: str) -> str:
+    return _CWE_SARIF_LEVELS.get(str(cwe_candidate or "").upper(), "warning")
+
+
 def build_sarif_document(
     findings: list[SurvivorFinding],
     manifest: WorkspaceManifest,
@@ -310,7 +334,7 @@ def build_sarif_document(
                 "fullDescription": {
                     "text": "Defensive static review finding recommending idiomatic WordPress security controls."
                 },
-                "defaultConfiguration": {"level": "warning"},
+                "defaultConfiguration": {"level": sarif_level_for_cwe(finding.cwe_candidate)},
                 "helpUri": "https://cwe.mitre.org/data/definitions/" + finding.cwe_candidate.replace("CWE-", "") + ".html",
                 "properties": {"owasp": validate_cwe_candidate(finding.cwe_candidate)},
             }
@@ -325,7 +349,8 @@ def build_sarif_document(
             {
                 "ruleId": rule_id,
                 "partialFingerprints": partial_fingerprints,
-                "level": "warning",
+                "level": sarif_level_for_cwe(finding.cwe_candidate),
+                "properties": {"severity": sarif_level_for_cwe(finding.cwe_candidate), "candidate_only": True},
                 "message": {
                     "text": (
                         f"[{finding.finding_id}] Missing {finding.missing_control} at "

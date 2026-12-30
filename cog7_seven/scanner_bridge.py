@@ -34,6 +34,7 @@ PRIVILEGE_MAP = {
     "editor": "editor",
     "admin": "administrator",
     "administrator": "administrator",
+    "shop_manager": "shop_manager",
     "unknown": "unknown",
 }
 
@@ -46,22 +47,50 @@ def _id(*parts: Any) -> str:
     return _sha256_text(canonical_json(list(parts)))[:32]
 
 
+def _permission_callback(entry: Mapping[str, Any]) -> dict[str, Any]:
+    """Structured permission_callback (never str(dict) garbage)."""
+    pc = entry.get("permission_callback")
+    if pc is None:
+        extra = entry.get("extra") or {}
+        pc = extra.get("permission_callback") if isinstance(extra, Mapping) else None
+    if isinstance(pc, Mapping):
+        return {"type": str(pc.get("type") or "unresolved"),
+                "name": str(pc.get("name") or ""),
+                "class": str(pc.get("class") or ""),
+                "method": str(pc.get("method") or "")}
+    if isinstance(pc, (list, tuple)):
+        return {"type": "array_callable", "name": "::".join(str(x) for x in pc)}
+    if isinstance(pc, str) and pc:
+        return {"type": "string", "name": pc}
+    return {"type": "none", "name": ""}
+
+
 def _entry(entry: Mapping[str, Any]) -> dict[str, Any]:
     raw_kind = str(entry.get("kind") or "direct")
     # EchoGraph entrypoint kinds are a strict enum; normalize scanner kinds.
+    # raw_kind is preserved so nopriv semantics survive (ajax_nopriv,
+    # admin_post_nopriv) instead of collapsing to a generic entry.
     kind_map = {
         "ajax_priv": "ajax",
         "ajax_nopriv": "ajax",
         "admin_post": "admin_post",
         "admin_post_priv": "admin_post",
+        "admin_post_nopriv": "admin_post",
         "rest": "rest",
         "rest_explicit": "rest",
         "shortcode": "shortcode",
         "cron": "cron",
         "block": "block",
+        "block_render": "block",
         "direct": "direct",
+        "activation": "direct",
+        "deactivation": "direct",
+        "uninstall": "direct",
+        "public_hook": "direct",
+        "hook": "direct",
     }
     kind = kind_map.get(raw_kind, "direct")
+    nopriv = raw_kind in {"ajax_nopriv", "admin_post_nopriv"} or bool(entry.get("nopriv"))
     hook = str(entry.get("hook") or entry.get("id") or "")
     callback = entry.get("callback") or {}
     callback_name = ""
@@ -72,10 +101,13 @@ def _entry(entry: Mapping[str, Any]) -> dict[str, Any]:
         callback_name = callback
     result = {
         "kind": kind,
+        "raw_kind": raw_kind,
+        "nopriv": nopriv,
         "id": hook,
         "callback": callback_name,
         "callback_state": "resolved" if callback_name else "unknown",
-        "permission_callback": str(entry.get("permission_callback") or ""),
+        "permission_callback": _permission_callback(entry),
+        "permission_callback_name": _permission_callback(entry).get("name", ""),
         "file": str(entry.get("file") or ""),
         "line": int(entry.get("line") or 0),
     }
@@ -91,14 +123,32 @@ def _guards(finding: Mapping[str, Any]) -> list[dict[str, Any]]:
     guard = finding.get("guard_analysis") or {}
     observed: list[dict[str, Any]] = []
     caps = guard.get("caps_dominating") or []
-    if caps:
+    for cap in caps:
         observed.append({"kind": "capability", "dominates": True,
-                         "detail": ",".join(str(c) for c in caps)})
+                         "detail": str(cap), "cap": str(cap)})
+    meta_caps = guard.get("meta_caps_dominating") or []
+    meta_objects = set(str(x) for x in (guard.get("meta_cap_objects_dominating") or []))
+    for cap in meta_caps:
+        observed.append({"kind": "capability", "dominates": True,
+                         "detail": "meta:" + str(cap), "cap": str(cap),
+                         "meta_cap": True,
+                         "meta_cap_object": str(cap) in meta_objects})
     if guard.get("nonce_dominating"):
         observed.append({"kind": "nonce", "dominates": True, "detail": "nonce"})
-    if guard.get("permission_callback"):
+    if guard.get("referer_dominating"):
+        observed.append({"kind": "referer", "dominates": True, "detail": "referer"})
+    if guard.get("logged_in_only"):
+        observed.append({"kind": "logged_in", "dominates": True, "detail": "logged_in"})
+    # Entry-level permission_callback (PHP emits it on the entry, not in
+    # guard_analysis): __return_true means explicitly public.
+    entry = finding.get("entry") or {}
+    pc = _permission_callback(entry) if isinstance(entry, Mapping) else {"type": "none"}
+    if pc.get("type") == "return_true" or pc.get("name") == "__return_true":
+        observed.append({"kind": "permission_callback", "dominates": False,
+                         "detail": "public:__return_true", "public": True})
+    elif pc.get("name"):
         observed.append({"kind": "permission_callback", "dominates": True,
-                         "detail": str(guard["permission_callback"])})
+                         "detail": str(pc.get("name")), "permission_callback": pc})
     for trap in guard.get("traps") or []:
         observed.append({"kind": "capability", "dominates": False,
                          "detail": f"trap:{trap}"})
@@ -188,6 +238,62 @@ def _nonce_context(code: str) -> tuple[str | None, str | None]:
     return None, None
 
 
+_KNOWN_SANITIZERS = {
+    "intval", "absint", "floatval", "doubleval", "boolval", "sanitize_text_field",
+    "sanitize_textarea_field", "sanitize_key", "sanitize_title", "sanitize_email",
+    "sanitize_user", "sanitize_hex_color", "sanitize_html_class",
+    "sanitize_file_name", "sanitize_url", "sanitize_textarea_field",
+    "esc_url", "esc_url_raw", "esc_html", "esc_textarea", "esc_attr", "esc_sql",
+    "wp_kses_post", "wp_kses_data", "wp_kses", "basename", "wp_basename",
+    "md5", "sha1", "hash", "wp_hash", "abs", "round", "ceil", "floor",
+    "number_format", "sanitize_post_field",
+}
+
+
+def _sanitizers_observed(code_slice: str, evidence: Mapping[str, Any]) -> list[str]:
+    """Sanitizer calls visible in the transmitted slice + registered ones.
+
+    Heuristic: the PHP engine applies sanitizers during taint tracking but
+    does not emit the applied list per finding (except register_setting
+    sanitizers), so names are recovered from the code slice the way
+    _request_parameters already recovers sources. This is evidence, not a
+    proof of neutralization for the sink's context.
+    """
+    names = set()
+    for name in _KNOWN_SANITIZERS:
+        if re.search(r"\b" + re.escape(name) + r"\s*\(", code_slice or ""):
+            names.add(name)
+    registered = evidence.get("registered_option_sanitizers") or []
+    for item in registered:
+        if isinstance(item, str) and item:
+            names.add(item)
+        elif isinstance(item, Mapping) and item.get("name"):
+            names.add(str(item["name"]))
+    return sorted(names)
+
+
+def _source_profile(labels: list[str], entry_kind: str) -> tuple[str, str]:
+    """(source_kind, dominant_type) from ALL taint labels, not just [0]."""
+    lowered = [l.lower() for l in labels]
+    if any(l.startswith("stored:") for l in lowered):
+        return "stored", "stored"
+    if any("php://input" in l for l in lowered):
+        return ("rest_param" if entry_kind == "rest" else "php_input"), "php_input"
+    if any(l.startswith("$request->") for l in lowered):
+        return ("rest_param" if entry_kind == "rest" else "request_object"), "request"
+    if any(l.startswith("shortcode") for l in lowered):
+        return "shortcode_attr", "shortcode"
+    if any(l.startswith("$_session") for l in lowered):
+        return "session", "session"
+    if labels:
+        return ("rest_param" if entry_kind == "rest" else "superglobal"), labels[0]
+    return ("rest_param" if entry_kind == "rest" else "superglobal"), "request"
+
+
+_RANK_ACTOR = {0: "anonymous", 1: "subscriber", 2: "contributor", 3: "author",
+               4: "editor", 5: "shop_manager", 6: "administrator"}
+
+
 def findings_to_candidates(findings: Iterable[Mapping[str, Any]]) -> tuple[list[dict[str, Any]], list[str]]:
     """Map scanner findings to EchoGraph candidate records.
 
@@ -218,12 +324,11 @@ def findings_to_candidates(findings: Iterable[Mapping[str, Any]]) -> tuple[list[
 
         source_path = str(entry.get("file") or sink.get("file") or "")
         kind = str(entry.get("kind") or "direct")
-        source_kind = "rest_param" if kind == "rest" else "superglobal"
         evidence = raw.get("evidence") or {}
-        taint_sources = evidence.get("taint_sources") or []
-        taint_type = str(taint_sources[0]) if taint_sources else "request"
+        taint_labels = [str(x) for x in (evidence.get("taint_sources") or [])]
+        source_kind, taint_type = _source_profile(taint_labels, kind)
         source = {"path": source_path, "kind": source_kind,
-                  "type": taint_type}
+                  "type": taint_type, "labels": taint_labels}
         sink_target = str(sink.get("name") or "unknown_sink")
         sink_obj = {
             "target": sink_target,
@@ -246,6 +351,11 @@ def findings_to_candidates(findings: Iterable[Mapping[str, Any]]) -> tuple[list[
             code_slice)
         if option_match:
             literals["option_name"] = option_match.group(2)
+        _priv_key = str(raw.get("privilege") or "unknown").lower()
+        _actor = PRIVILEGE_MAP.get(_priv_key)
+        if _actor is None or _actor == "unknown":
+            _rank = raw.get("privilege_rank")
+            _actor = _RANK_ACTOR.get(int(_rank), _priv_key) if isinstance(_rank, int) else _priv_key
         candidate = {
             "candidate_id": _id(plugin, str(raw.get("plugin_version") or ""),
                                 json.dumps(_entry(entry), sort_keys=True),
@@ -254,14 +364,13 @@ def findings_to_candidates(findings: Iterable[Mapping[str, Any]]) -> tuple[list[
             "plugin_slug": plugin,
             "plugin_version": str(raw.get("plugin_version") or ""),
             "source_sha256": str(raw.get("sha256") or ""),
-            "actor": PRIVILEGE_MAP.get(str(raw.get("privilege") or "unknown").lower(),
-                                     str(raw.get("privilege") or "unknown")),
+            "actor": _actor,
             "vuln_class_hint": str(raw.get("category") or "unknown"),
             "entrypoint": _entry(entry),
             "source": source,
             "sink": sink_obj,
             "static_path": static_path,
-            "sanitizers_observed": [],
+            "sanitizers_observed": _sanitizers_observed(code_slice, evidence),
             "guards_observed": _guards(raw),
             "storage_container": "",
             "storage_chain": [],
@@ -272,6 +381,17 @@ def findings_to_candidates(findings: Iterable[Mapping[str, Any]]) -> tuple[list[
             "evidence_refs": [f"scanner:{raw.get('id') or index}"],
             "scanner_title": str(raw.get("title") or ""),
             "scanner_cvss": float(raw.get("cvss_score") or 0.0),
+            "scanner_cvss_score": float(raw.get("cvss_score") or 0.0),
+            "scanner_cvss_vector": str(raw.get("cvss_vector") or ""),
+            "scanner_severity": str(raw.get("severity") or ""),
+            "scanner_bounty_tier": str(raw.get("bounty_tier") or raw.get("severity") or ""),
+            "scanner_category": str(raw.get("category") or ""),
+            "scanner_privilege_rank": raw.get("privilege_rank") if isinstance(raw.get("privilege_rank"), int) else None,
+            "scanner_active_installs": raw.get("active_installs") if isinstance(raw.get("active_installs"), int) else 0,
+            "scanner_taint_sources": taint_labels,
+            "scanner_taint_contexts": [str(x) for x in (evidence.get("taint_contexts") or [])],
+            "scanner_required_capability": str(evidence.get("required_capability") or ""),
+            "scanner_stored": bool(evidence.get("stored")),
             "scanner_routing": dict(raw.get("routing") or {}),
             "scanner_code_slice": code_slice,
             "scanner_evidence": dict(raw.get("evidence") or {}),

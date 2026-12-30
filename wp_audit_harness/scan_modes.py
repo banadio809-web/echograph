@@ -32,6 +32,10 @@ class ScanModeConfig:
     use_builtin: bool = True
     use_cpg: bool = True
     wordfence_decjan_mode: bool = False
+    # Cog3 content_hash incremental re-indexing: safe to enable broadly —
+    # a fingerprint mismatch (eligibility/identity change) forces full
+    # reindex inside Cog3Indexer.run(), so stale-graph risk is nil.
+    incremental: bool = True
     eligible_classes: tuple[str, ...] | None = None
     hook_types: tuple[str, ...] | None = None
     focus_components: tuple[str, ...] | None = None
@@ -178,6 +182,7 @@ SCAN_MODES["quick"] = ScanModeConfig(
     use_builtin=True,
     use_cpg=False,
     wordfence_decjan_mode=False,
+    incremental=False,
     eligible_classes=(
         "rce",
         "arbitrary_file_upload",

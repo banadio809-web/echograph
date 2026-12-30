@@ -33,6 +33,12 @@ type Entry struct {
 	File     string                 `json:"file"`
 	Line     int                    `json:"line"`
 	Callback map[string]interface{} `json:"callback,omitempty"`
+	// PermissionCallback preserves the PHP entry's permission_callback
+	// (null or {type,name,class,method}); []interface{} for array callables.
+	PermissionCallback interface{}            `json:"permission_callback,omitempty"`
+	Methods            []string               `json:"methods,omitempty"`
+	Route              string                 `json:"route,omitempty"`
+	Extra              map[string]interface{} `json:"extra,omitempty"`
 }
 
 type Sink struct {
@@ -44,6 +50,7 @@ type Sink struct {
 type GuardAnalysis struct {
 	CapsDominating     []string `json:"caps_dominating"`
 	MetaCapsDominating []string `json:"meta_caps_dominating"`
+	MetaCapObjects     []string `json:"meta_cap_objects_dominating"`
 	NonceDominating    bool     `json:"nonce_dominating"`
 	RefererDominating  bool     `json:"referer_dominating"`
 	LoggedInOnly       bool     `json:"logged_in_only"`
@@ -78,9 +85,11 @@ type Finding struct {
 }
 
 type EngineOutput struct {
-	Plugin   map[string]interface{} `json:"plugin"`
-	Stats    map[string]interface{} `json:"stats"`
-	Findings []Finding              `json:"findings"`
+	Plugin   map[string]interface{}   `json:"plugin"`
+	Stats    map[string]interface{}   `json:"stats"`
+	Findings []Finding                `json:"findings"`
+	Handlers []map[string]interface{} `json:"handlers,omitempty"`
+	Settings []map[string]interface{} `json:"settings_registrations,omitempty"`
 }
 
 type Result struct {

@@ -13,7 +13,7 @@ import os
 import time
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Sequence
+from typing import Any, Callable, Sequence
 
 from .echospider_pipeline import EchoSpiderConfig, run_echospider_pipeline
 
@@ -71,6 +71,9 @@ def run_batch(
     roles: Sequence[str] = ("anonymous", "subscriber", "administrator"),
     limit: int = 0,
     budget_ms: int = 30000,
+    baseline_url: str | None = None,
+    state_snapshot: Callable[[], dict[str, Any]] | None = None,
+    state_restore: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     out_dir.mkdir(parents=True, exist_ok=True)
     bookmark_path = out_dir / "bookmark.json"
@@ -83,6 +86,7 @@ def run_batch(
     labels_count = int(bookmark.get("labels_found") or 0)
     obligations_count = int(bookmark.get("obligations") or 0)
     skipped_no_zip = int(bookmark.get("skipped_no_zip") or 0)
+    blocked_setup_count = int(bookmark.get("blocked_setup") or 0)
     errors = int(bookmark.get("errors") or 0)
 
     findings = _read_findings(findings_path)
@@ -130,6 +134,9 @@ def run_batch(
         try:
             cfg = EchoSpiderConfig(
                 base_url=base_url,
+                baseline_url=baseline_url,
+                state_snapshot=state_snapshot,
+                state_restore=state_restore,
                 plugin_slug=slug,
                 plugin_version=version,
                 out_dir=plugin_out,
@@ -185,8 +192,23 @@ def run_batch(
             errors += 1
             status = f"error:{type(exc).__name__}"
 
-        processed.add(key)
-        new_done += 1
+        # Retry policy: a blocked_setup (or any exception) plugin is NOT
+        # marked processed, so the next run retries it once providers are
+        # configured. Only completed runs (status "ok", or a finished run
+        # with a non-blocked status such as incomplete_baseline/failed)
+        # are recorded as processed.
+        is_blocked = status == "blocked_setup" or status.startswith("error:")
+        if is_blocked:
+            blocked_setup_count += 1
+            print(
+                f"BLOCKED_SETUP: plugin {key} not marked processed; "
+                f"will retry on rerun (reason={status}). "
+                "Configure snapshot/restore providers to proceed.",
+                flush=True,
+            )
+        else:
+            processed.add(key)
+            new_done += 1
         bookmark.update({
             "schema_version": "1.0.0",
             "record_type": "echospider_batch_bookmark",
@@ -205,6 +227,7 @@ def run_batch(
             "new_joiners_this_run": new_joiners,
             "obligations": obligations_count,
             "skipped_no_zip": skipped_no_zip,
+            "blocked_setup": blocked_setup_count,
             "errors": errors,
             "last_plugin": key,
             "last_result": status,
@@ -224,6 +247,7 @@ def run_batch(
         "new_joiners_this_run": new_joiners,
         "obligations": obligations_count,
         "skipped_no_zip": skipped_no_zip,
+        "blocked_setup": blocked_setup_count,
         "errors": errors,
         "processed_plugin_keys": sorted(processed),
         "elapsed_s": round(time.time() - started, 1),
@@ -245,6 +269,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     p.add_argument("--roles", default="anonymous,subscriber,administrator")
     p.add_argument("--limit", type=int, default=0)
     p.add_argument("--budget-ms", type=int, default=30000)
+    p.add_argument("--baseline-url", default=None,
+                   help="separate plugin-free lab; leave unset for no-baseline capped labels")
     args = p.parse_args(argv)
 
     result = run_batch(
@@ -259,6 +285,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         roles=tuple(r.strip() for r in args.roles.split(",") if r.strip()),
         limit=args.limit,
         budget_ms=args.budget_ms,
+        baseline_url=args.baseline_url,
     )
     print(json.dumps({
         "plugins_total": result.get("plugins_total"),
@@ -269,9 +296,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         "new_joiners_this_run": result.get("new_joiners_this_run"),
         "skipped_no_zip": result.get("skipped_no_zip"),
         "errors": result.get("errors"),
+        "blocked_setup": result.get("blocked_setup"),
         "bookmark": str(Path(args.out) / "bookmark.json"),
     }, indent=2))
-    return 0
+    return 1 if result.get("blocked_setup") else 0
 
 
 if __name__ == "__main__":

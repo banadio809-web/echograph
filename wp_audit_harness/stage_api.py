@@ -389,10 +389,33 @@ class RunEvidence:
             with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as stream:
                 json.dump(self.manifest, stream, indent=2, sort_keys=True)
                 stream.write("\n")
-            os.replace(tmp_name, self.manifest_path)
+                stream.flush()
+            # Windows: AV/indexer locks can make os.replace fail with
+            # Errno 22 (Invalid argument) -- this crash lost a 33-minute
+            # woo-vietnam-checkout run. Retry briefly, then fall back to
+            # a direct write so a lock never kills the whole pipeline.
+            import time as _time
+            last_error: OSError | None = None
+            for _attempt in range(8):
+                try:
+                    os.replace(tmp_name, self.manifest_path)
+                    last_error = None
+                    break
+                except OSError as exc:
+                    last_error = exc
+                    _time.sleep(0.25 * (_attempt + 1))
+            if last_error is not None:
+                tmp_path = Path(tmp_name)
+                payload = tmp_path.read_text(encoding="utf-8") if tmp_path.is_file() else None
+                if payload is None:
+                    raise last_error
+                self.manifest_path.write_text(payload, encoding="utf-8")
         finally:
             if os.path.exists(tmp_name):
-                os.unlink(tmp_name)
+                try:
+                    os.unlink(tmp_name)
+                except OSError:
+                    pass
         return self.manifest_path
 
 

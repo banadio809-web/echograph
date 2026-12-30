@@ -29,6 +29,7 @@ use PhpParser\NodeFinder;
  *
  * Guard set shape:
  * ['caps' => [cap => true], 'meta_caps' => [cap => true],
+ *  'meta_cap_objects' => [cap => true],
  *  'nonce' => bool, 'referer' => bool, 'logged_in' => bool,
  *  'self_check' => bool, 'traps' => [string => true],
  *  'allowlist_vars' => [var => true]]
@@ -45,6 +46,7 @@ final class GuardAnalyzer
         return [
             'caps' => [],
             'meta_caps' => [],
+            'meta_cap_objects' => [],
             'nonce' => false,
             'referer' => false,
             'logged_in' => false,
@@ -62,7 +64,7 @@ final class GuardAnalyzer
     public static function mergeGuards(array $a, array $b): array
     {
         $out = self::emptyGuards();
-        foreach (['caps', 'meta_caps', 'traps', 'allowlist_vars'] as $key) {
+        foreach (['caps', 'meta_caps', 'meta_cap_objects', 'traps', 'allowlist_vars'] as $key) {
             $out[$key] = ($a[$key] ?? []) + ($b[$key] ?? []);
         }
         foreach (['nonce', 'referer', 'logged_in', 'self_check'] as $key) {
@@ -261,7 +263,7 @@ final class GuardAnalyzer
     private static function intersectGuards(array $a, array $b): array
     {
         $out = self::emptyGuards();
-        foreach (['caps', 'meta_caps', 'traps', 'allowlist_vars'] as $key) {
+        foreach (['caps', 'meta_caps', 'meta_cap_objects', 'traps', 'allowlist_vars'] as $key) {
             $out[$key] = array_intersect_key($a[$key] ?? [], $b[$key] ?? []);
         }
         foreach (['nonce', 'referer', 'logged_in', 'self_check'] as $key) {
@@ -362,6 +364,7 @@ final class GuardAnalyzer
                 if ($cap !== null) {
                     if (isset($call->args[1])) {
                         $g['meta_caps'][$cap] = true;
+                        $g['meta_cap_objects'][$cap] = true;
                     } else {
                         $g['caps'][$cap] = true;
                     }
@@ -461,6 +464,10 @@ final class GuardAnalyzer
             $minCapRank = min(array_map(static fn (string $c): int => self::capRank($c), $caps));
             $rank = max($rank, $minCapRank);
         }
+        // Meta caps do NOT lift rank here: accessControl() decides whether a
+        // meta cap satisfies the sink. Unconditional lift mis-actors unauth
+        // routes guarded by an unrelated meta cap. Objects are emitted as
+        // meta_cap_objects_dominating evidence instead.
         if (!empty($guards['logged_in'])) {
             $rank = max($rank, 1);
         }

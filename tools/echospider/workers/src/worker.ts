@@ -61,8 +61,10 @@ function parseArgs(): Args {
     role: (map["role"] || "anonymous") as Role,
     plugin: map["plugin"] || "unknown",
     version: map["version"] || "0.0.0",
-    username: map["username"],
-    password: map["password"],
+    // Credentials: env (ECHOSPIDER_*) preferred — daemon sets them;
+    // argv kept only for manual CLI use (visible in process lists).
+    username: process.env.ECHOSPIDER_USERNAME || map["username"],
+    password: process.env.ECHOSPIDER_PASSWORD || map["password"],
     out: map["out"] || "events.jsonl",
     path: map["path"] || "/",
     budgetMs: Number(map["budget-ms"] || "60000"),
@@ -162,11 +164,11 @@ async function login(page: Page, args: Args): Promise<void> {
     return;
   }
   if (!args.password) throw new Error(`password missing for role ${args.role}`);
-  await page.goto(`${args.baseUrl}/wp-login.php`, { waitUntil: "domcontentloaded" });
+  await page.goto(`${args.baseUrl}/wp-login.php`, { waitUntil: "domcontentloaded", timeout: 60000 });
   await page.fill("#user_login", args.username);
   await page.fill("#user_pass", args.password || "");
   await page.click("#wp-submit");
-  await page.waitForLoadState("domcontentloaded");
+  await page.waitForLoadState("domcontentloaded", { timeout: 60000 });
   if (new URL(page.url()).pathname.endsWith("/wp-login.php")) {
     throw new Error(`login was not verified for role ${args.role}`);
   }
@@ -370,7 +372,7 @@ async function main(): Promise<void> {
       try {
         const target = new URL(currentPath, base.origin).href;
         await page.goto(target, {
-          waitUntil: "domcontentloaded", timeout: Math.min(remaining, 10000),
+          waitUntil: "domcontentloaded", timeout: Math.min(remaining, 60000),
         });
         const extracted = await extractPage(page);
         const fingerprint = emitPageObservations(args, extracted, emit);
@@ -395,8 +397,7 @@ async function main(): Promise<void> {
     }
     const firstPage = pageObservations[0];
     await page.goto(new URL(firstPage.path, base.origin).href, {
-      waitUntil: "domcontentloaded", timeout: Math.max(1000,
-        Math.min(args.budgetMs - (Date.now() - started), 10000)),
+      waitUntil: "domcontentloaded", timeout: 60000,
     });
     const extracted: any = await extractPage(page);
     const stateFingerprint = firstPage.fingerprint;

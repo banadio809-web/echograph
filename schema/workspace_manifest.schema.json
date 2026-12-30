@@ -19,7 +19,8 @@
     "included_php_files",
     "excluded_paths",
     "vendor_hashes",
-    "warnings"
+    "warnings",
+    "latest_version_check"
   ],
   "properties": {
     "schema_version": { "type": "string", "const": "1.0.0" },
@@ -86,6 +87,19 @@
     "warnings": {
       "type": "array",
       "items": { "type": "string" }
+    },
+    "latest_version_check": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "reason", "scanned_version", "latest_version", "source", "checked_at"],
+      "properties": {
+        "status": { "type": "string", "enum": ["current", "outdated", "ahead", "unknown"] },
+        "reason": { "type": "string" },
+        "scanned_version": { "type": "string" },
+        "latest_version": { "type": ["string", "null"] },
+        "source": { "type": ["string", "null"] },
+        "checked_at": { "type": ["string", "null"] }
+      }
     }
   }
 }

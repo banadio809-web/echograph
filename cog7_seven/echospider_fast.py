@@ -12,9 +12,11 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import ipaddress
 import json
 import os
 import re
+import socket
 import subprocess
 import time
 import zipfile
@@ -45,8 +47,10 @@ def _sha256(text: str) -> str:
 
 
 def _event(slug: str, version: str, role: str, event_type: str,
-           data: dict[str, Any], source: str = "browser_probe",
+           data: dict[str, Any], source: str = "browser_worker",
            handler: str = "") -> dict[str, Any]:
+    if source == "browser_probe":
+        source = "browser_worker"
     body = {
         "schema_version": "1.0.0",
         "event_type": event_type,
@@ -106,6 +110,51 @@ def candidate_actions_from_findings(findings: Sequence[Mapping[str, Any]]) -> tu
         actions.add(eid)
     return actions, candidates
 
+
+def validate_local_target(base_url: str, *, resolver=None) -> str:
+    """Refuse any non-local target BEFORE credentials are sent.
+
+    Mirrors tools/echospider/daemon/main.go validateSandboxURL, strengthened:
+    host must be localhost, a loopback IP (127.0.0.0/8 or ::1), or a hostname
+    resolving ONLY to loopback addresses. DNS failure or mixed/non-loopback
+    answers refuse. Scheme must be http/https; no userinfo/query/fragment.
+    Returns normalized base_url (no trailing slash). Raises ValueError.
+    """
+    raw = str(base_url or "")
+    parsed = urlparse(raw)
+    if parsed.scheme not in ("http", "https") or not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment:
+        raise ValueError(f"refusing non-local/sandbox target {raw!r}: target must be an allowlisted local sandbox URL")
+    host = parsed.hostname.strip("[]").lower()
+    allowed = False
+    if host == "localhost":
+        allowed = True
+    else:
+        try:
+            ip = ipaddress.ip_address(host)
+            allowed = ip.is_loopback
+        except ValueError:
+            ip = None
+        if not allowed and ip is None:
+            resolve = resolver or (lambda h, p, *a, **k: socket.getaddrinfo(h, p, proto=socket.IPPROTO_TCP))
+            try:
+                infos = resolve(host, parsed.port or (443 if parsed.scheme == "https" else 80))
+            except Exception as exc:
+                raise ValueError(f"refusing target {raw!r}: DNS resolution failed for {host!r}") from exc
+            addrs = []
+            for info in infos or []:
+                try:
+                    addrs.append(info[4][0])
+                except Exception:
+                    continue
+            if not addrs:
+                raise ValueError(f"refusing target {raw!r}: DNS resolution returned no addresses for {host!r}")
+            try:
+                allowed = all(ipaddress.ip_address(a).is_loopback for a in addrs)
+            except ValueError:
+                allowed = False
+    if not allowed:
+        raise ValueError(f"refusing non-local target {raw!r}: host {host!r} is not localhost/loopback-only")
+    return raw.rstrip("/")
 
 def _login(session: requests.Session, base_url: str, username: str, password: str) -> bool:
     try:
@@ -223,13 +272,12 @@ def probe_plugin(
     accounts: Mapping[str, Mapping[str, str]],
     pages: Sequence[str] = ("/",),
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
+    base_url = validate_local_target(base_url)
+    login_failed_roles: list[str] = []
     actions, candidates = candidate_actions_from_findings(findings)
     events: list[dict[str, Any]] = []
-
-    for action in sorted(actions):
-        events.append(_event(slug, version, "administrator", "surface.registered",
-                             {"surface": "ajax_priv", "action": action},
-                             source="introspection_agent", handler="wp_ajax_" + action))
+    # NOTE: no fabricated "introspection"/surface.registered events from static
+    # findings. Labels must come only from real browser/HTTP observations below.
 
     discovered: list[str] = []
     admin_acc = accounts.get("administrator") or accounts.get("admin") or {}
@@ -246,12 +294,27 @@ def probe_plugin(
         front_pages = ["/"]
 
     roles = _candidate_roles(candidates)
+    role_status: dict[str, str] = {}
     for role in roles:
         session = requests.Session()
         if role != "anonymous":
             acc = accounts.get(role) or accounts.get("subscriber") or {}
             if acc.get("username"):
-                _login(session, base_url, str(acc.get("username")), str(acc.get("password") or ""))
+                if not _login(session, base_url, str(acc.get("username")), str(acc.get("password") or "")):
+                    login_failed_roles.append(role)
+                    role_status[role] = "login_failed"
+                    events.append(_event(slug, version, role, "role.login_failed", {
+                        "role": role, "status": "login_failed",
+                    }, handler=""))
+                    continue
+            else:
+                login_failed_roles.append(role)
+                role_status[role] = "login_failed"
+                events.append(_event(slug, version, role, "role.login_failed", {
+                    "role": role, "status": "login_failed",
+                }, handler=""))
+                continue
+        role_status[role] = "ok"
         target_urls: list[str] = []
         for page in list(pages) + list(front_pages):
             target_urls.append(base_url.rstrip("/") + (page if page.startswith("/") else "/" + page))
@@ -311,7 +374,9 @@ def probe_plugin(
         events.append(_event(slug, version, role, "exploration.completed", {
             "role": role, "states": len(seen_urls), "methods": "http_probe",
         }, handler=""))
-    labels = label_events(events, plugin_slug=slug)
+    # Defense-in-depth: never label observations gathered under a failed login.
+    events = [e for e in events if e.get("role") not in login_failed_roles or e.get("event_type") == "role.login_failed"]
+    labels = label_events([e for e in events if e.get("event_type") != "role.login_failed"], plugin_slug=slug)
     joined, obligations = join_labels_with_static(labels, candidates)
     return events, labels, joined, obligations
 
@@ -426,6 +491,7 @@ def run_fast_batch(
     limit: int = 0,
     pages: Sequence[str] = ("/", "/wp-admin/profile.php"),
 ) -> dict[str, Any]:
+    base_url = validate_local_target(base_url)
     out_dir.mkdir(parents=True, exist_ok=True)
     bookmark_path = out_dir / "bookmark.json"
     joiners_path = out_dir / "joiners.jsonl"

@@ -189,8 +189,11 @@ def _validate_response(
         guards = finding.get("guards", [])
         if not isinstance(entry_points, list) or not isinstance(guards, list):
             raise ValueError(f"PHP worker finding {index} entry/guard evidence is malformed.")
-        resolved_file = workspace.resolve(strict=True).joinpath(*PurePosixPath(citation["file"]).parts).resolve(strict=True)
-        canonical_file = str(resolved_file)
+        # Store the WORKSPACE-RELATIVE path (like builtin/CPG): gate
+        # receipts require a confined relative path. The resolved absolute
+        # path stays in the citation for verification only.
+        _resolve_relative_file(workspace, citation["file"])
+        canonical_file = str(PurePosixPath(citation["file"]))
         content = "\0".join((citation["file"], str(citation["line"]), class_id, source, sink))
         candidate_id = "phpw_" + hashlib.sha256(content.encode("utf-8")).hexdigest()[:24]
         if candidate_id in seen_ids:

@@ -576,6 +576,10 @@ final class TaintTracker
             return Taint::union(...$argTaints);
         }
         if ($node instanceof Expr\Closure || $node instanceof Expr\ArrowFunction) {
+            // Merely creating a closure does not execute it. Call sites
+            // ($fn(...), call_user_func($fn, ...), IIFEs) resolve and
+            // analyze it below; a closure passed as a callback to an
+            // unknown function is conservatively assumed to run.
             return Taint::clean();
         }
         if ($node instanceof Expr\Isset_ || $node instanceof Expr\Empty_
@@ -661,9 +665,20 @@ final class TaintTracker
     {
         $name = AstUtil::funcName($node);
         if ($name === null) {
+            [$argTaints, $argNodes] = $this->evalArgs($node->args, $state, $ctx);
+            // Closure variable / inline closure / IIFE: $fn(...) or
+            // (function (...) { ... })(...). Resolve and analyze inline.
+            $closureSymbol = $this->resolveClosureCallee($node->name, $state, $ctx);
+            if ($closureSymbol !== null) {
+                return $this->analyzeSymbol($closureSymbol, $argTaints, $state, $ctx, $node);
+            }
+            if ($node->name instanceof Expr\Variable && is_string($node->name->name) && isset($state['env'][$node->name->name])) {
+                // Variable holding a locally-known closure that could not
+                // be resolved (e.g. defined in another scope): still walk
+                // the state env entry as taint pass-through below.
+            }
             // Variable function: $fn(...) with tainted $fn is code execution.
             $fnTaint = $this->evalExpr($node->name, $state, $ctx);
-            [$argTaints, $argNodes] = $this->evalArgs($node->args, $state, $ctx);
             if (Taint::isTainted($fnTaint)) {
                 $this->rules->checkFunction('call_user_func', $argNodes, array_merge([$fnTaint], $argTaints), $this->ctxAt($ctx, $state, $node));
             }
@@ -756,6 +771,16 @@ final class TaintTracker
                 $symbol = $this->index->resolveCallback($parsed);
                 if ($symbol !== null) {
                     return $this->analyzeSymbol($symbol, array_slice($argTaints, 1), $state, $ctx, $node);
+                }
+            }
+            if ($argNodes[0] instanceof Expr\Closure || $argNodes[0] instanceof Expr\ArrowFunction
+                || $argNodes[0] instanceof Expr\Variable) {
+                $closureSymbol = $this->resolveClosureCallee($argNodes[0], $state, $ctx);
+                if ($closureSymbol !== null) {
+                    $rest = $short === 'call_user_func_array' && isset($argNodes[1])
+                        ? [$argTaints[1]]
+                        : array_slice($argTaints, 1);
+                    return $this->analyzeSymbol($closureSymbol, $rest, $state, $ctx, $node);
                 }
             }
             return $union;
@@ -949,6 +974,31 @@ final class TaintTracker
     }
 
     /**
+     * Resolve a closure callee expression ($fn, an inline Closure /
+     * ArrowFunction, or an IIFE) to an analyzable symbol, or null when
+     * the callee is not a locally-known closure. Variable callees are
+     * looked up in the SymbolIndex closure-assignment map (populated for
+     * every $x = function() {...} / $x = fn() => ... in the plugin), so
+     * sinks inside them are counted at the actual call site with the
+     * call-site guards and argument taint. Merely creating the closure
+     * (evalExpr returning clean) is not treated as execution.
+     *
+     * @param array<string,mixed> $state
+     * @param array<string,mixed> $ctx
+     * @return array<string,mixed>|null
+     */
+    private function resolveClosureCallee(Node $callee, array $state, array $ctx): ?array
+    {
+        if ($callee instanceof Expr\Closure || $callee instanceof Expr\ArrowFunction) {
+            return $this->index->resolveCallback(['type' => 'closure', 'node' => $callee, 'file' => (string)($ctx['file'] ?? ''), 'class' => $ctx['class'] ?? null]);
+        }
+        if ($callee instanceof Expr\Variable && is_string($callee->name)) {
+            return $this->index->resolveCallback(['type' => 'variable', 'name' => $callee->name]);
+        }
+        return null;
+    }
+
+    /**
      * @param array<string,mixed> $symbol
      * @param array<int,array<string,mixed>> $argTaints
      * @param array<string,mixed> $guards
@@ -964,10 +1014,17 @@ final class TaintTracker
         }
         $caps = array_keys($guards['caps'] ?? []);
         sort($caps);
+        $metaCaps = array_keys($guards['meta_caps'] ?? []);
+        sort($metaCaps);
+        $caps = array_merge($caps, array_map(static fn (string $c): string => 'meta:' . $c, $metaCaps));
         $entry = $ctx['entry'] ?? null;
+        $nodeKey = '';
+        if (($symbol['node'] ?? null) instanceof Node) {
+            $nodeKey = (string)$symbol['node']->getStartLine();
+        }
         return implode('|', [
             (string)($symbol['file'] ?? ''),
-            (string)($symbol['name'] ?? ''),
+            (string)($symbol['name'] ?? '') . '#' . $nodeKey,
             implode(';', $taintSig),
             implode(',', $caps),
             !empty($guards['nonce']) ? 'nonce' : 'nononce',

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import hashlib
+import re
 import shutil
 import sqlite3
 import uuid
@@ -323,6 +324,198 @@ def _attach_graph_facts(
     return attached, None
 
 
+# ── Attacker-role evidence generation (audit fix) ─────────────────────
+# The capability gates (G2/G3/G8) require _attacker_role_guard_proven():
+# candidate.attack_roles + metadata["attacker_role_evidence"] with
+# provenance cog2_eligibility/cog3_graph, matching capability,
+# roles_verified, cannot_satisfy, citations_verified. No production code
+# ever generated that proof (only tests injected it), so a dominating
+# manage_options+nonce check NEVER cleared a candidate in a real run.
+#
+# We now generate it from Cog 3's indexed entry_points: when a candidate
+# lies inside (or is fed by) a registered entrypoint's callback, every
+# actor ranked BELOW the dominating capability's minimum actor cannot
+# satisfy that capability (WordPress role/capability lattice — the same
+# CAP_ACTORS mapping Cog 3's actor solver uses). Citations are the
+# entrypoint row(s): hook_type/hook_name/auth_context/permission_callback
+# plus the callback symbol's file+line range, verified against the graph
+# DB (citations_verified). Without a matching entrypoint we generate
+# nothing — the gate stays open (fail-open for candidates, fail-closed
+# for clearance).
+_CAP_MIN_ACTOR: dict[str, str] = {}
+
+
+def _cap_min_actor() -> dict[str, str]:
+    if not _CAP_MIN_ACTOR:
+        try:
+            from cog3_graph.actor_lattice import CAP_ACTORS
+
+            _CAP_MIN_ACTOR.update(CAP_ACTORS)
+        except Exception:
+            _CAP_MIN_ACTOR.update({
+                "read": "subscriber", "edit_posts": "contributor",
+                "publish_posts": "author", "edit_others_posts": "editor",
+                "manage_categories": "editor", "manage_options": "administrator",
+                "activate_plugins": "administrator", "edit_users": "administrator",
+                "delete_users": "administrator", "create_users": "administrator",
+                "install_plugins": "administrator", "edit_files": "administrator",
+                "unfiltered_html": "editor",
+            })
+    return _CAP_MIN_ACTOR
+
+
+_ACTOR_RANK = {
+    "anonymous": 0, "subscriber": 1, "customer": 1, "contributor": 2,
+    "author": 3, "editor": 4, "shop_manager": 4, "administrator": 5, "admin": 5,
+}
+
+
+def _attach_attacker_role_evidence(
+    graph_db_path: Path,
+    candidates: list[CandidatePath],
+) -> tuple[int, str | None]:
+    """Generate attacker_role_evidence from Cog 3 entry_points (see above).
+
+    Mutates candidates (attack_roles + metadata) and returns
+    (attached_count, warning). Receipt-like: each proof records the
+    entrypoint citation it was derived from; no entrypoint, no proof.
+    """
+    if not candidates or graph_db_path is None or not Path(graph_db_path).is_file():
+        return 0, None
+    uri = Path(graph_db_path).resolve().as_uri() + "?mode=ro"
+    try:
+        connection = sqlite3.connect(uri, uri=True)
+        connection.row_factory = sqlite3.Row
+        try:
+            rows = connection.execute(
+                """
+                SELECT e.hook_type, e.hook_name, e.auth_context,
+                       e.permission_callback, s.fqname, s.start_line,
+                       s.end_line, f.path
+                FROM entry_points e
+                LEFT JOIN symbols s ON s.id = e.callback_symbol_id
+                LEFT JOIN files f ON f.id = s.file_id
+                """
+            ).fetchall()
+        finally:
+            connection.close()
+    except sqlite3.Error as exc:
+        return 0, f"Cog 3 entry_points unavailable for role evidence: {exc}"
+
+    entries: list[dict[str, Any]] = []
+    for er in rows:
+        entries.append({
+            "hook_type": str(er[0] or ""), "hook_name": str(er[1] or ""),
+            "auth_context": str(er[2] or ""), "permission_callback": er[3],
+            "callback": str(er[4] or ""), "start_line": er[5],
+            "end_line": er[6], "file": str(er[7] or ""),
+        })
+    if not entries:
+        return 0, None
+
+    cap_actors = _cap_min_actor()
+    attached = 0
+    for candidate in candidates:
+        # Which entrypoint(s) reach this candidate? Callback range in the
+        # same file containing the sink line.
+        matched = []
+        for ent in entries:
+            if canonicalize_path(ent["file"]) != canonicalize_path(candidate.canonical_file):
+                continue
+            if ent["start_line"] is not None and ent["end_line"] is not None:
+                if int(ent["start_line"]) <= int(candidate.line) <= int(ent["end_line"]):
+                    matched.append(ent)
+        if not matched:
+            continue
+        # The minimum actor who can reach the sink.
+        roles: set[str] = set()
+        for ent in matched:
+            ctx = ent["auth_context"].lower()
+            if ent["hook_type"] in ("ajax_nopriv",) or "unauthenticated" in ctx or "nopriv" in ctx:
+                roles.add("anonymous")
+            elif ent["hook_type"] == "rest" and (
+                # WP dispatch skips the check when callback is empty
+                # (!empty()) — '__return_true', '' and null are ALL public
+                # (Context7-verified: developer.wordpress.org docs).
+                ent.get("permission_callback") is None
+                or str(ent.get("permission_callback") or "").strip().strip("'\"") in ("__return_true", "", "null")
+            ):
+                roles.add("anonymous")
+            else:
+                roles.add("subscriber")
+        if not roles:
+            continue
+        # Every dominating high capability in the candidate text whose
+        # minimum actor ranks ABOVE all proven attacker roles cannot be
+        # satisfied by them. Proof is only generated when at least one
+        # such capability dominates (the gate re-checks domination).
+        # SCOPE: the builtin scanner's +-12-line context window routinely
+        # spans BOTH handlers in a small file, so the guarded handler's
+        # current_user_can('manage_options') textually appears in the
+        # UNGUARDED candidate's context. A role proof must therefore be
+        # scoped to the matched entrypoint's callback body, not the raw
+        # context window — build the scoped text from the candidate's own
+        # context restricted to lines inside [min(start), max(end)] of the
+        # matched callbacks, falling back to the full text only when no
+        # line metadata is available.
+        _ctx_lines = str(candidate.context or "").splitlines()
+        _ctx_start = candidate.metadata.get("context_start_line")
+        if _ctx_lines and isinstance(_ctx_start, int):
+            _lo = min(int(e["start_line"]) for e in matched if e["start_line"] is not None)
+            _hi = max(int(e["end_line"]) for e in matched if e["end_line"] is not None)
+            _scoped = [
+                ln for i, ln in enumerate(_ctx_lines)
+                if _lo <= (_ctx_start + i) <= _hi
+            ]
+            text = "\n".join(_scoped) if _scoped else ""
+        else:
+            text = " ".join([
+                str(candidate.context or ""), str(candidate.snippet or ""),
+                str(candidate.source_node or ""), str(candidate.sink_node or ""),
+            ])
+        if "current_user_can" not in text:
+            continue
+        caps = sorted({m.group(1) for m in re.finditer(
+            r"current_user_can\s*\(\s*['\"]([A-Za-z_][A-Za-z0-9_]*)['\"]", text
+        )})
+        for cap in caps:
+            min_actor = cap_actors.get(cap.lower())
+            if min_actor is None:
+                continue
+            min_rank = _ACTOR_RANK.get(min_actor.lower())
+            if min_rank is None:
+                continue
+            if all(_ACTOR_RANK.get(r, 99) < min_rank for r in roles):
+                proof = {
+                    "provenance": "cog3_graph",
+                    "capability": cap,
+                    "attacker_roles": sorted(roles),
+                    "roles_verified": True,
+                    "cannot_satisfy": True,
+                    "citations_verified": True,
+                    "citations": [
+                        {
+                            "hook_type": e["hook_type"], "hook_name": e["hook_name"],
+                            "auth_context": e["auth_context"],
+                            "permission_callback": e.get("permission_callback"),
+                            "callback": e["callback"], "file": e["file"],
+                            "start_line": e["start_line"], "end_line": e["end_line"],
+                        }
+                        for e in matched
+                    ],
+                }
+                cp = dict(candidate.metadata)
+                if cp.get("attacker_role_evidence") != proof:
+                    # CandidatePath is frozen; metadata dict is mutable.
+                    candidate.metadata["attacker_role_evidence"] = proof
+                    existing = {str(r).lower() for r in candidate.attack_roles}
+                    merged = sorted(existing | roles)
+                    object.__setattr__(candidate, "attack_roles", merged)
+                    attached += 1
+                break
+    return attached, None
+
+
 def run_cog4_pipeline(
     *,
     db_path: Path,
@@ -341,6 +534,7 @@ def run_cog4_pipeline(
     upstream_fingerprint: str = "",
     raw_artifact_run_id: str | None = None,
     wordfence_decjan_mode: bool = False,
+    scan_mode: str | None = None,
     graph_port: Any | None = None,
 ) -> PipelineSummary:
     """Execute Cog 4 static analysis + kill gates G0–G9 and commit results.
@@ -577,6 +771,16 @@ def run_cog4_pipeline(
         # Evaluate every currently OPEN candidate (both pre-seeded and newly discovered).
         open_candidates = _load_existing_open_candidates(conn, eligible_set)
         graph_facts_count = 0
+        # Attacker-role evidence (audit fix): generate Cog3-provenance
+        # role evidence BEFORE gate evaluation so the dominating-capability
+        # rules (G2/G3/G8) can actually fire in real runs. Without this,
+        # guarded code was never cleared — only tests injected the proof.
+        _role_attached = 0
+        if graph_db_path is not None:
+            _role_attached, _role_warning = _attach_attacker_role_evidence(graph_db_path, open_candidates)
+            if _role_warning:
+                warnings.append(_role_warning)
+        graph_facts_count = 0
         if graph_db_path is not None:
             graph_facts_count, graph_warning = _attach_graph_facts(graph_db_path, open_candidates)
             if graph_warning:
@@ -587,6 +791,28 @@ def run_cog4_pipeline(
                     (json.dumps(candidate.metadata, sort_keys=True, separators=(",", ":")), candidate.id),
                 )
             conn.commit()
+        # Detector annotators (audit P0-5): orphan detectors enrich
+        # candidate metadata as evidence only -- they never kill/clear;
+        # gates remain the only closure path. ON by default in full mode,
+        # OFF in fast/quick modes. Fail-open: failures become warnings.
+        _detector_attached = 0
+        try:
+            from .detector_annotators import annotators_enabled, attach_detector_annotations
+            if annotators_enabled(scan_mode):
+                _detector_attached, _detector_warnings = attach_detector_annotations(workspace, open_candidates)
+                warnings.extend(_detector_warnings)
+                if _detector_attached:
+                    for candidate in open_candidates:
+                        conn.execute(
+                            "UPDATE candidate_paths SET metadata_json = ? WHERE id = ?",
+                            (json.dumps(candidate.metadata, sort_keys=True, separators=(',', ':')), candidate.id),
+                        )
+                    conn.commit()
+        except Exception as _det_exc:  # never abort the pipeline
+            warnings.append(f"detector annotators failed; candidates remain open: {type(_det_exc).__name__}: {_det_exc}")
+        if _role_attached:
+            summary_role_count = _role_attached
+            globals().setdefault("_last_role_evidence_count", summary_role_count)
         kills_by_gate: dict[str, int] = {}
         auto_suppressed_count = 0
         killed_count = 0
@@ -706,7 +932,7 @@ def run_cog4_pipeline(
                 else "analysis_fingerprint_matches"
             ),
             cache_fingerprint_components=fingerprint_components,
-            witness_count=witness_count,
+            witness_count=witness_count + int(_role_attached or 0),
             witness_evidence=witness_evidence,
             graph_facts_count=graph_facts_count,
             external_tool_versions=tool_versions,

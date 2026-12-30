@@ -57,6 +57,16 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="Optional strict plugin version lock for Cog 1.",
     )
+    parser.add_argument(
+        "--check-latest-version",
+        action="store_true",
+        help="Verify the scanned ZIP is the latest WP.org version (warns when outdated; unknown when unconfirmed).",
+    )
+    parser.add_argument(
+        "--no-check-latest-version",
+        action="store_true",
+        help="Disable the latest-version check even in online mode.",
+    )
     network = parser.add_mutually_exclusive_group()
     network.add_argument(
         "--offline",
@@ -203,6 +213,10 @@ def build_parser() -> argparse.ArgumentParser:
                         help="WordPress lab Docker container name.")
     parser.add_argument("--echospider-roles", default="anonymous,subscriber,administrator",
                         help="Comma-separated roles to crawl.")
+    parser.add_argument("--echospider-wp-root", type=Path, default=None,
+                        help="Local WordPress lab root for snapshot/restore EchoSpider runs.")
+    parser.add_argument("--unified", action="store_true",
+                        help="Unified conditional flow.")
     return parser
 
 
@@ -230,6 +244,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         plugin_dir=args.plugin_dir,
         slug=args.slug,
         expected_version=args.expected_version,
+        check_latest_version=(
+            False if args.no_check_latest_version else True if args.check_latest_version else None
+        ),
         offline=bool(args.offline),
         triage_mode=args.triage_mode,
         mvdp_index=args.mvdp_index,
@@ -243,7 +260,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         run_phpstan=scan_cfg.run_phpstan if scan_cfg else bool(args.run_phpstan),
         run_php_worker=scan_cfg.run_php_worker if scan_cfg else bool(args.run_php_worker),
         opengrep_full_sweep=bool(args.opengrep_full_sweep),
-        incremental=bool(args.incremental),
+        # None = derive from scan-mode preset (full/component modes on);
+        # explicit --incremental flag always wins.
+        incremental=True if args.incremental else None,
         wordfence_cache=args.wordfence_cache,
         osv_cache=args.osv_cache,
         github_cache=args.github_cache,
@@ -268,6 +287,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         echospider_findings=args.echospider_findings,
         echospider_container=args.echospider_container,
         echospider_roles=tuple(r.strip() for r in str(args.echospider_roles).split(",") if r.strip()),
+        echospider_wp_root=args.echospider_wp_root,
+        unified=bool(args.unified),
     )
 
     try:

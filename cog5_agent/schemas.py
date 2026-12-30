@@ -15,6 +15,8 @@ VULN_CLASSES = (
     # Classes bridged from Cog 4 (normalized to lowercase by adapters):
     "file_upload", "file_read", "file_delete", "rce", "cmdi",
     "options_update", "missing_auth", "priv_esc", "idor", "auth_session", "unknown",
+    "file_write", "stored_xss", "reflected_xss", "dom_xss", "info_disclosure",
+    "session_fixation",
     # Cog-specific rule gaps (context-aware escaping, SQLi guards, auth bypass, template injection):
     "template_injection", "ssti", "auth_bypass", "path_traversal", "xxe",
     "deserialization", "open_redirect", "race_condition", "csv_injection",

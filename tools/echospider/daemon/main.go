@@ -437,11 +437,15 @@ func runExplore(args []string) int {
 			if *interact {
 				cmdArgs = append(cmdArgs, "--interact", "1")
 			}
-			if role != "anonymous" {
-				acc := account
-				cmdArgs = append(cmdArgs, "--username", acc.Username, "--password", acc.Password)
-			}
 			cmd := exec.Command(*nodeBin, cmdArgs...)
+			// Credentials via environment, NEVER argv: argv is visible to
+			// every local process (ps /proc / WMI). Worker reads
+			// ECHOSPIDER_USERNAME / ECHOSPIDER_PASSWORD (worker.ts).
+			if role != "anonymous" {
+				cmd.Env = append(os.Environ(),
+					"ECHOSPIDER_USERNAME="+account.Username,
+					"ECHOSPIDER_PASSWORD="+account.Password)
+			}
 			outBytes, err := cmd.CombinedOutput()
 			if err != nil {
 				fmt.Fprintf(os.Stderr, "worker[%s] failed: %v: %s\n", role, err, string(outBytes))

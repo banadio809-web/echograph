@@ -87,6 +87,12 @@ _VULN_TO_CWE = {
     "COMMAND_INJECTION": "CWE-78",
     "CMDI": "CWE-78",
     "INFO_DISCLOSURE": "CWE-200",
+    "FILE_WRITE": "CWE-73",
+    "OPEN_REDIRECT": "CWE-601",
+    "SESSION_FIXATION": "CWE-384",
+    "AUTH_BYPASS": "CWE-287",
+    "DOM_XSS": "CWE-79",
+    "ARBITRARY_FILE_WRITE": "CWE-73",
 }
 
 _VULN_TO_MISSING_CONTROL = {
@@ -110,6 +116,12 @@ _VULN_TO_MISSING_CONTROL = {
     "CSRF": "missing_nonce_check",
     "PRIV_ESC": "missing_capability_check",
     "PRIVILEGE_ESCALATION": "missing_capability_check",
+    "FILE_WRITE": "missing_output_escaping",
+    "OPEN_REDIRECT": "missing_redirect_target_validation",
+    "SESSION_FIXATION": "missing_session_regeneration",
+    "AUTH_BYPASS": "missing_authentication_check",
+    "IDOR": "missing_capability_check",
+    "DOM_XSS": "missing_output_escaping",
 }
 
 _COG4_CLASS_TO_COG5_CLASS = {
@@ -144,6 +156,17 @@ _COG4_CLASS_TO_COG5_CLASS = {
     "privilege_escalation": "PRIV_ESC",
     "priv_esc": "PRIV_ESC",
     "info_disclosure": "INFO_DISCLOSURE",
+    "arbitrary_file_write": "FILE_WRITE",
+    "file_write": "FILE_WRITE",
+    "open_redirect": "OPEN_REDIRECT",
+    "session_fixation": "SESSION_FIXATION",
+    "auth_bypass": "AUTH_BYPASS",
+    "authentication_bypass": "AUTH_BYPASS",
+    "code_injection": "RCE",
+    "remote_code_execution": "RCE",
+    "php_object_injection": "OBJECT_INJECTION",
+    "missing_authorization": "MISSING_AUTH",
+    "idor": "IDOR",
 }
 
 _log = logging.getLogger(__name__)
@@ -183,14 +206,24 @@ class PipelineConfig:
     own_bounty: bool = False
     program_policy: Path | None = None
     stop_after: str = "cog6"
+    # Latest-version checker (Cog 1): None derives from offline (online
+    # checks, offline does not). Explicit True/False always wins.
+    check_latest_version: bool | None = None
+    latest_version_timeout: int = 15
     max_tokens: int = DEFAULT_PLUGIN_TOKEN_BUDGET
     context_lines: int = 12
     as_of: str | None = None
     run_psalm: bool = False
     run_opengrep: bool = False
     run_phpstan: bool = False
-    run_php_worker: bool = False
-    incremental: bool = False
+    # Default ON (audit P0-4): php_worker is the only default-available
+    # engine for ssrf/open_redirect/unserialize/arbitrary_file_write.
+    # Pure PHP tokenizer, dependency-light; set False to disable.
+    run_php_worker: bool = True
+    # None = derive from scan_mode preset (full/component modes enable
+    # Cog3 content_hash incremental indexing; quick does not). Explicit
+    # True/False always wins.
+    incremental: bool | None = None
     # WP.org metadata injected by batch driver (installs/last_updated/
     # wp_org_listed/version/download_link); merged into manifest pre-Cog2
     # so offline zip runs do not PARK non-mVDP plugins for installs=0.
@@ -243,10 +276,54 @@ class PipelineConfig:
     echospider_roles: tuple[str, ...] = ("anonymous", "subscriber", "administrator")
     echospider_container: str = "eglab-wordpress-1"
     echospider_findings: Path | None = None
+    # Cog4 gates.db whose OPEN candidate_paths also feed the EchoSpider
+    # join (audit P0-2). None = Go findings only (previous behaviour).
+    echospider_cog4_db: Path | None = None
     echospider_path: str = "/"
     echospider_budget_ms: int = 60000
+    # Local (non-Docker) WordPress lab root for EchoSpider: enables
+    # filesystem snapshot/restore + local activation when set.
+    echospider_wp_root: Path | None = None
+    # Unified conditional flow: quick scanner first (Cog1 -> scanner
+    # bridge), then each later stage runs only when the previous one
+    # produced work: Cog5 only with bridged candidates, Cog6 only with
+    # survivors, EchoSpider only with OPEN Cog4/scanner candidates.
+    # Stages with no input are recorded as SKIPPED_* in the summary.
+    unified: bool = False
 
     def __post_init__(self) -> None:
+        # Scan-mode preset wiring (audit P0-3): when scan_mode was given
+        # directly to PipelineConfig (not only via CLI/MCP), derive engine
+        # flags + class/hook/component focus from the preset. Explicit
+        # constructor values always win over the preset.
+        if self.scan_mode:
+            from .scan_modes import get_scan_mode
+
+            try:
+                _preset = get_scan_mode(self.scan_mode)
+            except Exception:
+                _preset = None
+            if _preset is not None:
+                if not self.run_psalm and _preset.run_psalm:
+                    object.__setattr__(self, "run_psalm", True)
+                if not self.run_opengrep and _preset.run_opengrep:
+                    object.__setattr__(self, "run_opengrep", True)
+                if not self.run_phpstan and _preset.run_phpstan:
+                    object.__setattr__(self, "run_phpstan", True)
+                if not self.run_php_worker and _preset.run_php_worker:
+                    object.__setattr__(self, "run_php_worker", True)
+                if self.eligible_classes is None and _preset.eligible_classes is not None:
+                    object.__setattr__(self, "eligible_classes", _preset.eligible_classes)
+                if self.hook_types is None and _preset.hook_types is not None:
+                    object.__setattr__(self, "hook_types", _preset.hook_types)
+                if self.focus_components is None and _preset.focus_components is not None:
+                    object.__setattr__(self, "focus_components", _preset.focus_components)
+                # Incremental Cog3 indexing (content_hash skip): derived
+                # from preset unless explicitly set on the config.
+                if self.incremental is None:
+                    object.__setattr__(self, "incremental", bool(getattr(_preset, "incremental", False)))
+        if self.incremental is None:
+            object.__setattr__(self, "incremental", False)
         if (
             type(self.max_tokens) is not int
             or not 1 <= self.max_tokens <= MAX_PLUGIN_TOKEN_BUDGET
@@ -330,6 +407,265 @@ def _prepare_policy_dir(
         own_bounty_path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
 
     return target_dir
+
+
+def _canonical_fingerprint(canonical_file: str, line: int, sink_symbol: str, cog5_vuln_class: str) -> str:
+    """One cross-engine dedupe key (audit P1-8).
+
+    (canonical_file, line, normalized_sink, cog5_vuln_class). Builtin uses
+    sha256(class|file|line|snippet), CPG uses (file,line,class,snippet),
+    the Go scanner bridge uses its own _id — without this key the same
+    bug was triaged twice (or, before the scanner feed existed, never
+    merged at all).
+    """
+    sink = re.sub(r"\s+", " ", str(sink_symbol or "").strip().lower())
+    sink = sink.split("(")[0].strip()
+    cleaned = str(canonical_file or "").replace("\\", "/").lstrip("./")
+    parts = [p for p in cleaned.split("/") if p not in ("", ".")]
+    canon_file = "/".join(parts)
+    return hashlib.sha256(
+        f"{canon_file}|{int(line or 0)}|{sink}|{str(cog5_vuln_class or '').lower()}".encode("utf-8")
+    ).hexdigest()[:24]
+
+
+# PHP scanner category (RuleEngine emit titles) -> Cog 4 class_id.
+_SCANNER_CATEGORY_TO_COG4 = {
+    "sql injection": "sql_injection",
+    "sqli": "sql_injection",
+    "stored xss": "stored_xss",
+    "reflected xss": "reflected_xss",
+    "dom xss": "dom_xss",
+    "xss": "xss",
+    "cross-site scripting": "xss",
+    "broken access control": "broken_access_control",
+    "missing authorization": "broken_access_control",
+    "auth bypass": "auth_bypass",
+    "authentication bypass": "auth_bypass",
+    "arbitrary file upload": "arbitrary_file_upload",
+    "file upload": "arbitrary_file_upload",
+    "arbitrary file write": "arbitrary_file_write",
+    "file write": "arbitrary_file_write",
+    "arbitrary file read": "arbitrary_file_read",
+    "path traversal": "path_traversal",
+    "local file inclusion": "local_file_inclusion",
+    "lfi": "local_file_inclusion",
+    "arbitrary file deletion": "arbitrary_file_deletion",
+    "file deletion": "arbitrary_file_deletion",
+    "php object injection": "object_injection",
+    "object injection": "object_injection",
+    "unserialize": "unserialize",
+    "deserialization": "deserialization",
+    "remote code execution": "rce",
+    "code execution": "rce",
+    "code injection": "code_injection",
+    "command injection": "command_injection",
+    "ssrf": "ssrf",
+    "server-side request forgery": "ssrf",
+    "open redirect": "open_redirect",
+    "csrf": "csrf",
+    "privilege escalation": "privilege_escalation",
+    "info disclosure": "info_disclosure",
+    "information disclosure": "info_disclosure",
+    "session fixation": "session_fixation",
+    "arbitrary options update": "arbitrary_options_update",
+    "options update": "arbitrary_options_update",
+}
+
+
+def _scanner_category_to_cog4(category: str) -> str:
+    low = str(category or "").strip().lower()
+    if low in _SCANNER_CATEGORY_TO_COG4:
+        return _SCANNER_CATEGORY_TO_COG4[low]
+    # Already a Cog 4 class spelling (sql_injection, stored_xss, ...).
+    norm = low.replace(" ", "_").replace("-", "_")
+    if norm in _COG4_CLASS_TO_COG5_CLASS or norm in {
+        "sql_injection", "sqli", "xss", "stored_xss", "reflected_xss", "dom_xss",
+        "arbitrary_file_write", "arbitrary_file_read", "arbitrary_file_upload",
+        "arbitrary_file_deletion", "broken_access_control", "auth_bypass",
+        "object_injection", "unserialize", "deserialization", "ssrf",
+        "open_redirect", "csrf", "privilege_escalation", "priv_esc",
+        "info_disclosure", "session_fixation", "arbitrary_options_update",
+        "command_injection", "code_injection", "local_file_inclusion",
+        "path_traversal", "missing_auth", "idor",
+    }:
+        return norm
+    return "unknown"
+
+
+def bridge_scanner_candidates_to_cog5_db(
+    *,
+    cog5_db_path: Path,
+    cog5_conn: Any = None,
+    candidates_path: Path | None = None,
+    candidates: list[dict[str, Any]] | None = None,
+    plugin_slug: str,
+    plugin_version: str,
+    source_hash: str,
+) -> dict[str, int]:
+    """Ingest Go/PHP scanner candidates into the Cog 5 DB (audit P0-1/P1-8).
+
+    Previously scanner candidates stopped at cog7/scanner_candidates.jsonl
+    artifacts and never reached Cog5 triage or Cog6 export. Now each is
+    inserted as an OPEN candidate_path with origin=scanner, deduped by
+    canonical fingerprint against Cog4-bridged rows (evidence merged on
+    collision instead of double-triage). Candidates stay signals — Cog5
+    reachability/eligibility still decides survivors.
+
+    Accepts either an open connection (pipeline path) or a db path.
+    Returns {inserted, merged, skipped}.
+    """
+    own_conn = cog5_conn is None
+    conn = connect_db(str(cog5_db_path)) if own_conn else cog5_conn
+    counts = {"inserted": 0, "merged": 0, "skipped": 0}
+    try:
+        init_cog5_db(conn)
+        if candidates is None:
+            candidates = []
+            if candidates_path is not None and Path(candidates_path).is_file():
+                for line in Path(candidates_path).read_text(encoding="utf-8").splitlines():
+                    line = line.strip()
+                    if not line:
+                        continue
+                    try:
+                        rec = json.loads(line)
+                    except json.JSONDecodeError:
+                        counts["skipped"] += 1
+                        continue
+                    if isinstance(rec, dict):
+                        candidates.append(rec)
+        # Existing fingerprints for merge-on-collision.
+        existing: dict[str, tuple[str, dict[str, Any]]] = {}
+        for r in conn.execute(
+            "SELECT path_id, annotations_json FROM candidate_paths WHERE status = 'OPEN'"
+        ).fetchall():
+            try:
+                ann = json.loads(r[1] or "{}")
+            except (json.JSONDecodeError, TypeError):
+                ann = {}
+            fp = ann.get("_canonical_fingerprint")
+            if fp:
+                existing[str(fp)] = (str(r[0]), ann)
+
+        for cand in candidates:
+            if not isinstance(cand, dict):
+                counts["skipped"] += 1
+                continue
+            category = str(cand.get("scanner_category") or cand.get("vuln_class_hint") or "")
+            cog4_class = _scanner_category_to_cog4(category)
+            cog5_class = normalize_vuln_class(
+                _COG4_CLASS_TO_COG5_CLASS.get(cog4_class, cog4_class)
+            )
+            if cog5_class == "unknown":
+                counts["skipped"] += 1
+                continue
+            sink = cand.get("sink") or {}
+            sink_symbol = str(sink.get("target") or sink.get("name") or "sink")
+            sink_file = str(sink.get("site") or sink.get("file") or cand.get("source", {}).get("path") or "")
+            # Scanner findings carry no line; fall back to entry line, else 1.
+            sink_line = int(sink.get("line") or 0)
+            if sink_line <= 0:
+                entry = cand.get("entrypoint") or {}
+                sink_line = int(entry.get("line") or 0) or 1
+            entry = cand.get("entrypoint") or {}
+            entry_id = str(entry.get("id") or entry.get("hook") or "")
+            actor = str(cand.get("actor") or "unknown").lower()
+            auth_context = {
+                "anonymous": "unauthenticated", "unauth": "unauthenticated",
+                "unauthenticated": "unauthenticated", "nopriv": "unauthenticated",
+                "subscriber": "subscriber", "customer": "subscriber",
+                "contributor": "contributor", "author": "author",
+                "editor": "editor", "shop_manager": "shop_manager",
+                "admin": "administrator", "administrator": "administrator",
+            }.get(actor, "subscriber" if actor not in {"unknown", ""} else "unknown")
+            if entry.get("nopriv"):
+                auth_context = "unauthenticated"
+            fp = _canonical_fingerprint(sink_file, sink_line, sink_symbol, cog5_class)
+            refs = [str(x) for x in (cand.get("evidence_refs") or [])]
+            if fp in existing:
+                path_id, ann = existing[fp]
+                merged_refs = list(dict.fromkeys(list(ann.get("evidence_refs") or []) + refs))
+                ann["evidence_refs"] = merged_refs
+                ann.setdefault("origins", []).append("go_scanner") if "go_scanner" not in (ann.get("origins") or []) else None
+                ann["scanner_candidate_id"] = cand.get("candidate_id")
+                conn.execute(
+                    "UPDATE candidate_paths SET annotations_json = ? WHERE path_id = ?",
+                    (json.dumps(ann), path_id),
+                )
+                counts["merged"] += 1
+                continue
+            path_id = "p_" + hashlib.sha256(
+                f"scanner:{cand.get('candidate_id')}:{fp}".encode("utf-8")
+            ).hexdigest()[:12]
+            annotations: dict[str, Any] = {
+                "origin": "go_scanner",
+                "origins": ["go_scanner"],
+                "scanner_candidate_id": cand.get("candidate_id"),
+                "scanner_category": cand.get("scanner_category") or category,
+                "cog4_class": cog4_class,
+                "evidence_refs": refs,
+                "_canonical_fingerprint": fp,
+                "hook": entry_id,
+                "entry_kind": str(entry.get("kind") or ""),
+                "raw_kind": str(entry.get("raw_kind") or ""),
+                "nopriv": bool(entry.get("nopriv")),
+                "scanner_cvss": cand.get("scanner_cvss"),
+                "scanner_severity": cand.get("scanner_severity"),
+                "scanner_bounty_tier": cand.get("scanner_bounty_tier"),
+                "scanner_privilege_rank": cand.get("scanner_privilege_rank"),
+                "scanner_active_installs": cand.get("scanner_active_installs"),
+                "scanner_taint_sources": cand.get("scanner_taint_sources") or [],
+                "scanner_title": cand.get("scanner_title") or "",
+                "sanitizers_observed": cand.get("sanitizers_observed") or [],
+                "guards_observed": cand.get("guards_observed") or [],
+                "source_kind": (cand.get("source") or {}).get("kind", ""),
+            }
+            pc = entry.get("permission_callback_name") or ""
+            if pc:
+                annotations["permission_callback"] = pc
+            rank = 0.5
+            if auth_context == "unauthenticated":
+                rank = 0.85
+            elif isinstance(cand.get("scanner_cvss"), (int, float)) and cand["scanner_cvss"] >= 7.0:
+                rank = 0.7
+            cur = conn.execute(
+                """
+                INSERT OR IGNORE INTO candidate_paths (
+                    path_id, plugin_slug, plugin_version,
+                    entry_point, entry_file, entry_line,
+                    intermediate_nodes,
+                    sink_symbol, sink_file, sink_line,
+                    vuln_class, auth_context, rank_score,
+                    status, source_hash, annotations_json
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'OPEN', ?, ?)
+                """,
+                (
+                    path_id,
+                    str(cand.get("plugin_slug") or plugin_slug),
+                    str(cand.get("plugin_version") or plugin_version),
+                    entry_id or sink_symbol,
+                    sink_file,
+                    sink_line,
+                    json.dumps(cand.get("static_path") or []),
+                    sink_symbol,
+                    sink_file,
+                    sink_line,
+                    cog5_class,
+                    auth_context,
+                    rank,
+                    source_hash,
+                    json.dumps(annotations),
+                ),
+            )
+            if cur.rowcount == 1:
+                counts["inserted"] += 1
+                existing[fp] = (path_id, annotations)
+            else:
+                counts["skipped"] += 1
+        conn.commit()
+        return counts
+    finally:
+        if own_conn:
+            conn.close()
 
 
 def bridge_cog4_open_paths_to_cog5_db(
@@ -416,6 +752,19 @@ def bridge_cog4_open_paths_to_cog5_db(
             # entry gate (ajax nopriv/priv, REST, shortcode) instead of
             # trusting the upstream auth hint.
             annotations: dict[str, Any] = {"cog4_candidate_id": str(orig_id)}
+            # Preserve stored/reflected/dom distinction (audit P0-6) and
+            # seed the canonical fingerprint for scanner dedupe (P1-8).
+            _cog5_class_for_fp = normalize_vuln_class(
+                _COG4_CLASS_TO_COG5_CLASS.get(raw_class, raw_class or "unknown")
+            )
+            annotations["_canonical_fingerprint"] = _canonical_fingerprint(
+                str(canonical_file), line_num, str(sink_node or ""), _cog5_class_for_fp
+            )
+            annotations["evidence_refs"] = [f"cog4:{orig_id}"]
+            if raw_class in {"stored_xss", "reflected_xss", "dom_xss"}:
+                annotations["xss_kind"] = raw_class.removesuffix("_xss")
+            elif raw_class == "xss":
+                annotations["xss_kind"] = "unspecified"
             try:
                 candidate_metadata = json.loads(metadata_json or "{}")
             except (json.JSONDecodeError, TypeError):
@@ -634,7 +983,7 @@ def adapt_survivors_for_cog6(
     """Adapt Cog 5 survivor records to Cog 6 SurvivorFinding JSONL format."""
     software_name = str(manifest.get("plugin_name") or manifest.get("slug") or "")
     adapted_list: list[dict[str, Any]] = []
-    seen_sink_keys: set[tuple[Any, ...]] = set()
+    seen_sink_keys: dict[tuple[Any, ...], int] = {}
 
     for rec in survivor_records:
         citations = rec.get("verified_citations") or []
@@ -657,10 +1006,28 @@ def adapt_survivors_for_cog6(
         path_id = str(rec.get("path_id") or rec.get("finding_id") or "finding-unknown")
         rationale = str(rec.get("reachability_rationale") or rec.get("rationale") or "")
         sink_type = str(rec.get("sink_type") or rec.get("sink_symbol") or "unknown")
-        dedupe_key = (file_path, line_start, sink_type, vuln_class)
+        # Intra-plugin duplicate elimination: the batch had 110 groups of
+        # identical (file, line, type) survivors costing dedupe load and
+        # inflating findings. Key on the normalized vulnerability type
+        # (not raw sink string, which differed across duplicates) and
+        # keep the strongest record per sink.
+        norm_vuln = str(rec.get("vulnerability_type") or vuln_class).upper()
+        dedupe_key = (file_path, line_start, norm_vuln)
+        _strength = (
+            len([c for c in citations if isinstance(c, dict) and c.get("verbatim")]),
+            len(code_slice),
+            len(rationale),
+        )
         if dedupe_key in seen_sink_keys:
-            continue
-        seen_sink_keys.add(dedupe_key)
+            _prev_idx = seen_sink_keys[dedupe_key]
+            if _strength > adapted_list[_prev_idx]["_dedupe_strength"]:
+                adapted_list[_prev_idx]["_superseded"] = True
+                seen_sink_keys[dedupe_key] = len(adapted_list)
+            else:
+                continue
+        else:
+            _prev_idx = len(adapted_list)
+            seen_sink_keys[dedupe_key] = _prev_idx
 
         adapted_list.append(
             {
@@ -683,14 +1050,60 @@ def adapt_survivors_for_cog6(
                     or f"Static audit flagged {vuln_class} candidate at {file_path}:{line_start} requiring maintainer review."
                 ),
                 "keywords": list(rec.get("keywords") or [vuln_class.lower(), str(rec.get("sink_symbol", ""))]),
+                "_dedupe_strength": _strength,
+                "_superseded": False,
             }
         )
 
-    return adapted_list
+    # Drop superseded duplicates and the bookkeeping keys; keep strongest.
+    out: list[dict[str, Any]] = []
+    for _item in adapted_list:
+        if _item.pop("_superseded", False):
+            continue
+        _item.pop("_dedupe_strength", None)
+        out.append(_item)
+    return out
 
 
 def _should_run(stage: str, stop_after: str) -> bool:
     return STAGES.index(stage) <= STAGES.index(stop_after)
+
+
+DUPE_DEDUPE_VERDICTS = frozenset({"DEDUPE_PUBLIC_ISSUE", "DEDUPE_INCOMPLETE_PATCH_TAIL"})
+
+
+def echospider_gate(candidates_total: int, dupe_candidate_ids: set[str]) -> dict[str, Any]:
+    total = int(candidates_total or 0)
+    dupes = len(dupe_candidate_ids or set())
+    live = max(0, total - dupes)
+    if total <= 0:
+        return {"action": "skip", "reason": "SKIPPED_NO_CANDIDATES", "candidates_total": total, "candidates_live": live, "dupe_count": dupes}
+    if live <= 0:
+        return {"action": "skip", "reason": "SKIPPED_ALL_CANDIDATES_DUPE", "candidates_total": total, "candidates_live": live, "dupe_count": dupes}
+    return {"action": "run", "reason": "candidates present", "candidates_total": total, "candidates_live": live, "dupe_count": dupes}
+
+
+def _dedupe_dupe_candidate_ids(checker, queries):
+    dupe_ids = set()
+    counts = {"CLEAR": 0, "DUPLICATE": 0, "UNKNOWN": 0}
+    for cand_id, query in queries:
+        try:
+            verdict = checker.check(query)
+            status = str(getattr(verdict, "status", "UNKNOWN") or "UNKNOWN").upper()
+        except Exception as exc:
+            _log.warning("pre-spider dedupe check failed for %s: %s", cand_id, exc)
+            status = "UNKNOWN"
+        if status not in counts:
+            status = "UNKNOWN"
+        counts[status] += 1
+        if status == "DUPLICATE":
+            dupe_ids.add(str(cand_id))
+    return dupe_ids, counts
+
+
+def _echospider_enabled(config) -> bool:
+    import os
+    return bool(config.echospider_enable) or os.environ.get("WP_AUDIT_ECHOSPIDER", "").strip().lower() in {"1", "true", "yes", "on"}
 
 
 def _write_json(path: Path, payload: dict[str, Any]) -> None:
@@ -794,15 +1207,20 @@ def _run_echospider(
     plugin_slug: str,
     plugin_version: str,
     plugin_zip: Path | None = None,
+    cog4_db_path: Path | None = None,
+    candidate_count: int | None = None,
+    dupe_candidate_ids: set[str] | None = None,
 ) -> None:
-    """Run EchoSpider streamline (activation/crawl/labels/join) into cog7."""
-    import os
-
-    enabled = config.echospider_enable or os.environ.get("WP_AUDIT_ECHOSPIDER", "").strip().lower() in {
-        "1", "true", "yes", "on"
-    }
-    if not enabled:
+    """Conditional EchoSpider: crawl only with live (non-dupe) candidates."""
+    if not _echospider_enabled(config):
         return
+    if candidate_count is not None:
+        verdict = echospider_gate(int(candidate_count), set(dupe_candidate_ids or set()))
+        if verdict["action"] == "skip":
+            summary.stages["echospider"] = {"status": "SKIPPED", "reason": verdict["reason"], "candidates_total": verdict["candidates_total"], "candidates_live": verdict["candidates_live"], "candidates_dupe": verdict["dupe_count"]}
+            summary.counts["echospider_status"] = "SKIPPED"
+            summary.counts["echospider_skipped_reason"] = verdict["reason"]
+            return
     from cog7_seven.echospider_pipeline import EchoSpiderConfig, run_echospider_pipeline
 
     cfg = EchoSpiderConfig(
@@ -817,12 +1235,64 @@ def _run_echospider(
         container=config.echospider_container,
         plugin_zip=plugin_zip,
         findings_path=config.echospider_findings,
+        cog4_db_path=cog4_db_path if cog4_db_path is not None else config.echospider_cog4_db,
+        wp_root=config.echospider_wp_root,
+        exclude_candidate_ids=frozenset(dupe_candidate_ids or set()),
     )
+    _lock_fh = None
+    if config.echospider_wp_root is not None:
+        from cog7_seven.local_lab import LocalWordPressLab
+
+        _lab = LocalWordPressLab(Path(config.echospider_wp_root))
+        cfg.state_snapshot = _lab.snapshot
+        cfg.state_restore = _lab.restore
+        # Single shared lab: serialize crawls across worker processes.
+        # A worker that cannot get the lock records SKIPPED instead of
+        # corrupting the lab mid-crawl.
+        import time as _time
+        _lock_path = Path(config.echospider_wp_root).parent / ".echospider.lock"
+        _lock_path.parent.mkdir(parents=True, exist_ok=True)
+        _lock_fh = open(_lock_path, "a+")
+        _deadline = _time.time() + 1800
+        _got = False
+        try:
+            import msvcrt as _msvcrt
+            while _time.time() < _deadline:
+                try:
+                    _msvcrt.locking(_lock_fh.fileno(), _msvcrt.LK_NBLCK, 1)
+                    _got = True
+                    break
+                except OSError:
+                    _time.sleep(2)
+        except Exception:
+            _got = True
+        if not _got:
+            summary.stages["echospider"] = {"status": "SKIPPED", "reason": "SKIPPED_LAB_BUSY"}
+            summary.counts["echospider_status"] = "SKIPPED"
+            summary.counts["echospider_skipped_reason"] = "SKIPPED_LAB_BUSY"
+            try:
+                _lock_fh.close()
+            except Exception:
+                pass
+            return
     if config.echospider_daemon is not None:
         cfg.daemon_path = config.echospider_daemon
     if config.echospider_worker is not None:
         cfg.worker_path = config.echospider_worker
-    result = run_echospider_pipeline(cfg)
+    try:
+        result = run_echospider_pipeline(cfg)
+    finally:
+        if _lock_fh is not None:
+            try:
+                import msvcrt as _msvcrt2
+                _lock_fh.seek(0)
+                _msvcrt2.locking(_lock_fh.fileno(), _msvcrt2.LK_UNLCK, 1)
+            except Exception:
+                pass
+            try:
+                _lock_fh.close()
+            except Exception:
+                pass
     summary.stages["echospider"] = result.summary
     s = result.summary
     summary.counts["echospider_status"] = s.get("status", "unknown")
@@ -862,9 +1332,33 @@ def _run_scanner_bridge(config: PipelineConfig, out_dir: Path, summary: "Pipelin
     cog7_out = out_dir / "cog7"
     cog7_out.mkdir(parents=True, exist_ok=True)
     findings_path = config.scanner_findings
-    if findings_path is None and config.scanner_binary is not None and config.scanner_manifest is not None:
+    # Default-wire the bundled Go orchestrator when the operator enabled
+    # the bridge but supplied no binary/manifest: previously the batch
+    # passed --scanner-bridge alone, so the stage skipped on every one
+    # of 150 plugins ('no findings input', counters all zero). The
+    # orchestrator writes findings.ndjson beside itself via -manifest;
+    # we run it against the staged plugin dir when available.
+    _binary = config.scanner_binary
+    _manifest = config.scanner_manifest
+    if findings_path is None and _binary is None:
+        _bundled = Path(__file__).resolve().parent.parent / "tools" / "wp-audit-utility" / "bin" / "orchestrator.exe"
+        if _bundled.is_file():
+            _binary = _bundled
+    if findings_path is None and _manifest is None:
+        # Orchestrator consumes a JSONL manifest {slug, version, zip_path|dir};
+        # synthesize a one-plugin manifest from this run's source.
+        _src = config.plugin_zip or config.plugin_dir
+        if _src is not None:
+            _manifest = cog7_out / "scanner_manifest.jsonl"
+            _manifest.write_text(json.dumps({
+                "slug": Path(str(_src)).stem,
+                "version": "",
+                "zip_path": str(_src) if config.plugin_zip else "",
+                "dir": str(_src) if config.plugin_dir else "",
+            }) + "\n", encoding="utf-8")
+    if findings_path is None and _binary is not None and _manifest is not None:
         findings_path = cog7_out / "scanner_findings.ndjson"
-        proc = run_scanner_binary(config.scanner_binary, config.scanner_manifest, findings_path)
+        proc = run_scanner_binary(_binary, _manifest, findings_path)
         if proc.returncode != 0:
             summary.stages["scanner_bridge"] = {
                 "status": "FAILED",
@@ -1216,6 +1710,16 @@ def _run_pipeline(config: PipelineConfig, storage: StorageContext) -> PipelineSu
                 source_dir=config.plugin_dir.resolve() if config.plugin_dir else None,
                 expected_version=config.expected_version,
                 offline=config.offline,
+                # metadata_override carries the batch-resolved WP.org
+                # version (metadata["version"]); pass it as the checker
+                # override so offline batch runs still get a verdict.
+                check_latest_version=config.check_latest_version,
+                latest_version_override=(
+                    str(config.metadata_override.get("version"))
+                    if config.metadata_override and config.metadata_override.get("version")
+                    else None
+                ),
+                latest_version_timeout=config.latest_version_timeout,
                 storage_context=storage,
             )
         ),
@@ -1254,16 +1758,24 @@ def _run_pipeline(config: PipelineConfig, storage: StorageContext) -> PipelineSu
     )
     included_php_count = len(manifest.get("included_php_files", []))
     excluded_count = len(manifest.get("excluded_paths", []))
+    _latest_check = intake_result.latest_version_check or manifest.get("latest_version_check") or {}
     summary.stages["cog1"] = {
         "status": "OK",
         "workspace_path": str(intake_result.workspace_path),
         "manifest_path": str(intake_result.manifest_path),
         "included_php_files": included_php_count,
         "excluded_paths": excluded_count,
+        "latest_version_check": _latest_check,
+        "tested_version_is_latest": (
+            True if _latest_check.get("status") == "current" else False if _latest_check.get("status") in {"outdated", "ahead"} else None
+        ),
     }
     summary.counts["files_ingested"] = included_php_count
     summary.counts["files_excluded"] = excluded_count
     summary.counts["vendor_hashes"] = len(manifest.get("vendor_hashes", []))
+    summary.counts["latest_version_status"] = _latest_check.get("status")
+    summary.counts["latest_version"] = _latest_check.get("latest_version")
+    summary.counts["tested_version_is_latest"] = summary.stages["cog1"]["tested_version_is_latest"]
     summary.artifacts["workspace_manifest"] = str(intake_result.manifest_path)
 
     # Optional Plan 02 zip-stream sieve (feature-flagged). It streams the ZIP
@@ -1323,12 +1835,7 @@ def _run_pipeline(config: PipelineConfig, storage: StorageContext) -> PipelineSu
     if config.scanner_enable:
         _run_scanner_bridge(config, out_dir, summary)
 
-    # Optional EchoSpider browser exploration streamline. Default off.
-    if config.echospider_enable:
-        _run_echospider(
-            config, out_dir, summary, intake_result.slug, intake_result.version,
-            config.plugin_zip,
-        )
+    # EchoSpider runs later (after Cog4, conditionally) joining this run's OPEN candidates.
 
     if not _should_run("cog2", config.stop_after):
         _finalize_summary(summary, out_dir)
@@ -1380,6 +1887,34 @@ def _run_pipeline(config: PipelineConfig, storage: StorageContext) -> PipelineSu
     )
     decision_payload: dict[str, Any] = json.loads(decision_path.read_text(encoding="utf-8"))
 
+    # Scan-mode wiring (audit P0-3): intersect Cog 2's eligible classes
+    # with the preset's eligible_classes (when a component/full mode was
+    # selected) so downstream Cog4/Cog5 see the narrowed set. Written to
+    # the same decision file Cog4 reads; never widens beyond Cog 2.
+    if config.eligible_classes:
+        _cog2_eligible = [str(x) for x in (decision_payload.get("eligible_classes") or [])]
+        _preset = [str(x) for x in config.eligible_classes]
+        if _cog2_eligible:
+            _intersected = [c for c in _cog2_eligible if c in _preset]
+            if _intersected != _cog2_eligible:
+                decision_payload["eligible_classes"] = _intersected
+                decision_payload["scan_mode_intersected_classes"] = _intersected
+                decision_payload["scan_mode_preset_classes"] = _preset
+                decision_path.write_text(
+                    json.dumps(decision_payload, indent=2, sort_keys=True) + "\n",
+                    encoding="utf-8",
+                )
+            summary.counts["scan_mode_eligible_classes"] = decision_payload.get(
+                "eligible_classes", _cog2_eligible
+            )
+        elif _preset:
+            # Cog 2 listed none (parked) — do not resurrect classes; just record.
+            summary.counts["scan_mode_preset_classes"] = _preset
+    if config.hook_types:
+        summary.counts["hook_types_requested"] = list(config.hook_types)
+    if config.focus_components:
+        summary.counts["focus_components"] = list(config.focus_components)
+
     summary.stages["cog2"] = {
         "status": "OK",
         "decision": decision_payload.get("decision"),
@@ -1389,6 +1924,19 @@ def _run_pipeline(config: PipelineConfig, storage: StorageContext) -> PipelineSu
     }
     summary.counts["eligibility_verdict"] = decision_payload.get("decision")
     summary.artifacts["eligibility_decision"] = str(decision_path)
+
+    if config.unified and decision_payload.get("decision") == "PARK":
+        # Unified flow: PARK is a submission-routing verdict only. Analysis
+        # continues (Cog3/Cog4/spider/Cog5/Cog6) so candidates are still
+        # produced as signals; downstream stages skip only on no-work.
+        summary.stages["cog2"]["analysis_continues_despite_park"] = True
+        summary.counts["park_analysis_continues"] = True
+        # If Cog2 granted no classes (fail-closed cache/installs), do not
+        # let that starve analysis: downstream stages use their full class
+        # set and record verdicts as candidate signals. Submission/packets
+        # remain gated by Cog6 dedupe + Phase B eligibility.
+        if not decision_payload.get("eligible_classes"):
+            summary.counts["unified_park_classes_bypassed_for_analysis"] = True
 
     if config.skip_parked and decision_payload.get("decision") == "PARK":
         summary.stages["cog2"]["skipped_downstream"] = True
@@ -1630,6 +2178,7 @@ def _run_pipeline(config: PipelineConfig, storage: StorageContext) -> PipelineSu
             upstream_fingerprint=index_res.cache_fingerprint,
             raw_artifact_run_id=run_state.run_id,
             wordfence_decjan_mode=wordfence_decjan_mode,
+            scan_mode=getattr(config, 'scan_mode', None),
             graph_port=graph_port,
         )
         _write_json(cog4_summary_path, result.to_dict())
@@ -1780,6 +2329,45 @@ def _run_pipeline(config: PipelineConfig, storage: StorageContext) -> PipelineSu
         },
     )
 
+    # Conditional EchoSpider gate: after Cog4, only OPEN non-dupe candidates crawl.
+    _echo_candidate_total = int(cog4_summary.open_count or 0) + int(summary.counts.get("scanner_candidates", 0) or 0)
+    if _echospider_enabled(config):
+        dupe_ids = set()
+        dupe_counts = {"CLEAR": 0, "DUPLICATE": 0, "UNKNOWN": 0}
+        if _echo_candidate_total > 0 and (config.wordfence_cache or config.osv_cache or config.github_cache):
+            from cog5_agent.dedupe import DedupeChecker as _PreDedupeChecker, DedupeQuery as _PreDedupeQuery
+            _checker = _PreDedupeChecker.from_caches(wordfence_cache=str(config.wordfence_cache) if config.wordfence_cache else None, osv_cache=str(config.osv_cache) if config.osv_cache else None, github_cache=str(config.github_cache) if config.github_cache else None)
+            _queries = []
+            try:
+                _c4 = sqlite3.connect(str(cog4_db_path)); _c4.row_factory = sqlite3.Row
+                try:
+                    _open_rows = [dict(r) for r in _c4.execute("SELECT id, class_id FROM candidate_paths WHERE status = 'OPEN'").fetchall()]
+                finally:
+                    _c4.close()
+            except sqlite3.Error:
+                _open_rows = []
+            for _r in _open_rows:
+                _queries.append((str(_r["id"]), _PreDedupeQuery(slug=intake_result.slug, version=intake_result.version, vuln_class=str(_r.get("class_id") or ""))))
+            _sc_path = out_dir / "cog7" / "scanner_candidates.jsonl"
+            if _sc_path.is_file():
+                try:
+                    for _line in _sc_path.read_text(encoding="utf-8").splitlines():
+                        if _line.strip():
+                            _cand = json.loads(_line)
+                            _queries.append((str(_cand.get("candidate_id") or _cand.get("id") or ""), _PreDedupeQuery(slug=intake_result.slug, version=intake_result.version, vuln_class=str(_cand.get("vuln_class_hint") or _cand.get("class_id") or _cand.get("vuln_class") or ""))))
+                except (OSError, json.JSONDecodeError):
+                    pass
+            dupe_ids, dupe_counts = _dedupe_dupe_candidate_ids(_checker, _queries)
+        summary.counts["pre_echospider_dedupe_total"] = _echo_candidate_total
+        summary.counts["pre_echospider_dedupe_dupe"] = len(dupe_ids)
+        summary.counts["pre_echospider_dedupe_verdicts"] = dupe_counts
+        if dupe_ids:
+            summary.counts["echospider_excluded_dupe_ids"] = sorted(dupe_ids)
+        _run_echospider(config, out_dir, summary, intake_result.slug, intake_result.version, config.plugin_zip, cog4_db_path=cog4_db_path, candidate_count=_echo_candidate_total, dupe_candidate_ids=dupe_ids)
+    elif config.unified and _echo_candidate_total <= 0:
+        summary.stages["echospider"] = {"status": "SKIPPED", "reason": "SKIPPED_NO_CANDIDATES"}
+        summary.counts["echospider_status"] = "SKIPPED"
+
     if not _should_run("cog5", config.stop_after):
         _finalize_summary(summary, out_dir)
         return summary
@@ -1800,6 +2388,44 @@ def _run_pipeline(config: PipelineConfig, storage: StorageContext) -> PipelineSu
         source_hash=str(storage.artifact_sha256 or manifest.get("zip_sha256", "")),
         cog3_db_path=cog3_db_path,
     )
+    # Scanner feed (audit P0-1): Go/PHP scanner-only candidates now enter
+    # Cog5 triage with canonical-fingerprint dedupe against Cog4 rows.
+    scanner_feed_counts = {"inserted": 0, "merged": 0, "skipped": 0}
+    _scanner_candidates_path = out_dir / "cog7" / "scanner_candidates.jsonl"
+    if _scanner_candidates_path.is_file():
+        _feed_conn = connect_db(str(cog5_db_path))
+        try:
+            scanner_feed_counts = bridge_scanner_candidates_to_cog5_db(
+                cog5_db_path=cog5_db_path,
+                cog5_conn=_feed_conn,
+                candidates_path=_scanner_candidates_path,
+                plugin_slug=intake_result.slug,
+                plugin_version=intake_result.version,
+                source_hash=str(storage.artifact_sha256 or manifest.get("zip_sha256", "")),
+            )
+        finally:
+            _feed_conn.close()
+    summary.counts["scanner_feed_inserted"] = scanner_feed_counts["inserted"]
+    summary.counts["scanner_feed_merged"] = scanner_feed_counts["merged"]
+    summary.counts["scanner_feed_skipped"] = scanner_feed_counts["skipped"]
+    bridged_count += scanner_feed_counts["inserted"]
+    if config.unified and bridged_count <= 0:
+        summary.stages["cog5"] = {"status": "SKIPPED", "reason": "SKIPPED_NO_CANDIDATES", "bridged_open_paths": 0, "paths_processed": 0, "survivors_count": 0, "disproved_count": 0, "review_count": 0, "errors_count": 0, "tokens_used": 0, "retries_used": 0, "receipt_chain_tip": ""}
+        summary.counts["survivor_verdicts"] = 0
+        summary.counts["kill_verdicts"] = 0
+        summary.counts["review_parked"] = 0
+        summary.counts["tokens_used"] = 0
+        summary.stages["cog6"] = {"status": "SKIPPED", "reason": "SKIPPED_NO_SURVIVORS"}
+        summary.counts["findings"] = 0
+        summary.counts["survivors"] = 0
+        _empty = cog5_out / "survivors_raw.jsonl"; _empty.write_text("", encoding="utf-8")
+        _review = cog5_out / "review_queue.jsonl"; _review.write_text("", encoding="utf-8")
+        summary.artifacts["cog5_db"] = str(cog5_db_path)
+        summary.artifacts["survivors_raw_jsonl"] = str(_empty)
+        summary.artifacts["review_queue_jsonl"] = str(_review)
+        run_state.finish_stage("cog5", status="skipped")
+        _finalize_summary(summary, out_dir)
+        return summary
     raw_survivors_path = cog5_out / "survivors_raw.jsonl"
     conn = connect_db(str(cog5_db_path))
     try:
@@ -1930,6 +2556,16 @@ def _run_pipeline(config: PipelineConfig, storage: StorageContext) -> PipelineSu
     _write_json(adapted_manifest_path, adapt_manifest_for_cog6(manifest))
     _write_json(adapted_eligibility_path, adapt_eligibility_for_cog6(decision_payload, as_of=config.as_of))
     adapted_survivors = adapt_survivors_for_cog6(cog5_result.survivor_records, manifest)
+    if config.unified and not adapted_survivors:
+        summary.stages["cog6"] = {"status": "SKIPPED", "reason": "SKIPPED_NO_SURVIVORS", "findings_count": 0, "dedupe_verdicts": {}, "packets_written_count": 0, "auto_submitted": False}
+        summary.counts["dedupe_verdicts"] = {}
+        summary.counts["packets_written"] = 0
+        summary.counts["findings"] = 0
+        summary.counts["survivors"] = 0
+        summary.artifacts["survivors_jsonl"] = str(adapted_survivors_path)
+        run_state.finish_stage("cog6", status="skipped")
+        _finalize_summary(summary, out_dir)
+        return summary
     with adapted_survivors_path.open("w", encoding="utf-8") as fh:
         for rec in adapted_survivors:
             fh.write(json.dumps(rec, sort_keys=True) + "\n")
@@ -1965,6 +2601,8 @@ def _run_pipeline(config: PipelineConfig, storage: StorageContext) -> PipelineSu
     }
     summary.counts["dedupe_verdicts"] = dedupe_verdicts
     summary.counts["packets_written"] = len(packets_written)
+    summary.counts["findings"] = int(cog6_summary.get("findings_count", 0) or 0)
+    summary.counts["survivors"] = len(cog5_result.survivor_records)
     summary.artifacts["survivors_jsonl"] = str(adapted_survivors_path)
     summary.artifacts["sarif"] = str(cog6_summary.get("sarif_path", ""))
     summary.artifacts["remediation_jsonl"] = str(cog6_summary.get("remediation_jsonl_path", ""))
@@ -2030,7 +2668,7 @@ def _finalize_summary(summary: PipelineSummary, out_dir: Path) -> None:
         stage_statuses = [record["status"] for record in run_state.manifest["stages"].values()]
         if "failed" in stage_statuses:
             final_status = "failed"
-        elif all(status == "succeeded" for status in stage_statuses):
+        elif all(status in {"succeeded", "skipped"} for status in stage_statuses):
             final_status = "completed"
         else:
             final_status = "incomplete"

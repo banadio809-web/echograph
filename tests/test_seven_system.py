@@ -116,14 +116,14 @@ def test_closure_promotes_only_confirmed_bound_lab_result():
         requirement="admin must authorize update_option",
         signal="scanner_finding",
     )
-    lab = {
-        "lab_id": "lab-1", "receipt": "r1", "verdict": "confirmed",
+    lab = seal({
+        "lab_id": "lab-1", "verdict": "confirmed",
         "plugin_slug": "p", "plugin_version": "1.0",
         "entrypoint": {"kind": "rest", "id": "p/v1/x"},
         "source": {"path": "a.php"},
         "sink": {"target": "update_option"},
         "effect": {"option": "wlwp_access_token"},
-    }
+    })
     graph, obligations, result = close_from_lab_results([lab], [spec], [{"lab_id": "lab-1", "obligation_id": "obl-1"}])
     assert result.summary["verified"] == 1
     assert obligations[0]["status"] == "candidate_signal"  # candidate record keeps signal
@@ -139,12 +139,12 @@ def test_closure_without_binding_does_not_promote():
         subject_refs=("p", "1.0", "{}", "{}", "{}"),
         requirement="x", signal="s",
     )
-    lab = {
-        "lab_id": "lab-2", "receipt": "r2", "verdict": "confirmed",
+    lab = seal({
+        "lab_id": "lab-2", "verdict": "confirmed",
         "plugin_slug": "p", "plugin_version": "1.0",
         "entrypoint": {"kind": "rest", "id": "p/v1/x"},
         "source": {"path": "a.php"}, "sink": {"target": "update_option"},
-    }
+    })
     _, _, result = close_from_lab_results([lab], [spec])
     assert result.summary["verified"] == 0
     assert any("no binding" in r for r in result.summary["unknown_reasons"])

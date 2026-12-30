@@ -21,6 +21,7 @@ from ..gates import canonicalize_path
 from ..models import CandidatePath
 from .builtin_scanner import ELIGIBILITY_ALIASES
 from .version_probe import probe_cli_version
+from .opengrep_runner import run_with_tree_timeout
 
 PSALM_REQUIRED_MAJOR = 7
 
@@ -299,11 +300,11 @@ def run_psalm(
                 encoding="utf-8",
             )
             cmd.insert(1, f"--config={cfg_path}")
-            proc = subprocess.run(
+            proc = run_with_tree_timeout(
                 cmd,
                 capture_output=True,
                 text=raw_sarif_path is None,
-                timeout=timeout_s,
+                timeout_s=timeout_s,
                 check=False,
             )
         raw_output = proc.stdout or (b"" if raw_sarif_path is not None else "")

@@ -1,0 +1,17 @@
+{
+  "spec": "candidate_fingerprint/v1",
+  "hash": "sha256(slug | bug_class | entry_kind | normalized_action | sink_kind | sink_symbol) hex, fields joined with U+001F",
+  "normalization": {
+    "normalized_action": "lowercase, trim, collapse repeated separators to '-', strip surrounding punctuation already handled by extractor; never include ajax prefix variant (wp_ajax_/wp_ajax_nopriv_ both map to entry_kind with auth recorded separately)",
+    "sink_symbol": "qualified name as emitted by extractor; line numbers and node keys excluded"
+  },
+  "excluded": [
+    "version",
+    "release_seq",
+    "line_number",
+    "node_key",
+    "guard_mask",
+    "auth_level"
+  ],
+  "rationale": "Candidate identity survives refactors, guard changes, and analyzer upgrades; history attaches by fingerprint."
+}
