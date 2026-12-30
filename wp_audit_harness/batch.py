@@ -254,8 +254,10 @@ def run_batch(config: BatchConfig) -> BatchResult:
     except Exception:
         pass
     try:
-        from cog2_eligibility.decision import clear_decision_schema_cache as _clear_dec
-        _clear_dec()
+        from cog2_eligibility.policy_loader import clear_policy_bundle_cache as _clear_bundle
+        _clear_bundle()
+        from policies.loader import clear_policy_caches as _clear_plane
+        _clear_plane()
     except Exception:
         pass
     try:

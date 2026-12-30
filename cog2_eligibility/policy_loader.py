@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime, timezone
 from pathlib import Path
 from functools import cached_property
@@ -37,7 +38,14 @@ class MvdpCacheState:
 
 @dataclass(frozen=True)
 class PolicyBundle:
-    """Loaded policy bundle pinned to an explicit evaluation date."""
+    """Loaded policy bundle pinned to an explicit evaluation date.
+
+    The policy dicts inside a bundle are immutable-by-convention:
+    ``policy_version`` is a cached_property over them, so mutating a dict
+    in place after first access leaves the cached version stale (no error).
+    Use ``dataclasses.replace(bundle, ...)`` to change a bundle — that
+    creates a fresh instance whose version recomputes once, then caches.
+    """
 
     as_of: date
     wordfence_active: dict[str, Any]
@@ -266,7 +274,72 @@ def select_wordfence_window(
     return wordfence_normal, "wordfence-normal"
 
 
+_BUNDLE_FILES = (
+    "wordfence-normal.json", "wordfence-slowdown.json",
+    "patchstack-standard.json", "patchstack-mvdp.json",
+    "own-bounty.json", "automattic-prefixes.json", "npm-scope-v2-stub.json",
+)
+
+_BUNDLE_CACHE: dict[tuple, PolicyBundle] = {}
+
+
+def _file_stamp_sha(path: Path) -> tuple:
+    try:
+        st = path.stat()
+        sha = hashlib.sha256(path.read_bytes()).hexdigest()
+        return (st.st_mtime_ns, st.st_size, sha)
+    except OSError:
+        return (None, None, None)
+
+
+def _copy_bundle(bundle: PolicyBundle) -> PolicyBundle:
+    return replace(
+        bundle,
+        wordfence_active=copy.deepcopy(bundle.wordfence_active),
+        wordfence_normal=copy.deepcopy(bundle.wordfence_normal),
+        wordfence_slowdown=copy.deepcopy(bundle.wordfence_slowdown),
+        patchstack_standard=copy.deepcopy(bundle.patchstack_standard),
+        patchstack_mvdp=copy.deepcopy(bundle.patchstack_mvdp),
+        own_bounty=copy.deepcopy(bundle.own_bounty),
+        automattic=copy.deepcopy(bundle.automattic),
+        npm_stub=copy.deepcopy(bundle.npm_stub),
+    )
+
+
+def clear_policy_bundle_cache() -> None:
+    _BUNDLE_CACHE.clear()
+
+
 def load_policy_bundle(
+    policy_dir: Path | str,
+    as_of: date | None = None,
+    mvdp_index_path: Path | str | None = None,
+) -> PolicyBundle:
+    """Cached wrapper (S8 step 3): stamp+hash-keyed per (dir, as_of, mvdp path).
+
+    Returns a deep-copied bundle so callers may mutate policy dicts
+    without poisoning the cached pristine copy; any file edit changes
+    the key and reloads.
+    """
+    base = Path(policy_dir)
+    eval_date = as_of or date.today()
+    cache_path = (
+        Path(mvdp_index_path) if mvdp_index_path is not None
+        else base / "mvdp-index.json"
+    )
+    files_key = tuple(_file_stamp_sha(base / name) for name in _BUNDLE_FILES)
+    key = (str(base.resolve()), eval_date.isoformat(), str(cache_path.resolve())
+           if cache_path.is_file() else str(cache_path),
+           _file_stamp_sha(cache_path), files_key)
+    cached = _BUNDLE_CACHE.get(key)
+    if cached is not None:
+        return _copy_bundle(cached)
+    bundle = _load_policy_bundle_uncached(policy_dir, as_of, mvdp_index_path)
+    _BUNDLE_CACHE[key] = _copy_bundle(bundle)
+    return bundle
+
+
+def _load_policy_bundle_uncached(
     policy_dir: Path | str,
     as_of: date | None = None,
     mvdp_index_path: Path | str | None = None,

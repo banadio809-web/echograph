@@ -76,6 +76,15 @@ def refresh_mvdp() -> dict[str, str]:
     try:
         from cog2_eligibility.mvdp_refresh import refresh_mvdp_index
         s = refresh_mvdp_index()
+        # Long-running --loop process: drop caches that pin policy files.
+        for _mod, _fn in (("npm_leg.scope", "clear_npm_scope_cache"),
+                          ("cog2_eligibility.policy_loader", "clear_policy_bundle_cache"),
+                          ("policies.loader", "clear_policy_caches"),
+                          ("cog6_export.dedupe", "clear_dedupe_cache_parse_cache")):
+            try:
+                getattr(__import__(_mod, fromlist=[_fn]), _fn)()
+            except Exception:
+                pass
         return {"mvdp": f"refreshed: {s['slug_count']} slugs at {s['updated_at']}"}
     except Exception as exc:
         return {"mvdp": f"error: {exc}"[:300]}

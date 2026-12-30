@@ -7,6 +7,7 @@ into mass_assignment/nonce_exposure, memoized evidence _read_source.
 from __future__ import annotations
 
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -291,6 +292,94 @@ class TestCog1FusedScan(unittest.TestCase):
             for rec in php_recs:
                 if rec.rel_path in included:
                     self.assertEqual(included[rec.rel_path]["sha256"], rec.sha256)
+
+
+class TestCacheInvalidation(unittest.TestCase):
+    """Item 4: path-only caches rekeyed by (path, mtime_ns, size); explicit clears."""
+
+    def _bump(self, p: Path):
+        st = p.stat()
+        os.utime(p, ns=(st.st_atime_ns, st.st_mtime_ns + 2_000_000_000))
+
+    def test_npm_scope_rekeys_on_mtime_bump_and_same_content_one_reread(self):
+        import copy as _copy
+        from npm_leg.scope import load_npm_scope, clear_npm_scope_cache
+        src = Path("policies/patchstack-npm-packages-2026-12-01.json")
+        if not src.is_file():
+            self.skipTest("npm scope policy fixture missing")
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / "scope.json"
+            raw = json.loads(src.read_text(encoding="utf-8"))
+            p.write_text(json.dumps(raw), encoding="utf-8")
+            clear_npm_scope_cache()
+            a = load_npm_scope(str(p))
+            b = load_npm_scope(str(p))
+            self.assertIs(a, b)  # unchanged file: one parse, cached object
+            # mid-process correction: swap one package for another 110-set member
+            raw2 = _copy.deepcopy(raw)
+            _fam = {m for members in (raw2.get("families") or {}).values() for m in members}
+            _idxs = [i for i, pkg in enumerate(raw2["packages"]) if pkg not in _fam]
+            if not _idxs:  # every package is in some family: also swap in families
+                raw2["packages"][0] = "@example/new-package"
+                for _f, _ms in (raw2.get("families") or {}).items():
+                    raw2["families"][_f] = ["@example/new-package" if m == raw["packages"][0] else m for m in _ms]
+            else:
+                raw2["packages"][_idxs[0]] = "@example/new-package"
+            p.write_text(json.dumps(raw2), encoding="utf-8")
+            self._bump(p)
+            c = load_npm_scope(str(p))
+            self.assertIn("@example/new-package", c.packages)
+            self.assertIsNot(a, c)
+            # same-content rewrite: mtime bump misses cache, re-reads once, then cached again
+            clear_npm_scope_cache()
+            d1 = load_npm_scope(str(p))
+            p.write_text(json.dumps(raw2), encoding="utf-8")
+            self._bump(p)
+            d2 = load_npm_scope(str(p))
+            d3 = load_npm_scope(str(p))
+            self.assertEqual(d2.packages, d1.packages)
+            self.assertIs(d2, d3)
+
+    def test_decision_schema_rekeys_on_mtime_bump(self):
+        # S8: decision schema load routes through the plane stamp+hash cache.
+        from policies.loader import load_schema_cached, _file_stamp, _file_sha256, clear_policy_caches
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / "schema.json"
+            p.write_text(json.dumps({"v": 1}), encoding="utf-8")
+            clear_policy_caches()
+            self.assertIsNotNone(_file_stamp(p))
+            self.assertIsNotNone(_file_sha256(p))
+            first = load_schema_cached(p)
+            self.assertEqual(first, {"v": 1})
+            p.write_text(json.dumps({"v": 2}), encoding="utf-8")
+            self._bump(p)
+            second = load_schema_cached(p)
+            self.assertEqual(second, {"v": 2})
+            # Deep copy on hit: mutating a returned doc never poisons cache.
+            second["v"] = 99
+            self.assertEqual(load_schema_cached(p), {"v": 2})
+            clear_policy_caches()
+
+    def test_dedupe_cache_rekeys_on_mtime_bump_and_clear(self):
+        from datetime import datetime, timezone
+        from cog6_export.dedupe import load_dedupe_cache, clear_dedupe_cache_parse_cache
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / "wf.json"
+            now = datetime.now(timezone.utc).isoformat()
+            p.write_text(json.dumps({"fetched_at": now, "entries": [{"id": "1"}]}), encoding="utf-8")
+            clear_dedupe_cache_parse_cache()
+            e1, err = load_dedupe_cache(str(p))
+            self.assertEqual(err, "")
+            self.assertEqual(e1, [{"id": "1"}])
+            # same-size content change (..only id digit differs) + mtime bump -> new content
+            p.write_text(json.dumps({"fetched_at": now, "entries": [{"id": "2"}]}), encoding="utf-8")
+            self._bump(p)
+            e2, err = load_dedupe_cache(str(p))
+            self.assertEqual(e2, [{"id": "2"}])
+            # explicit clear also forces re-read with identical results
+            clear_dedupe_cache_parse_cache()
+            e3, err = load_dedupe_cache(str(p))
+            self.assertEqual(e3, [{"id": "2"}])
 
 if __name__ == "__main__":
     unittest.main()
