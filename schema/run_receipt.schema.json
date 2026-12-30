@@ -1,0 +1,300 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wp-audit-harness.invalid/schema/run_receipt.schema.json",
+  "title": "wp-audit-harness unified run receipt",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "run_id",
+    "target",
+    "started_at",
+    "finished_at",
+    "status",
+    "policy",
+    "parser",
+    "degraded",
+    "degraded_reasons",
+    "stages",
+    "candidate_counts",
+    "cog4",
+    "cog5",
+    "cog6",
+    "warnings",
+    "partial_failures",
+    "unresolved",
+    "receipt_chain"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "1.0.0"
+    },
+    "run_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "target": {
+      "type": "object",
+      "required": [
+        "slug",
+        "version",
+        "source_sha256",
+        "workspace_sha256"
+      ],
+      "properties": {
+        "slug": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        },
+        "source_sha256": {
+          "type": "string"
+        },
+        "workspace_sha256": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "started_at": {
+      "type": "string",
+      "minLength": 1
+    },
+    "finished_at": {
+      "type": "string",
+      "minLength": 1
+    },
+    "status": {
+      "enum": [
+        "completed",
+        "incomplete",
+        "failed"
+      ]
+    },
+    "stop_after": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "offline": {
+      "type": "boolean"
+    },
+    "policy": {
+      "type": "object",
+      "required": [
+        "manifest_version",
+        "policy_version",
+        "file_hashes"
+      ],
+      "properties": {
+        "manifest_version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "policy_version": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "file_hashes": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          }
+        }
+      }
+    },
+    "parser": {
+      "type": "object",
+      "required": [
+        "mode",
+        "status",
+        "engine",
+        "parser_version",
+        "bridge_status"
+      ],
+      "properties": {
+        "mode": {
+          "enum": [
+            "canonical_bridge",
+            "degraded_fallback",
+            "no_bridge",
+            "not_run"
+          ]
+        },
+        "status": {
+          "enum": [
+            "succeeded",
+            "failed",
+            "skipped",
+            "not_applicable"
+          ]
+        },
+        "engine": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "parser_version": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "bridge_status": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "degraded": {
+      "type": "boolean"
+    },
+    "degraded_reasons": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "stages": {
+      "type": "object",
+      "required": [
+        "cog1",
+        "cog2",
+        "cog3",
+        "cog4",
+        "cog5",
+        "cog6"
+      ],
+      "properties": {
+        "cog1": {
+          "$ref": "#/$defs/stage_status"
+        },
+        "cog2": {
+          "$ref": "#/$defs/stage_status"
+        },
+        "cog3": {
+          "$ref": "#/$defs/stage_status"
+        },
+        "cog4": {
+          "$ref": "#/$defs/stage_status"
+        },
+        "cog5": {
+          "$ref": "#/$defs/stage_status"
+        },
+        "cog6": {
+          "$ref": "#/$defs/stage_status"
+        }
+      },
+      "additionalProperties": false
+    },
+    "candidate_counts": {
+      "type": "object"
+    },
+    "cog4": {
+      "type": "object",
+      "required": [
+        "gate_decisions",
+        "ledger_reason_codes",
+        "chain"
+      ],
+      "properties": {
+        "gate_decisions": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "ledger_reason_codes": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "chain": {
+          "type": "object"
+        }
+      }
+    },
+    "cog5": {
+      "type": "object",
+      "required": [
+        "triage_mode",
+        "decisions"
+      ],
+      "properties": {
+        "triage_mode": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "decisions": {
+          "type": "object"
+        }
+      }
+    },
+    "cog6": {
+      "type": "object",
+      "required": [
+        "dedupe_groups",
+        "selected_survivors",
+        "exported_findings"
+      ],
+      "properties": {
+        "dedupe_groups": {
+          "type": "object"
+        },
+        "selected_survivors": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "exported_findings": {
+          "type": "object"
+        }
+      }
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "partial_failures": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "unresolved": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "receipt_chain": {
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "stage_status": {
+      "enum": [
+        "succeeded",
+        "failed",
+        "skipped",
+        "not_applicable"
+      ]
+    }
+  }
+}

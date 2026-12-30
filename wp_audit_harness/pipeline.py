@@ -2479,6 +2479,30 @@ def _finalize_summary(summary: PipelineSummary, out_dir: Path) -> None:
     summary.artifacts["pipeline_summary"] = str(summary_path)
     _write_json(summary_path, summary.to_dict())
 
+    # Milestone 2: unified run receipt, fail-closed. A run that cannot
+    # produce a schema-valid receipt is marked incomplete in the manifest
+    # (and a receipt_error recorded on the summary) instead of being left
+    # looking complete. Re-finalize once after stamping the artifact so
+    # pipeline_summary.json itself carries the run_receipt reference.
+    if manifest_path.is_file():
+        from .run_receipt import ReceiptValidationError, write_run_receipt
+        try:
+            effective = out_dir / "cog2" / "effective_policies"
+            policy_dir = effective if (effective / "manifest.json").is_file() else _repo_root() / "policies"
+            receipt_path = write_run_receipt(
+                summary.to_dict(), run_state.manifest, out_dir, policy_dir
+            )
+            summary.artifacts["run_receipt"] = str(receipt_path)
+            summary.counts.pop("receipt_error", None)
+            _write_json(summary_path, summary.to_dict())
+        except ReceiptValidationError as exc:
+            if run_state.manifest.get("status") != "failed":
+                run_state.set_status("incomplete")
+            summary.counts["receipt_error"] = str(exc)
+            summary.artifacts.pop("run_receipt", None)
+            _write_json(summary_path, summary.to_dict())
+            raise
+
     # Quick-wins S8.7: wire dashboard_export into finalize (best-effort;
     # never breaks the pipeline) and print a review-reason histogram.
     try:
