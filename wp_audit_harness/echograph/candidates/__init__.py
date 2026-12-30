@@ -16,12 +16,9 @@ from ._core import (
     OPTION_SINKS,
     SANITIZERS,
     SKIP_DIRS,
-    main,
-    read_plugin_zip,
-    scan_corpus,
-    scan_plugin,
     slug_version_from_filename,
 )
+from .scan import main, read_plugin_zip, scan_corpus, scan_plugin
 from .textutil import (
     extract_entrypoints,
     extract_functions,
