@@ -68,12 +68,12 @@ def _enclosing_apply_filters(body, start, end):
 
 
 def _filter_callback_literals(*args, **kwargs):
-    from ._core import _filter_callback_literals as _f
+    from .filters import _filter_callback_literals as _f
     return _f(*args, **kwargs)
 
 
 def _filter_override_true(*args, **kwargs):
-    from ._core import _filter_override_true as _f
+    from .filters import _filter_override_true as _f
     return _f(*args, **kwargs)
 
 
@@ -93,7 +93,7 @@ def _unconditional_before(body, call_offset, sink_offset):
 
 
 def _class_ancestors(hierarchy, cls):
-    from ._core import _class_ancestors as _f
+    from .filters import _class_ancestors as _f
     return _f(hierarchy, cls)
 
 

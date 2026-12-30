@@ -30,7 +30,7 @@ MAX_PHP_BYTES = 2_000_000
 
 
 def _strip_apply_filter_tags(expr):  # late import: filters live in _core for now
-    from ._core import _strip_apply_filter_tags as _f
+    from .filters import _strip_apply_filter_tags as _f
     return _f(expr)
 
 
@@ -50,12 +50,12 @@ def _strip_casts(expr):
 
 
 def _matching_filters(*args, **kwargs):
-    from ._core import _matching_filters as _f
+    from .filters import _matching_filters as _f
     return _f(*args, **kwargs)
 
 
 def _filter_callback_literals(*args, **kwargs):
-    from ._core import _filter_callback_literals as _f
+    from .filters import _filter_callback_literals as _f
     return _f(*args, **kwargs)
 
 
