@@ -55,6 +55,16 @@ named in each row.
 > migrations gained sha256 checksums with verify-before-apply + honest
 > `checksum_backfilled` stamping. See `docs/plans/S7-unify-receipts-eg-checksums.md`.
 
+> **S8 update (policy-plane hygiene):** `policies/loader.validate_against_schema`
+> is now the single mandatory validator (`jsonschema>=4.18,<5`, Draft202012
+> via `validator_for`, imported at module top: a missing package fails at
+> import, never a silent subset downgrade). The hand-rolled subset validator
+> and every when-installed branch are deleted; decision/manifest/
+> stage_api/run_receipt all route schema validation through the plane.
+> One stamp+hash `_SchemaCache` (`path, mtime_ns, size, sha256`) backs every
+> consumer; `load_policy` and `cog2.load_policy_bundle` are cached with
+> deep-copies on hit. No entry-point behaviour changes.
+
 ## Entry points
 
 | # | Entry point | Input format | Stage execution path | Policy-loading path | Parser / degraded reporting | Receipt / summary produced | Dedupe behaviour | Failure handling | Output location | Exit-code behaviour |

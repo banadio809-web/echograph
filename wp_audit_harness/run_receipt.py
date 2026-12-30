@@ -65,8 +65,8 @@ def load_receipt_schema() -> dict[str, Any]:
 
 
 def validate_receipt(receipt: dict[str, Any]) -> None:
-    """Fail-closed validation: schema subset validator plus manual invariants
-    the subset validator cannot express (hash shape, stage vocabulary)."""
+    """Fail-closed validation: plane jsonschema check plus manual invariants
+    the schema cannot express (hash shape, stage vocabulary)."""
     if not isinstance(receipt, dict):
         raise ReceiptValidationError("Run receipt must be a JSON object.")
     from policies.loader import PolicyValidationError, validate_against_schema
