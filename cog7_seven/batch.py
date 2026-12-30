@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any, Sequence
 
 from .echospider_pipeline import EchoSpiderConfig, run_echospider_pipeline
+from .resolver import resolve_container, resolve_daemon, resolve_docker_bin, resolve_worker
 
 
 def _now() -> str:
@@ -90,15 +91,22 @@ def run_batch(
     plugins_dir: Path,
     out_dir: Path,
     accounts_path: Path | None,
-    daemon_path: Path,
-    worker_path: Path,
+    daemon_path: Path | None = None,
+    worker_path: Path | None = None,
     base_url: str = "http://localhost:8089",
-    container: str = "eglab-wordpress-1",
+    container: str | None = None,
     roles: Sequence[str] = ("anonymous", "subscriber", "administrator"),
     limit: int = 0,
     budget_ms: int = 30000,
 ) -> dict[str, Any]:
     out_dir.mkdir(parents=True, exist_ok=True)
+    daemon_path = resolve_daemon(daemon_path)
+    if daemon_path is None:
+        _bm = {"status": "unavailable", "cog7": "unavailable", "reason": "echospider daemon not found (set WP_AUDIT_ECHOSPIDER_BIN or build tools/echospider/daemon)", "plugins_processed": 0}
+        _write_json_atomic(out_dir / "bookmark.json", _bm); return _bm
+    worker_path = resolve_worker(worker_path)
+    container = resolve_container(container)
+    docker_bin = resolve_docker_bin()
     bookmark_path = out_dir / "bookmark.json"
     joiners_path = out_dir / "joiners.jsonl"
     labels_all_path = out_dir / "labels_all.jsonl"
@@ -206,7 +214,7 @@ def run_batch(
             try:
                 # derive folder name from plugin zip stem piece; harmless if missing
                 subprocess.run(
-                    ["docker", "exec", container, "wp", "plugin", "deactivate",
+                    [docker_bin or "docker", "exec", container, "wp", "plugin", "deactivate",
                      slug.split(".", 1)[0], "--allow-root"],
                     capture_output=True, text=True, timeout=30,
                 )
@@ -235,8 +243,18 @@ def run_batch(
             exported_count=len(_labels) if _labels else int(locals().get("labels_n", 0) or 0),
             exported_labels=_labels, started=_now(),
         )
-        processed.add(key)
-        new_done += 1
+        if status == "ok":
+            processed.add(key)
+            new_done += 1
+        else:
+            # Not processed: blocked_setup / errors must retry on resume,
+            # never be bookmarked as done (this was the batch trap).
+            failed = bookmark.get("failed_plugins")
+            if not isinstance(failed, list):
+                failed = []
+            if key not in failed:
+                failed.append(key)
+            bookmark["failed_plugins"] = failed
         bookmark.update({
             "schema_version": "1.0.0",
             "record_type": "echospider_batch_bookmark",
@@ -289,10 +307,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     p.add_argument("--plugins-dir", required=True)
     p.add_argument("--out", required=True)
     p.add_argument("--accounts", default=None)
-    p.add_argument("--daemon", default=str(Path(__file__).resolve().parents[1] / "tools" / "echospider" / "bin" / "echospider.exe"))
-    p.add_argument("--worker", default=str(Path(__file__).resolve().parents[1] / "tools" / "echospider" / "workers" / "dist" / "worker.js"))
+    p.add_argument("--daemon", default=None, help="daemon path (default: WP_AUDIT_ECHOSPIDER_BIN > PATH > bundled build)")
+    p.add_argument("--worker", default=None)
     p.add_argument("--base-url", default="http://localhost:8089")
-    p.add_argument("--container", default="eglab-wordpress-1")
+    p.add_argument("--container", default=None, help="lab container (default: WP_AUDIT_ECHOSPIDER_CONTAINER or resolver default)")
     p.add_argument("--roles", default="anonymous,subscriber,administrator")
     p.add_argument("--limit", type=int, default=0)
     p.add_argument("--budget-ms", type=int, default=30000)
@@ -303,8 +321,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         plugins_dir=Path(args.plugins_dir),
         out_dir=Path(args.out),
         accounts_path=Path(args.accounts) if args.accounts else None,
-        daemon_path=Path(args.daemon),
-        worker_path=Path(args.worker),
+        daemon_path=Path(args.daemon) if args.daemon else None,
+        worker_path=Path(args.worker) if args.worker else None,
         base_url=args.base_url,
         container=args.container,
         roles=tuple(r.strip() for r in args.roles.split(",") if r.strip()),

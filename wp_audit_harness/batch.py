@@ -328,6 +328,9 @@ def run_batch(config: BatchConfig) -> BatchResult:
                 "slug": slug,
                 "run_receipt": summary.artifacts.get("run_receipt"),
                 "degraded": bool(getattr(summary, "degraded", False)),
+                "degraded_reasons": list(getattr(summary, "degraded_reasons", []) or []),
+                "degraded_label": getattr(summary, "degraded_label", "degraded" if getattr(summary, "degraded", False) else "canonical"),
+                "stop_after": config.stop_after,
                 "run_id": getattr(summary, "run_id", ""),
                 "version": summary.plugin_version,
                 "decision": summary.counts.get("eligibility_verdict"),
@@ -345,6 +348,18 @@ def run_batch(config: BatchConfig) -> BatchResult:
                 if ws and Path(str(ws)).exists():
                     make_writable_tree(Path(str(ws)))  # cog1 locks RO
                     shutil.rmtree(str(ws), ignore_errors=True)
+            # A degraded run whose EchoSpider stage blocked on setup is
+            # incomplete, not done: do not bookmark it, so resume retries.
+            _degraded = bool(getattr(summary, "degraded", False))
+            _echo_blocked = any(
+                str(r).startswith("echospider_blocked_setup")
+                for r in (getattr(summary, "degraded_reasons", []) or []))
+            if _echo_blocked:
+                return ("error", slug, {
+                    "slug": slug,
+                    "error": "echospider_blocked_setup: snapshot/restore provider missing; not marked done",
+                    "degraded_reasons": list(getattr(summary, "degraded_reasons", []) or []),
+                }, [])
             return ("completed", slug, record, open_rows)
         except Exception as exc:  # per-plugin isolation; queue continues
             return ("error", slug, {"slug": slug, "error": f"{type(exc).__name__}: {exc}"}, [])
@@ -386,10 +401,13 @@ def run_batch(config: BatchConfig) -> BatchResult:
             [config.triage_cmd, str(triage_path)],
             env=env, timeout=600, check=False,
         )
+    _degraded_completed = [r for r in result.completed if r.get("degraded")]
     _atomic_write_json(
         out_dir / "batch_summary.json",
         {
             "stop_after": config.stop_after,
+            "degraded_count": len(_degraded_completed),
+            "degraded_reasons": {r.get("slug"): r.get("degraded_reasons", []) for r in _degraded_completed},
             "triage_mode": config.triage_mode or ("adapter" if config.triage_adapter else "real"),
             "completed": result.completed,
             "skipped": result.skipped,
@@ -478,7 +496,7 @@ def main(argv: list[str] | None = None) -> int:
         "triage_mode": args.triage_mode or "real",
     }, indent=2))
     # Divergence closure (exit codes): partial failure is failure.
-    return 1 if result.errors else 0
+    return 1 if result.errors or not result.completed else 0
 
 
 if __name__ == "__main__":

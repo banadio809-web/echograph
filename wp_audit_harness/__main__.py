@@ -237,7 +237,7 @@ def build_parser() -> argparse.ArgumentParser:
                         help="Path to the compiled TypeScript worker.")
     parser.add_argument("--echospider-findings", type=Path, default=None,
                         help="Static scanner findings.ndjson to join with exposure labels.")
-    parser.add_argument("--echospider-container", default="eglab-wordpress-1",
+    parser.add_argument("--echospider-container", default=None,
                         help="WordPress lab Docker container name.")
     parser.add_argument("--enable-env-flag", action="append", default=[], metavar="WP_AUDIT_*",
                         help="Enable a WP_AUDIT_* feature flag without raw env (repeatable). "

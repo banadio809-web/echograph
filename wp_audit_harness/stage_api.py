@@ -454,11 +454,124 @@ def execute_stage_operation(
 
 
 def execute_cog_stage(stage: str, run_dir: Path, arguments: dict[str, Any]) -> dict[str, Any]:
-    """Execute one Cog stage. Delegates to pipeline (the sole Cog1-6 wiring)."""
-    from .pipeline import execute_cog_stage as _impl
-    resolved = dict(arguments)
-    resolved.setdefault("launcher", "stage_api")
-    return _impl(stage, run_dir, resolved)
+    """Execute exactly one Cog via the single _run_pipeline wiring (S2).
+
+    Translator: maps `arguments` to PipelineConfig(entry_stage=stage,
+    stop_after=stage) and wraps the summary with _operation_payload so the
+    public stage payload/receipt shape is unchanged.
+    """
+    from .pipeline import PipelineConfig, _operation_payload, run_pipeline
+
+    if stage not in STAGE_ORDER:
+        raise RunContractError(f"Unknown stage: {stage!r}")
+    if not isinstance(arguments, dict):
+        raise RunContractError("Stage arguments must be a JSON object.")
+    if arguments.get("offline", True) is not True:
+        raise RunContractError("Stage operations are offline-only; set offline=true or omit it.")
+    run_dir = Path(run_dir).resolve()
+    launcher = str(arguments.get("launcher") or "stage_api")
+    # cog1 (fresh) validation mirrors the deleted duplicate wiring.
+    if stage == "cog1" and (run_dir / "run_manifest.json").exists():
+        raise RunContractError(
+            "A run manifest already exists here; use a later Cog operation to resume it."
+        )
+    # run_id identity check happens inside _run_pipeline for resumed stages;
+    # for cog1 a mismatch is impossible (fresh create uses the supplied id).
+    triage_mode = str(arguments.get("triage_mode", "real"))
+    if stage == "cog1":
+        plugin_dir = arguments.get("plugin_dir")
+        plugin_zip = arguments.get("plugin_zip")
+        if bool(plugin_dir) == bool(plugin_zip):
+            raise RunContractError("Provide exactly one of plugin_dir or plugin_zip for Cog 1.")
+    # Bounded-integer arguments validated here so error type stays RunContractError
+    config_kwargs: dict[str, Any] = {}
+    from cog5_agent.contracts import DEFAULT_PLUGIN_TOKEN_BUDGET as _DEF_TOK, MAX_CONTEXT_LINES as _MAX_CTX, MAX_PLUGIN_TOKEN_BUDGET as _MAX_TOK
+    max_tokens = _bounded_integer_argument(
+        arguments, "max_tokens", _DEF_TOK, 1, _MAX_TOK
+    ) if "max_tokens" in arguments else None
+    context_lines = _bounded_integer_argument(
+        arguments, "context_lines", 12, 0, _MAX_CTX
+    ) if "context_lines" in arguments else None
+    _prefer = bool(arguments.get("prefer_php_bridge", True))
+    _require = bool(arguments.get("require_php_bridge", False))
+    if _require and not _prefer:
+        raise RunContractError("require_php_bridge and prefer_php_bridge=False are mutually exclusive.")
+    # cog1 fresh vs resumed: load prior state inside the pipeline.
+    config = PipelineConfig(
+        out_dir=run_dir,
+        plugin_dir=Path(arguments["plugin_dir"]) if arguments.get("plugin_dir") else None,
+        plugin_zip=Path(arguments["plugin_zip"]) if arguments.get("plugin_zip") else None,
+        slug=str(arguments["slug"]) if arguments.get("slug") else None,
+        expected_version=(str(arguments["expected_version"]) if arguments.get("expected_version") else None),
+        offline=True,
+        triage_mode=triage_mode,
+        prefer_php_bridge=_prefer,
+        require_php_bridge=_require,
+        allow_python_fallback=bool(arguments.get("allow_python_fallback", True)),
+        allow_tree_sitter_fallback=bool(arguments.get("allow_tree_sitter_fallback", False)),
+        mvdp_index=Path(arguments["mvdp_index"]) if arguments.get("mvdp_index") else None,
+        own_bounty=bool(arguments.get("own_bounty", False)),
+        program_policy=Path(arguments["program_policy"]) if arguments.get("program_policy") else None,
+        entry_stage=stage,
+        stop_after=stage,
+        as_of=str(arguments["as_of"]) if arguments.get("as_of") else None,
+        run_psalm=bool(arguments.get("run_psalm", False)),
+        run_opengrep=bool(arguments.get("run_opengrep", False)),
+        run_phpstan=bool(arguments.get("run_phpstan", False)),
+        run_php_worker=bool(arguments.get("run_php_worker", False)),
+        run_echograph=bool(arguments.get("run_echograph", arguments.get("use_echograph", False))),
+        incremental=bool(arguments.get("incremental", False)),
+        wordfence_cache=Path(arguments["wordfence_cache"]) if arguments.get("wordfence_cache") else None,
+        osv_cache=Path(arguments["osv_cache"]) if arguments.get("osv_cache") else None,
+        github_cache=Path(arguments["github_cache"]) if arguments.get("github_cache") else None,
+        scaffold_lab_packs=bool(arguments.get("scaffold_lab_packs", False)),
+        opengrep_full_sweep=bool(arguments.get("opengrep_full_sweep", False)),
+        run_id=str(arguments["run_id"]) if arguments.get("run_id") else None,
+        launcher=launcher,
+    )
+    if max_tokens is not None:
+        config.max_tokens = max_tokens
+    if context_lines is not None:
+        config.context_lines = context_lines
+    # rel_files is validated by the pipeline cog4 block via arguments on the
+    # old wiring; _run_pipeline reads it from the resume context below.
+    summary = run_pipeline(config)
+    state = RunEvidence.load(run_dir, verify_hashes=False)
+    # evidence: cog2 reasons / cog5 review rows surfaced like the old wiring
+    evidence: list[dict[str, Any]] = []
+    if stage == "cog2":
+        try:
+            payload = _operation_payload(state, stage, {})
+            reasons = payload.get("coverage", {}).get("decision")
+        except Exception:
+            reasons = None
+        try:
+            import json as _json
+            _dec = _json.loads((run_dir / "cog2" / "eligibility_decision.json").read_text(encoding="utf-8"))
+            evidence = [{"kind": "eligibility_reason", "text": r} for r in (_dec.get("reasons") or [])[:50]]
+        except Exception:
+            evidence = []
+    elif stage == "cog5":
+        try:
+            import json as _json
+            rq = run_dir / "cog5" / "review_queue.jsonl"
+            if rq.is_file():
+                evidence = [json.loads(l) for l in rq.read_text(encoding="utf-8").splitlines() if l.strip()][:50]
+        except Exception:
+            evidence = []
+    _summary_payload: dict[str, Any] = dict(summary.stages.get(stage, {}) or {})
+    if stage == "cog1":
+        _summary_payload = {
+            "slug": summary.plugin_slug, "version": summary.plugin_version,
+            "disposition": str(_summary_payload.get("disposition", "")),
+        }
+    elif stage == "cog6":
+        _summary_payload = dict(_summary_payload)
+        _summary_payload.setdefault("run_receipt", str(summary.artifacts.get("run_receipt") or (run_dir / "run_receipt.json")))
+    payload = _operation_payload(state, stage, _summary_payload, evidence=evidence)
+    if stage == "cog6":
+        payload["run_receipt"] = str(summary.artifacts.get("run_receipt") or (run_dir / "run_receipt.json"))
+    return payload
 
 
 # _read_manifest_artifact lives in pipeline.py (the sole Cog wiring);
@@ -637,6 +750,8 @@ def run_batch_audits(
                 "run_id": None,
                 "run_receipt": None,
                 "degraded": False,
+                "degraded_reasons": [],
+                "degraded_label": "canonical",
                 "stages": {},
                 "counts": {},
                 "artifacts": {},
@@ -659,6 +774,8 @@ def run_batch_audits(
                 "stop_after": stop_after,
                 "triage_mode": triage_mode,
                 "degraded": bool(getattr(summary, "degraded", False)),
+                "degraded_reasons": list(getattr(summary, "degraded_reasons", []) or []),
+                "degraded_label": getattr(summary, "degraded_label", "degraded" if getattr(summary, "degraded", False) else "canonical"),
                 "run_receipt": summary.artifacts.get("run_receipt"),
                 "plugin_slug": summary.plugin_slug,
                 "plugin_version": summary.plugin_version,
@@ -678,6 +795,9 @@ def run_batch_audits(
         "stop_after": stop_after,
         "triage_mode": triage_mode,
         "failed": sum(1 for r in results if r.get("status") == "failed"),
+        "completed": sum(1 for r in results if r.get("status") == "completed"),
+        "incomplete": sum(1 for r in results if r.get("status") == "incomplete"),
+        "degraded": sum(1 for r in results if r.get("degraded")),
     }
 
 

@@ -51,7 +51,7 @@ def trove_store(scan: dict):
     try:
         TROVE_DIR.mkdir(parents=True, exist_ok=True)
         rec = {k: scan.get(k) for k in ("id", "target", "target_type", "mode", "status", "out_dir",
-                                        "stop_after", "triage_mode", "engines", "command", "summary", "run_receipt", "run_receipt_summary")}
+                                        "stop_after", "triage_mode", "engines", "command", "summary", "run_receipt", "run_receipt_summary", "exit_code")}
         rec["findings_list"] = scan.get("findings_list", [])
         rec["findings"] = scan.get("findings", 0)
         rec["stored_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
@@ -216,13 +216,14 @@ async def run_harness(scan):
     if summary_path.exists():
         try:
             summary = json.loads(summary_path.read_text(encoding="utf-8"))
-            scan["summary"] = {k: summary.get(k) for k in ("plugin_slug", "plugin_version", "triage_mode", "stop_after", "counts", "artifacts", "degraded", "run_id", "launcher")}
+            scan["summary"] = {k: summary.get(k) for k in ("plugin_slug", "plugin_version", "triage_mode", "stop_after", "counts", "artifacts", "degraded", "degraded_reasons", "degraded_label", "run_id", "launcher")}
             _receipt_path = out_dir / "run_receipt.json"
             scan["run_receipt"] = str(_receipt_path) if _receipt_path.exists() else (summary.get("artifacts") or {}).get("run_receipt")
             if _receipt_path.exists():
                 try:
                     _r = json.loads(_receipt_path.read_text(encoding="utf-8"))
-                    scan["run_receipt_summary"] = {"launcher": _r.get("launcher"), "degraded": _r.get("degraded"), "status": _r.get("status"), "stages": _r.get("stages")}
+                    scan["run_receipt_summary"] = {"launcher": _r.get("launcher"), "degraded": _r.get("degraded"), "degraded_reasons": _r.get("degraded_reasons"), "status": _r.get("status"), "stages": _r.get("stages")}
+                    scan["summary"]["degraded_reasons"] = _r.get("degraded_reasons") or scan["summary"].get("degraded_reasons")
                     scan["summary"]["degraded"] = _r.get("degraded")
                 except Exception:
                     scan["run_receipt_summary"] = None
@@ -257,6 +258,7 @@ async def run_harness(scan):
             findings.append({"severity": "high", "title": f"summary parse error: {exc}", "source": "backend"})
     scan.update(status=status, findings_list=findings, findings=len(findings))
     trove_store(scan)
+    scan["exit_code"] = rc
     await broadcast({"type": "done", "scan_id": scan["id"], "status": status, "findings": findings, "exit_code": rc})
 
 DEMO_EVENTS = [
