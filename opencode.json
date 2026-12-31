@@ -1,0 +1,12 @@
+{
+  "mcp": {
+    "context7": {
+      "type": "remote",
+      "url": "https://mcp.context7.com/mcp",
+      "enabled": true,
+      "headers": {
+        "Authorization": "Bearer ctx7sk-ac3a99ac-1228-4708-b03c-7c3b6211044a"
+      }
+    }
+  }
+}

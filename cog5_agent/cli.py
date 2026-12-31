@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from pathlib import Path
 from typing import Sequence
 
 from .contracts import DEFAULT_PLUGIN_TOKEN_BUDGET, TokenBudgetTracker
@@ -103,13 +104,18 @@ def main(argv: Sequence[str] | None = None) -> int:
         if not args.dry_run:
             write_survivors(args.out, result.survivor_records)
             if args.review_out:
-                from pathlib import Path
-
                 review_path = Path(args.review_out)
                 review_path.parent.mkdir(parents=True, exist_ok=True)
                 with review_path.open("w", encoding="utf-8") as fh:
                     for rec in result.review_records:
                         fh.write(json.dumps(rec, sort_keys=True) + "\n")
+            # Budget-deferred candidates are never dropped: always emit
+            # them beside the survivors/review artifacts for re-queueing.
+            deferred_path = Path(args.out).parent / "deferred_review.jsonl"
+            deferred_path.parent.mkdir(parents=True, exist_ok=True)
+            with deferred_path.open("w", encoding="utf-8") as fh:
+                for rec in result.deferred_records:
+                    fh.write(json.dumps(rec, sort_keys=True) + "\n")
         summary = result.to_summary_dict()
         summary["dry_run"] = bool(args.dry_run)
         summary["out"] = args.out

@@ -608,6 +608,7 @@ def run_cog4_pipeline(
     upstream_fingerprint: str = "",
     raw_artifact_run_id: str | None = None,
     wordfence_decjan_mode: bool = False,
+    scan_mode: str | None = None,
     graph_port: Any | None = None,
 ) -> PipelineSummary:
     """Execute Cog 4 static analysis + kill gates G0–G9 and commit results.
@@ -898,6 +899,25 @@ def run_cog4_pipeline(
                     (json.dumps(candidate.metadata, sort_keys=True, separators=(",", ":")), candidate.id),
                 )
             conn.commit()
+        # Detector annotators (audit P0-5): orphan detectors enrich
+        # candidate metadata as evidence only -- they never kill/clear;
+        # gates remain the only closure path. ON by default in full mode,
+        # OFF in fast/quick modes. Fail-open: failures become warnings.
+        _detector_attached = 0
+        try:
+            from .detector_annotators import annotators_enabled, attach_detector_annotations
+            if annotators_enabled(scan_mode):
+                _detector_attached, _detector_warnings = attach_detector_annotations(workspace, open_candidates)
+                warnings.extend(_detector_warnings)
+                if _detector_attached:
+                    for candidate in open_candidates:
+                        conn.execute(
+                            "UPDATE candidate_paths SET metadata_json = ? WHERE id = ?",
+                            (json.dumps(candidate.metadata, sort_keys=True, separators=(",", ":")), candidate.id),
+                        )
+                    conn.commit()
+        except Exception as _det_exc:  # never abort the pipeline
+            warnings.append(f"detector annotators failed; candidates remain open: {type(_det_exc).__name__}: {_det_exc}")
         kills_by_gate: dict[str, int] = {}
         auto_suppressed_count = 0
         killed_count = 0
@@ -1033,9 +1053,12 @@ def run_cog4_pipeline(
                             _subj = str(_fact.get("subject") or "")
                             if _ft == "request_source":
                                 _trie.set(_obj or _subj or "*", mask=0x400, source=_obj or _subj)
-                        _m = _OPT_SINK_RE.search(_line) or _OPT_SINK_RE.search(_text)
+                        # Proof must concern THIS candidate's own sink line;
+                        # searching the whole window attached an update_option
+                        # proof to unrelated candidates and G3T killed them.
+                        _m = _OPT_SINK_RE.search(_line)
                         if _m:
-                            _args = _line[_line.find("(") + 1:] if "(" in _line else _text[_m.end():]
+                            _args = _line[_m.end():]
                             _first = _args.split(",", 1)[0] if "," in _args else _args
                             _rest = _args.split(",", 1)[1] if "," in _args else ""
                             _req_line = bool(_REQ_RE.search(_line))
@@ -1053,6 +1076,14 @@ def run_cog4_pipeline(
                                     _rhs = _assign.group(2)
                                     if _REQ_RE.search(_rhs) or any(_t in _rhs for _t in _tainted):
                                         _tainted.add(_assign.group(1))
+                                # foreach (tainted as $k => $v): loop vars are
+                                # tainted when the iterated expression is.
+                                for _fe in _re.finditer(r"foreach\s*\(\s*([^)]+?)\s+as\s+(?:(\$\w+)\s*=>\s*)?(\$\w+)", _text or ""):
+                                    _src, _kvar, _vvar = _fe.group(1), _fe.group(2), _fe.group(3)
+                                    if _REQ_RE.search(_src) or any(_t in _src for _t in _tainted):
+                                        if _kvar:
+                                            _tainted.add(_kvar)
+                                        _tainted.add(_vvar)
                                 for _tv in _tainted:
                                     _trie.set(_tv, mask=0x400, source=_tv)
                                 def _trie_mask(_expr: str) -> int:

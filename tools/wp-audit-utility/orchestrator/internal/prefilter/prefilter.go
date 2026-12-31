@@ -135,7 +135,14 @@ func ExtractZip(zipPath, dest string) error {
 			rc.Close()
 			return err
 		}
-		_, copyErr := io.Copy(out, io.LimitReader(rc, 50<<20))
+		// LimitReader alone silently truncates oversized/corrupt entries —
+		// a truncated extraction must be an ERROR, never a clean plugin.
+		copied, copyErr := io.Copy(out, io.LimitReader(rc, 50<<20))
+		if copyErr == nil && copied >= 50<<20 {
+			_ = out.Close()
+			rc.Close()
+			return fmt.Errorf("zip entry %q exceeds 50MiB limit (truncated/corrupt?)", file.Name)
+		}
 		closeErr := out.Close()
 		rc.Close()
 		if copyErr != nil {

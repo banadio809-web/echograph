@@ -620,6 +620,10 @@ final class RuleEngine
                 'file' => $entry->file,
                 'line' => $entry->line,
                 'callback' => $entry->toArray()['callback'],
+                'permission_callback' => $entry->toArray()['permission_callback'],
+                'methods' => $entry->extra['methods'] ?? null,
+                'route' => $entry->extra['route'] ?? null,
+                'extra' => $entry->extra,
             ],
             'sink' => [
                 'name' => (string)($ctx['sink_name'] ?? 'sink'),
@@ -629,6 +633,7 @@ final class RuleEngine
             'guard_analysis' => [
                 'caps_dominating' => array_keys($guards['caps'] ?? []),
                 'meta_caps_dominating' => array_keys($guards['meta_caps'] ?? []),
+                'meta_cap_objects_dominating' => array_keys($guards['meta_cap_objects'] ?? []),
                 'nonce_dominating' => !empty($guards['nonce']),
                 'referer_dominating' => !empty($guards['referer']),
                 'logged_in_only' => !empty($guards['logged_in']),

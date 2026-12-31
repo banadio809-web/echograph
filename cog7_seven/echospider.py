@@ -293,7 +293,7 @@ def label_events(events: Iterable[Mapping[str, Any]],
     for event in events_list:
         attribution = (event.get("provenance") or {}).get(
             "baseline_attribution")
-        if attribution and attribution != "plugin_specific":
+        if attribution == "baseline":
             continue
         data = event.get("data") or {}
         if event.get("event_type") == "surface.registered":
@@ -362,7 +362,8 @@ def label_events(events: Iterable[Mapping[str, Any]],
                         "nonce_fields": nonce_fields,
                         "state_url": data.get("state_url", ""),
                         "signal_level": "candidate",
-                        "confidence": 0.85 if strong else 0.5,
+                        "confidence": (0.5 if attribution == "unresolved" else (0.85 if strong else 0.5)),
+                        "baseline_attribution": attribution or "unresolved",
                         "match_strength": "field_and_page" if strong else "page_only",
                         "evidence_event_ids": sorted({
                             str(action.get("event_id") or ""),

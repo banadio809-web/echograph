@@ -327,10 +327,11 @@ def run_psalm(
             )
             cmd.insert(1, f"--config={cfg_path}")
             cmd = _php_command(psalm_bin, cmd[1:])
-            proc = subprocess.run(
+            proc = run_with_tree_timeout(
                 cmd,
                 capture_output=True,
-                timeout=timeout_s,
+                text=raw_sarif_path is None,
+                timeout_s=timeout_s,
                 check=False,
             )
         raw_output = proc.stdout or (b"" if raw_sarif_path is not None else "")

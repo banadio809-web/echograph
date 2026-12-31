@@ -1,0 +1,142 @@
+Continuing with the local-first design: DuckDB is the system of record, MotherDuck is the attached analytics, sharing, and burst-compute layer, and immutable shards are the only write path into either one. Topology Plane Store Authority Readers and writers Live local database DuckDB file Authoritative for corpus, graph, candidates, labels, outcomes One merge daemon writes, nothing else opens it read-write Shard lake Parquet files plus manifests Replay log for every analysis batch Workers write shards, merge daemon reads them Artifact store Content-addressed files by SHA-256 Plugin zips, traces, screenshots, raw evidence Workers and lab write, database stores hashes only Read snapshot Copied local database file Serving copy for agent, MCP, UI, ranking jobs Many read-only processes, refreshed after each merge Cloud replica MotherDuck databases Intel, aggregates, redacted serving, shares Scheduled replication from local, dual-execution queries The concurrency rule drives the whole design: one process can read and write, or many processes can read with no writer, and multiple writer threads exist only inside that single writer process. So workers never open the database. They emit shards. Ranking jobs read the snapshot and emit score shards. Human labels arrive as append-only label events through the controller. Lab observations arrive as shards. The merge daemon is the only process that ever opens the live file read-write, which removes lock contention by construction instead of by retry logic. Cloud attachment is additive rather than a migration: local and cloud databases can be attached in one session, and dual execution routes each query stage to where it runs most efficiently. Storage layout Text echograph-data/ db/ echograph.duckdb snapshots/ snapshot_2026_12_29_001.duckdb 23 lines hidden current.json is the publish pointer: snapshot ID, file hash, schema version, highest merged batch ID, creation time. Readers resolve the pointer, open that file read-only, and never chase a half-written snapshot. Publishing writes the new snapshot under a temporary name, verifies it opens and passes row-count checks, then replaces the pointer. Catalog design Schema Contents Rebuildable meta Batches, shard manifests, pipeline runs, analyzer versions, registries, migrations Partly, from manifests corpus Plugins, versions, install observations, files, file blobs Yes, from intake and artifacts graph Nodes, edges, entry points, sources, sinks, guard observations Yes, from shards analysis Reachability frontier, candidates, witnesses, version diffs, scores Yes, from graph plus scoring model runtime Lab runs, hook firings, route hits, option access, outbound attempts, confirmations Yes, from lab shards intel Advisories, advisory matches, bounty scope snapshots, payout priors Yes, from external feeds feedback Labels, submissions, outcomes, triage events No, this is authoritative human data serving Materialized queues and timelines for agent and UI Yes, derived staging Merge validation, quarantine, replication watermarks, tombstones Operational only Key tables and grains: meta.batches: one row per batch, with batch ID, source, analyzer run key, schema version, status, row counts, manifest hash meta.shard_manifest: one row per shard file, with table name, row count, byte size, SHA-256, compaction state, superseded-by pointer meta.guard_bits: bit position, guard kind, strength class, registry version, because mask meanings must never drift silently corpus.plugins: one row per slug, with dictionary integer ID, first seen, last seen, current stable version pointer corpus.plugin_versions: one row per slug and release, with raw version, normalized version, release sequence, release time, channel, zip hash, source revision corpus.install_observations: one row per slug and observation time, because install count is time-varying evidence, not a plugin attribute corpus.files: one row per file in a version, with path, content hash, language, line count, generated or vendored flags graph.nodes: one row per symbol in a version, with deterministic node key, kind, qualified name, file, line span, signature hash, visibility, fan-in, fan-out, supernode flag graph.edges: one row per resolved call or flow edge, with edge kind, callsite, resolution confidence, dynamic dispatch kind graph.entry_points: one row per entry surface, with entry kind, action name, auth level, nonce evidence, capability evidence graph.sources and graph.sinks: one row per taint source or sink occurrence, with kind, taint label mask, severity prior analysis.frontier: one row per nondominated entry-to-sink result, described below analysis.candidates: one row per candidate fingerprint, with first and last release sequence, current state, scope state, duplicate pointer analysis.candidate_versions: one row per candidate and version, with present, fixed, or regressed state and evidence pointer analysis.scores: one row per candidate and scoring model version, with every EV component stored separately feedback.labels: append-only label events with scope, reason code, labeler, supersedes pointer feedback.outcomes: submission state, acceptance, rejection reason, duplicate target, bounty amount, dates intel.advisories: external advisory ID, slug, affected range, fixed version, severity, publication time serving.candidate_queue: materialized current queue joined to latest install observation and latest score Identity rules matter more than table count. Dictionary integers identify plugins and versions inside fact tables. Node keys are deterministic hashes of version, kind, qualified name, file path, and signature, so shard merges are idempotent without a central ID allocator. Candidate fingerprints hash slug, bug class, entry kind, normalized action name, sink kind, and sink symbol, while excluding version, line number, node key, guard mask, and auth level. A candidate therefore survives refactors, guard changes, and analyzer upgrades, and its history stays attached. Release sequence is assigned per slug from release time, source revision, and parsed version as tiebreakers, with channel recorded separately. Version strings alone never order history, because prereleases, re-releases, and maintenance branches break lexical ordering. Frontier model Reachability is materialized during analysis, not traversed at query time across the corpus. Each frontier row carries plugin version, entry node, sink node, sink kind, auth level, minimum depth, guard mask, weak guard mask, sanitizer rank, unknown-auth flag, truncation flags, pruned supernode count, capped path count, and one witness path as a node-key list with a path hash. Multiple rows per entry and sink are expected. The frontier keeps nondominated combinations of auth level, guard set, sanitizer strength, and depth, because the shortest path, the least guarded path, and the lowest-auth path are often three different paths. Unknown auth stays its own flag and never collapses into unauthenticated. Weak guards such as nonce-only checks, wrong-capability checks, and wrong-context sanitizers get separate bits from strong guards. Truncation is recorded whenever depth caps, frontier caps, or supernode pruning cut the search, so absence of a path is never confused with proof of safety. Only the best witness per frontier row is stored. Full path enumeration belongs in worker memory for one plugin version at a time, with supernode suppression from materialized fan-in and a framework symbol dictionary. Write path Intake: fetcher state produces a batch manifest naming slugs, versions, zip hashes, and install observations Work claim: workers claim plugin versions from the controller or filesystem manifests, never by polling the database Analysis: each worker parses one version, builds its graph in memory, computes frontier rows, and writes table shards plus a manifest with schema version, analyzer version, config hash, row counts, and shard hashes Validation: merge daemon checks manifest completeness, shard hashes, schema version, registry version, duplicate keys, orphan edges, and release-sequence monotonicity before touching live tables Merge: one batch commits as one transaction, or as version-group transactions for very large batches, using anti-join inserts on natural keys so replays are no-ops Derivation: candidate states, version diffs, degrees, and serving queues refresh incrementally for touched slugs only Publish: checkpoint, copy or export a verified snapshot, replace the current pointer Compaction: small inbox shards compact into sorted lake files, and the manifest marks originals superseded Replication: allowlisted tables replicate to cloud by batch watermark, with tombstones for removals and withdrawals Shard sizing follows file economics rather than plugin count. Partitioned writes create a folder hierarchy per partition key, and partitions under roughly 100 MB are generally too small to be efficient. Target compacted files in the 128 MB to 256 MB range, partitioned by table and ingest month, sorted inside the file by plugin ID and release sequence. Never partition by slug or install band: slug creates a small-file explosion, and install band changes under the data. Failed validation quarantines the whole plugin version, never half of it. A partially merged graph produces confident wrong answers, which are worse than a missing plugin. Query patterns Corpus filtering is the primary workload and stays a columnar scan over frontier and serving tables: SQL SELECT slug, bug_class, entry_kind, auth_level, guard_mask, active_installs, ev_per_slot FROM serving.candidate_queue WHERE active_installs BETWEEN 1000 AND 20000 AND auth_level <= 1 5 lines hidden Version diffing is an anti-join on symbol signature hashes between two release sequences, then a second anti-join on frontier fingerprints to find guards added, guards removed, entries added, and sinks newly reachable. That second diff is the regression and incomplete-patch detector. Recursive traversal exists only for bounded witness reconstruction inside one plugin version. Recursive common table expressions can express graph traversal, but cyclic graphs require explicit cycle detection to prevent infinite loops. Depth caps and visited-path checks are mandatory, and corpus-wide questions never use recursion because the frontier already answered them. EV ranking stores components, not just a score: probability valid, probability in scope, payout prior by bug class and auth level, duplicate risk, estimated effort hours, and pending-slot cost, all under a scoring model version. Re-ranking under a new model writes new score rows instead of overwriting history, so past queue decisions stay explainable. MotherDuck role Data classification decides what replicates: Class Examples Cloud allowed Public intel Advisories, scope snapshots, payout priors Yes, primary cloud database Corpus aggregates Sink prevalence, guard statistics, install-band counts Yes Corpus graph Nodes, edges, frontier without source text Optional, only for burst compute Unsubmitted candidates Fingerprints, witness paths, labels, submissions No, local only Source and traces Plugin code, readmes, lab traces, credentials No, artifact store only An unsubmitted candidate row naming a slug and bug class is already a disclosure, so the cloud serving database holds aggregates and submitted or resolved candidates only. The useful cloud databases are an intel database and a redacted serving database, attached beside the local snapshot: SQL ATTACH 'md:echograph_intel' AS intel; ATTACH 'db/snapshots/current.duckdb' AS local (READ_ONLY); SELECT c.slug, c.bug_class, a.external_id, a.fixed_version FROM local.serving.candidate_queue c 3 lines hidden Shares fit the redacted serving database: sharing is read-only, zero-copy, and creates a point-in-time snapshot that consumers attach as a queryable database. That is the collaborator and public-statistics surface, never the candidate surface. Cost keeps cloud in its lane. The Lite plan includes 10 GB storage and 10 Pulse compute hours per month, Business is $250 per organization per month plus usage, and storage is $0.04 per GB per month. Local hardware already paid for should carry interactive work. Cloud earns its place for shared intel, published aggregates, and occasional corpus-wide re-ranking over a replicated frontier table when local time is the bottleneck. Replication is one-way, local to cloud, by batch watermark per table, with row counts and checksums recorded in a replication state table. Cloud never writes back into corpus or feedback tables. The one exception worth considering later is intel ingestion landing in cloud first, then flowing down as a versioned feed. Shard lake and lakehouse decision Plain shards plus a manifest table are enough now. The manifest is the catalog: it knows every file, its table, schema version, row count, hash, and compaction lineage, and the live database can be rebuilt by replaying compacted shards in batch order. The upgrade path is DuckLake when multi-machine writers, object storage, or snapshot time travel become real requirements. It stores table data in shard files while schemas, snapshots, file lists, and statistics live in a SQL catalog database, and every commit becomes a queryable snapshot. Adopting it before those requirements exist adds a catalog to operate for benefits the manifest already provides. The trigger is a second machine writing shards concurrently, at which point the catalog belongs in a transactional database and the shard files belong in object storage. Performance design Sort order: fact tables cluster by plugin ID and release sequence on merge and compaction, so version and timeline queries prune hard Zonemaps first: min-max indexes are created automatically for columns, while ART indexes suit primary keys and very highly selective point queries. Few explicit indexes: ART indexes must fit in memory, so index candidate fingerprints, slug lookups, and advisory keys, not every filter column. Narrow types: dictionary integers for slugs and versions, small integers for kinds and auth levels, 64-bit masks, booleans for flags, hashes as fixed-size blobs No source text in fact tables: names and paths only, evidence payloads as versioned structured fields with size caps, untrusted text flagged and stripped by default in serving views Materialize the expensive joins: candidate queue, plugin current state, version timeline, corpus statistics refresh per batch for touched slugs, full rebuild on a schedule as a correctness check Spill discipline: explicit memory limit and temp directory on the merge daemon and ranking jobs, so a corpus-wide aggregation degrades to disk instead of killing the writer Evolution, backup, security Every derived row carries analyzer version, schema version, guard registry version, and scoring model version where applicable. Migrations are numbered SQL files applied expand-first: add columns and tables, backfill, switch views, drop later. The same migration files run against cloud subset databases, so local and cloud schemas cannot drift apart unnoticed. Storage format upgrades get a rehearsal, not a leap. Newer releases read older storage files, and moving formats is an export from the old executable followed by import into the new one. Pin the engine version across merge daemon, snapshot readers, and cloud client, export the feedback schema before any upgrade, and verify a snapshot opens read-only before publishing it. Backup priority follows rebuildability. Graph and analysis tables rebuild from artifacts plus compacted shards. Feedback, labels, submissions, and outcomes do not rebuild from anything, so that schema exports daily to the artifact store and to an off-machine copy, with restore drills that replay shards, restore feedback, then replay batches after the export watermark.
+
+
+Security boundaries follow the same classification as replication. Snapshot readers get read-only access to serving views, not raw graph tables with untrusted plugin text. That matters for MCP and agent access: plugin names, readmes, comments, and strings are attacker-controlled text, so serving views strip or flag them by default and expose structured fields first. The merge daemon is the only writer, and the read-only snapshot model is what lets many reader processes coexist safely beside it.
+
+Worker shards are untrusted input until validated. Manifests carry hashes for every shard, the analyzer version, config hash, and input zip hash. The merge daemon rejects schema or registry mismatches, quarantines hash failures, and never executes or interpolates text from shard contents into SQL. Lab traces get secret redaction before shard emission, because runtime observations can capture option values, tokens, and outbound request bodies that have no business in the corpus tables.
+
+Cloud credentials stay outside SQL files and outside the repository. Replication uses a scoped service account that can write only the intel and redacted serving databases. Shares are created only from redacted serving data, since sharing is read-only and zero-copy but still publishes whatever the source database contains.
+
+Retention policy
+Data
+Retention
+Reason
+Inbox shards
+Until compaction verifies
+Replay buffer for failed merges
+Compacted shards
+Permanent
+Rebuild log for graph and analysis
+Snapshots
+Last 7 daily, last 4 weekly
+Rollback for bad merges and bad scoring models
+Analyzer versions
+Current plus previous
+Diffing frontier changes across analyzer upgrades
+Frontier history
+Permanent, compacted
+Regression and incomplete-patch detection
+Labels and outcomes
+Permanent, exported daily
+Authoritative human data
+Artifacts
+Permanent by hash
+Evidence and reproducibility
+Lab traces
+Redacted summaries permanent, raw traces short-lived
+Confirmation value without secret sprawl
+Quarantine
+Until resolved or 90 days
+Poisoned batch forensics
+Snapshot retention is cheap insurance against the most likely disaster, which is not disk failure. It is a bad analyzer release or scoring model quietly poisoning the queue. Rolling the pointer back to yesterday's snapshot while the bad batch is quarantined keeps triage running.
+
+Data quality gates
+Check
+Gate
+Action on failure
+Shard hash mismatch
+Zero tolerance
+Quarantine batch
+Orphan edges
+Zero tolerance
+Quarantine plugin version
+Duplicate natural keys
+Zero tolerance
+Reject shard, worker bug
+Release sequence regression
+Zero tolerance
+Quarantine slug history
+Frontier truncation rate
+Alert above baseline
+Analyzer or supernode review
+Unknown-auth rate
+Alert above baseline
+Entry-point extraction review
+Guard registry mismatch
+Zero tolerance
+Reject batch
+Candidate fingerprint churn
+Alert above baseline
+Fingerprint spec review
+Snapshot age
+Alert past merge cadence
+Merge daemon health check
+Replication lag
+Alert past one cycle
+Cloud sync review
+Truncation and unknown-auth rates are quality signals, not just diagnostics. A rising truncation rate means the frontier is silently covering less of the corpus. A rising unknown-auth rate means entry-point extraction is losing ground to new registration patterns. Both should page the same way a failing merge does, because both degrade queue quality without breaking anything visibly.
+
+Failure modes
+Failure
+Detection
+Recovery
+Worker crash mid-shard
+Incomplete manifest
+Discard partial batch, requeue versions
+Duplicate batch replay
+Batch ID already merged
+No-op by anti-join inserts
+Merge daemon crash mid-transaction
+Uncommitted batch status
+Restart, replay from manifest
+Corrupt snapshot copy
+Open check or hash mismatch
+Keep old pointer, republish
+Poisoned analyzer release
+Truncation or churn alerts
+Roll back pointer, quarantine batches, reanalyze
+Cloud replication partial failure
+Watermark gap
+Resume from last verified watermark
+Disk pressure from spill
+Temp directory growth
+Pause ranking jobs, protect merge daemon
+Zip hash mismatch at intake
+Artifact verification
+Quarantine version, refetch
+Duplicate label events
+Event ID already applied
+No-op, append-only log absorbs it
+Every recovery path assumes the same invariant: shards and manifests survive, the live database is disposable, and feedback exports are the one irreplaceable input. If a recovery procedure ever requires hand-editing live tables, the procedure is wrong and the missing piece is a replayable event or shard.
+
+Operational cadence
+Per batch: validate, merge, derive touched slugs, publish snapshot, record metrics
+Hourly: compact inbox shards, replicate intel and aggregates, check snapshot age and replication lag
+Daily: export feedback schema, verify one snapshot opens read-only, review quarantine and truncation alerts
+Weekly: full serving rebuild as a correctness check against incremental derivation, prune snapshots, review candidate churn
+Monthly: restore drill from compacted shards plus feedback export, storage format and version pin review, cloud cost review
+Cloud cost review stays boring by design. The included Lite storage and compute cover intel and aggregates, and anything beyond that should be a deliberate burst decision rather than ambient spend.
+
+Scaling triggers
+Stay local-first until a measured trigger fires:
+
+Second writing machine: shard production moves to object storage, catalog moves to a transactional database, merge daemon becomes a service rather than a local process
+Team access with permissions: control plane for jobs, labels, and submissions splits into PostgreSQL, analytics stays columnar
+Merge time exceeds batch cadence: split derivation by slug ranges, parallelize validation, keep single-writer commit
+Snapshot copy time hurts publish latency: switch publishing to exported serving subset instead of full file copy
+Interactive multi-hop traversal becomes primary: reevaluate a graph store as a serving cache fed from frontier tables, not as system of record
+Snapshot time travel becomes a requirement: adopt DuckLake, which keeps table data in shard files with schemas, snapshots, and file lists in a SQL catalog.
+None of these triggers change the shard contract, fingerprint spec, or frontier model. That stability is the point: the expensive decisions are semantic, and they survive every storage migration.
+
+Build order
+Contracts first: guard bit registry, sink and source kinds, fingerprint spec, manifest schema, data classification table
+Local core: schema DDL, merge daemon, validation, quarantine, snapshot publish with pointer file
+Replay proof: rebuild the database from compacted shards and diff serving queues against the live copy
+Serving layer: candidate queue, version timeline, EV components, read-only agent and MCP access
+Feedback loop: label events, submissions, outcomes, daily export, restore drill
+Cloud layer: intel database, redacted aggregates, watermark replication, read-only share
+Runtime loop: lab observation shards, confirmation states feeding candidate scores
+Scale split: only when a trigger above fires
+Acceptance for the core is three tests: replaying any batch twice changes nothing, killing the merge daemon mid-batch recovers cleanly on restart, and rebuilding from shards plus feedback export reproduces the candidate queue exactly. Everything else is optimization.
+
+The next concrete artifacts are the schema DDL with registries seeded, the manifest JSON schema, and the merge daemon specification with validation order and transaction boundaries.

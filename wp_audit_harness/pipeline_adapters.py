@@ -122,6 +122,267 @@ _COG4_CLASS_TO_COG5_CLASS = {
     "info_disclosure": "INFO_DISCLOSURE",
 }
 
+def _canonical_fingerprint(canonical_file: str, line: int, sink_symbol: str, cog5_vuln_class: str) -> str:
+    """One cross-engine dedupe key (audit P1-8).
+
+    (canonical_file, line, normalized_sink, cog5_vuln_class). Builtin uses
+    sha256(class|file|line|snippet), CPG uses (file,line,class,snippet),
+    the Go scanner bridge uses its own _id — without this key the same
+    bug was triaged twice (or, before the scanner feed existed, never
+    merged at all).
+    """
+    sink = re.sub(r"\s+", " ", str(sink_symbol or "").strip().lower())
+    sink = sink.split("(")[0].strip()
+    cleaned = str(canonical_file or "").replace("\\", "/").lstrip("./")
+    parts = [p for p in cleaned.split("/") if p not in ("", ".")]
+    canon_file = "/".join(parts)
+    return hashlib.sha256(
+        f"{canon_file}|{int(line or 0)}|{sink}|{str(cog5_vuln_class or '').lower()}".encode("utf-8")
+    ).hexdigest()[:24]
+
+
+# PHP scanner category (RuleEngine emit titles) -> Cog 4 class_id.
+_SCANNER_CATEGORY_TO_COG4 = {
+    "sql injection": "sql_injection",
+    "sqli": "sql_injection",
+    "stored xss": "stored_xss",
+    "reflected xss": "reflected_xss",
+    "dom xss": "dom_xss",
+    "xss": "xss",
+    "cross-site scripting": "xss",
+    "broken access control": "broken_access_control",
+    "missing authorization": "broken_access_control",
+    "auth bypass": "auth_bypass",
+    "authentication bypass": "auth_bypass",
+    "arbitrary file upload": "arbitrary_file_upload",
+    "file upload": "arbitrary_file_upload",
+    "arbitrary file write": "arbitrary_file_write",
+    "file write": "arbitrary_file_write",
+    "arbitrary file read": "arbitrary_file_read",
+    "path traversal": "path_traversal",
+    "local file inclusion": "local_file_inclusion",
+    "lfi": "local_file_inclusion",
+    "arbitrary file deletion": "arbitrary_file_deletion",
+    "file deletion": "arbitrary_file_deletion",
+    "php object injection": "object_injection",
+    "object injection": "object_injection",
+    "unserialize": "unserialize",
+    "deserialization": "deserialization",
+    "remote code execution": "rce",
+    "code execution": "rce",
+    "code injection": "code_injection",
+    "command injection": "command_injection",
+    "ssrf": "ssrf",
+    "server-side request forgery": "ssrf",
+    "open redirect": "open_redirect",
+    "csrf": "csrf",
+    "privilege escalation": "privilege_escalation",
+    "info disclosure": "info_disclosure",
+    "information disclosure": "info_disclosure",
+    "session fixation": "session_fixation",
+    "arbitrary options update": "arbitrary_options_update",
+    "options update": "arbitrary_options_update",
+}
+
+
+def _scanner_category_to_cog4(category: str) -> str:
+    low = str(category or "").strip().lower()
+    if low in _SCANNER_CATEGORY_TO_COG4:
+        return _SCANNER_CATEGORY_TO_COG4[low]
+    # Already a Cog 4 class spelling (sql_injection, stored_xss, ...).
+    norm = low.replace(" ", "_").replace("-", "_")
+    if norm in _COG4_CLASS_TO_COG5_CLASS or norm in {
+        "sql_injection", "sqli", "xss", "stored_xss", "reflected_xss", "dom_xss",
+        "arbitrary_file_write", "arbitrary_file_read", "arbitrary_file_upload",
+        "arbitrary_file_deletion", "broken_access_control", "auth_bypass",
+        "object_injection", "unserialize", "deserialization", "ssrf",
+        "open_redirect", "csrf", "privilege_escalation", "priv_esc",
+        "info_disclosure", "session_fixation", "arbitrary_options_update",
+        "command_injection", "code_injection", "local_file_inclusion",
+        "path_traversal", "missing_auth", "idor",
+    }:
+        return norm
+    return "unknown"
+
+
+def bridge_scanner_candidates_to_cog5_db(
+    *,
+    cog5_db_path: Path,
+    cog5_conn: Any = None,
+    candidates_path: Path | None = None,
+    candidates: list[dict[str, Any]] | None = None,
+    plugin_slug: str,
+    plugin_version: str,
+    source_hash: str,
+) -> dict[str, int]:
+    """Ingest Go/PHP scanner candidates into the Cog 5 DB (audit P0-1/P1-8).
+
+    Previously scanner candidates stopped at cog7/scanner_candidates.jsonl
+    artifacts and never reached Cog5 triage or Cog6 export. Now each is
+    inserted as an OPEN candidate_path with origin=scanner, deduped by
+    canonical fingerprint against Cog4-bridged rows (evidence merged on
+    collision instead of double-triage). Candidates stay signals — Cog5
+    reachability/eligibility still decides survivors.
+
+    Accepts either an open connection (pipeline path) or a db path.
+    Returns {inserted, merged, skipped}.
+    """
+    own_conn = cog5_conn is None
+    conn = connect_db(str(cog5_db_path)) if own_conn else cog5_conn
+    counts = {"inserted": 0, "merged": 0, "skipped": 0}
+    try:
+        init_cog5_db(conn)
+        if candidates is None:
+            candidates = []
+            if candidates_path is not None and Path(candidates_path).is_file():
+                for line in Path(candidates_path).read_text(encoding="utf-8").splitlines():
+                    line = line.strip()
+                    if not line:
+                        continue
+                    try:
+                        rec = json.loads(line)
+                    except json.JSONDecodeError:
+                        counts["skipped"] += 1
+                        continue
+                    if isinstance(rec, dict):
+                        candidates.append(rec)
+        # Existing fingerprints for merge-on-collision.
+        existing: dict[str, tuple[str, dict[str, Any]]] = {}
+        for r in conn.execute(
+            "SELECT path_id, annotations_json FROM candidate_paths WHERE status = 'OPEN'"
+        ).fetchall():
+            try:
+                ann = json.loads(r[1] or "{}")
+            except (json.JSONDecodeError, TypeError):
+                ann = {}
+            fp = ann.get("_canonical_fingerprint")
+            if fp:
+                existing[str(fp)] = (str(r[0]), ann)
+
+        for cand in candidates:
+            if not isinstance(cand, dict):
+                counts["skipped"] += 1
+                continue
+            category = str(cand.get("scanner_category") or cand.get("vuln_class_hint") or "")
+            cog4_class = _scanner_category_to_cog4(category)
+            cog5_class = normalize_vuln_class(
+                _COG4_CLASS_TO_COG5_CLASS.get(cog4_class, cog4_class)
+            )
+            if cog5_class == "unknown":
+                counts["skipped"] += 1
+                continue
+            sink = cand.get("sink") or {}
+            sink_symbol = str(sink.get("target") or sink.get("name") or "sink")
+            sink_file = str(sink.get("site") or sink.get("file") or cand.get("source", {}).get("path") or "")
+            # Scanner findings carry no line; fall back to entry line, else 1.
+            sink_line = int(sink.get("line") or 0)
+            if sink_line <= 0:
+                entry = cand.get("entrypoint") or {}
+                sink_line = int(entry.get("line") or 0) or 1
+            entry = cand.get("entrypoint") or {}
+            entry_id = str(entry.get("id") or entry.get("hook") or "")
+            actor = str(cand.get("actor") or "unknown").lower()
+            auth_context = {
+                "anonymous": "unauthenticated", "unauth": "unauthenticated",
+                "unauthenticated": "unauthenticated", "nopriv": "unauthenticated",
+                "subscriber": "subscriber", "customer": "subscriber",
+                "contributor": "contributor", "author": "author",
+                "editor": "editor", "shop_manager": "shop_manager",
+                "admin": "administrator", "administrator": "administrator",
+            }.get(actor, "subscriber" if actor not in {"unknown", ""} else "unknown")
+            if entry.get("nopriv"):
+                auth_context = "unauthenticated"
+            fp = _canonical_fingerprint(sink_file, sink_line, sink_symbol, cog5_class)
+            refs = [str(x) for x in (cand.get("evidence_refs") or [])]
+            if fp in existing:
+                path_id, ann = existing[fp]
+                merged_refs = list(dict.fromkeys(list(ann.get("evidence_refs") or []) + refs))
+                ann["evidence_refs"] = merged_refs
+                ann.setdefault("origins", []).append("go_scanner") if "go_scanner" not in (ann.get("origins") or []) else None
+                ann["scanner_candidate_id"] = cand.get("candidate_id")
+                conn.execute(
+                    "UPDATE candidate_paths SET annotations_json = ? WHERE path_id = ?",
+                    (json.dumps(ann), path_id),
+                )
+                counts["merged"] += 1
+                continue
+            path_id = "p_" + hashlib.sha256(
+                f"scanner:{cand.get('candidate_id')}:{fp}".encode("utf-8")
+            ).hexdigest()[:12]
+            annotations: dict[str, Any] = {
+                "origin": "go_scanner",
+                "origins": ["go_scanner"],
+                "scanner_candidate_id": cand.get("candidate_id"),
+                "scanner_category": cand.get("scanner_category") or category,
+                "cog4_class": cog4_class,
+                "evidence_refs": refs,
+                "_canonical_fingerprint": fp,
+                "hook": entry_id,
+                "entry_kind": str(entry.get("kind") or ""),
+                "raw_kind": str(entry.get("raw_kind") or ""),
+                "nopriv": bool(entry.get("nopriv")),
+                "scanner_cvss": cand.get("scanner_cvss"),
+                "scanner_severity": cand.get("scanner_severity"),
+                "scanner_bounty_tier": cand.get("scanner_bounty_tier"),
+                "scanner_privilege_rank": cand.get("scanner_privilege_rank"),
+                "scanner_active_installs": cand.get("scanner_active_installs"),
+                "scanner_taint_sources": cand.get("scanner_taint_sources") or [],
+                "scanner_title": cand.get("scanner_title") or "",
+                "sanitizers_observed": cand.get("sanitizers_observed") or [],
+                "guards_observed": cand.get("guards_observed") or [],
+                "source_kind": (cand.get("source") or {}).get("kind", ""),
+            }
+            pc = entry.get("permission_callback_name") or ""
+            if pc:
+                annotations["permission_callback"] = pc
+            rank = 0.5
+            if auth_context == "unauthenticated":
+                rank = 0.85
+            elif isinstance(cand.get("scanner_cvss"), (int, float)) and cand["scanner_cvss"] >= 7.0:
+                rank = 0.7
+            cur = conn.execute(
+                """
+                INSERT OR IGNORE INTO candidate_paths (
+                    path_id, plugin_slug, plugin_version,
+                    entry_point, entry_file, entry_line,
+                    intermediate_nodes,
+                    sink_symbol, sink_file, sink_line,
+                    vuln_class, auth_context, rank_score,
+                    status, source_hash, annotations_json
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'OPEN', ?, ?)
+                """,
+                (
+                    path_id,
+                    str(cand.get("plugin_slug") or plugin_slug),
+                    str(cand.get("plugin_version") or plugin_version),
+                    entry_id or sink_symbol,
+                    sink_file,
+                    sink_line,
+                    json.dumps(cand.get("static_path") or []),
+                    sink_symbol,
+                    sink_file,
+                    sink_line,
+                    cog5_class,
+                    auth_context,
+                    rank,
+                    source_hash,
+                    json.dumps(annotations),
+                ),
+            )
+            if cur.rowcount == 1:
+                counts["inserted"] += 1
+                existing[fp] = (path_id, annotations)
+            else:
+                counts["skipped"] += 1
+        conn.commit()
+        return counts
+    finally:
+        if own_conn:
+            conn.close()
+
+
+
+
 def _prepare_policy_dir(
     base_policy_dir: Path,
     program_policy: Path | None,
@@ -471,6 +732,34 @@ def adapt_eligibility_for_cog6(
     adapted.setdefault("policy_snapshot_at", as_of or _utc_now_iso())
     return adapted
 
+
+def echospider_gate(candidates_total: int, dupe_candidate_ids: set[str]) -> dict[str, Any]:
+    total = int(candidates_total or 0)
+    dupes = len(dupe_candidate_ids or set())
+    live = max(0, total - dupes)
+    if total <= 0:
+        return {"action": "skip", "reason": "SKIPPED_NO_CANDIDATES", "candidates_total": total, "candidates_live": live, "dupe_count": dupes}
+    if live <= 0:
+        return {"action": "skip", "reason": "SKIPPED_ALL_CANDIDATES_DUPE", "candidates_total": total, "candidates_live": live, "dupe_count": dupes}
+    return {"action": "run", "reason": "candidates present", "candidates_total": total, "candidates_live": live, "dupe_count": dupes}
+
+
+def _dedupe_dupe_candidate_ids(checker, queries):
+    dupe_ids = set()
+    counts = {"CLEAR": 0, "DUPLICATE": 0, "UNKNOWN": 0}
+    for cand_id, query in queries:
+        try:
+            verdict = checker.check(query)
+            status = str(getattr(verdict, "status", "UNKNOWN") or "UNKNOWN").upper()
+        except Exception:
+            status = "UNKNOWN"
+        if status not in counts:
+            status = "UNKNOWN"
+        counts[status] += 1
+        if status == "DUPLICATE":
+            dupe_ids.add(str(cand_id))
+    return dupe_ids, counts
+
 def adapt_survivors_for_cog6(
     survivor_records: list[dict[str, Any]],
     manifest: dict[str, Any],
@@ -478,7 +767,7 @@ def adapt_survivors_for_cog6(
     """Adapt Cog 5 survivor records to Cog 6 SurvivorFinding JSONL format."""
     software_name = str(manifest.get("plugin_name") or manifest.get("slug") or "")
     adapted_list: list[dict[str, Any]] = []
-    seen_sink_keys: set[tuple[Any, ...]] = set()
+    best_by_key: dict[tuple[Any, ...], tuple[tuple[int, int, int], int]] = {}
 
     for rec in survivor_records:
         citations = rec.get("verified_citations") or []
@@ -502,12 +791,19 @@ def adapt_survivors_for_cog6(
         rationale = str(rec.get("reachability_rationale") or rec.get("rationale") or "")
         sink_type = str(rec.get("sink_type") or rec.get("sink_symbol") or "unknown")
         dedupe_key = (file_path, line_start, sink_type, vuln_class)
-        if dedupe_key in seen_sink_keys:
+        strength = (
+            sum(1 for c in citations if isinstance(c, dict) and c.get("verbatim")),
+            len(code_slice),
+            len(rationale),
+        )
+        _prev = best_by_key.get(dedupe_key)
+        if _prev is not None and strength <= _prev[0]:
             continue
-        seen_sink_keys.add(dedupe_key)
-
-        adapted_list.append(
-            {
+        _slot = _prev[1] if _prev is not None else len(adapted_list)
+        best_by_key[dedupe_key] = (strength, _slot)
+        if _prev is None:
+            adapted_list.append({})
+        adapted_list[_slot] = {
                 "finding_id": str(rec.get("finding_id") or path_id),
                 "plugin_slug": str(rec.get("plugin_slug") or manifest.get("slug") or "unknown"),
                 "software_name": str(rec.get("software_name") or software_name),
@@ -549,7 +845,6 @@ def adapt_survivors_for_cog6(
                 "poc_text": str(rec.get("poc_text") or ""),
                 "poc_environment": str(rec.get("poc_environment") or ""),
             }
-        )
 
     return adapted_list
 

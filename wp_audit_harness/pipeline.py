@@ -68,7 +68,11 @@ from .pipeline_adapters import (
     STAGES,
     STAGE_ORDER,
     _COG4_CLASS_TO_COG5_CLASS,
+    _SCANNER_CATEGORY_TO_COG4,
     _VULN_TO_CWE,
+    _canonical_fingerprint,
+    _scanner_category_to_cog4,
+    bridge_scanner_candidates_to_cog5_db,
     _VULN_TO_MISSING_CONTROL,
     _echograph_installs,
     _prepare_policy_dir,
@@ -77,6 +81,8 @@ from .pipeline_adapters import (
     adapt_eligibility_for_cog6,
     adapt_manifest_for_cog6,
     adapt_survivors_for_cog6,
+    echospider_gate,
+    _dedupe_dupe_candidate_ids,
     bridge_cog4_open_paths_to_cog5_db,
 )
 from .pipeline_cog7_hooks import (

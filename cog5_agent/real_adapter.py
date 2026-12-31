@@ -60,11 +60,19 @@ _CLASS_NORMALIZE = {
     "auth_bypass_admin": "auth_session",
     "authentication_bypass": "auth_session",
     "auth_session_switch": "auth_session",
+    "arbitrary_file_write": "file_write",
+    "file_write": "file_write",
+    "information_disclosure": "info_disclosure",
+    "session_fixation": "session_fixation",
 }
 _KNOWN_CLASSES = {
     "sqli", "xss", "authz", "ssrf", "lfi", "obj_inj", "csrf", "file_upload",
-    "file_read", "file_delete", "rce", "cmdi", "options_update",
+    "file_read", "file_write", "file_delete", "rce", "cmdi", "options_update",
     "missing_auth", "priv_esc", "idor", "auth_session",
+    # Classes emitted by php_worker / builtin / CPG that previously
+    # normalized to "unknown" and were lost at the Cog5 boundary.
+    "auth_bypass", "open_redirect", "info_disclosure", "session_fixation",
+    "stored_xss", "reflected_xss", "dom_xss",
 }
 
 

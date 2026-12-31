@@ -86,6 +86,19 @@
     "warnings": {
       "type": "array",
       "items": { "type": "string" }
+    },
+    "latest_version_check": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["status", "reason", "scanned_version", "latest_version", "source", "checked_at"],
+      "properties": {
+        "status": { "type": "string" },
+        "reason": { "type": "string" },
+        "scanned_version": { "type": "string" },
+        "latest_version": { "type": ["string", "null"] },
+        "source": { "type": ["string", "null"] },
+        "checked_at": { "type": ["string", "null"] }
+      }
     }
   }
 }

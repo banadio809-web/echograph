@@ -719,13 +719,26 @@ def gate_g3t_taint_and_escape(candidate: CandidatePath) -> GateDecision:
 
 
 def _guard_prover_kill(candidate: CandidatePath) -> bool:
-    """True iff an attached guard_prover record proves a dominating guard."""
+    """True iff an attached guard_prover record proves a dominating guard.
+
+    Only capability guards authorize: a dominating nonce check proves the
+    request carried a valid nonce, not that the actor may perform the sink
+    action -- and for unauthenticated (nopriv) candidates a nonce check is
+    unrelated to authorization entirely. (The guard prover itself keeps
+    crediting terminating nonce checks as domination for CSRF-style
+    reasoning; consuming gates require capability kind here.)
+    """
     proof = candidate.metadata.get("guard_proof")
-    return bool(
+    if not (
         isinstance(proof, dict)
         and proof.get("verdict") == "dominating_guard"
         and proof.get("decision") == "kill"
         and proof.get("dominating_guards")
+    ):
+        return False
+    return any(
+        isinstance(g, dict) and g.get("kind") == "capability"
+        for g in proof.get("dominating_guards") or []
     )
 
 

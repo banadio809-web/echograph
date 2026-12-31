@@ -145,9 +145,15 @@ def _classify_hook(hook: Dict[str, Any]) -> Optional[Tuple[str, str]]:
     perm = hook.get("permission_callback")
 
     if api == "register_rest_route":
-        if perm is not None and perm.strip() == "__return_true":
+        # WordPress dispatch only runs the permission check when the
+        # callback is non-empty (!empty()). '__return_true' AND an empty
+        # string / null callback both mean PUBLIC (Context7-verified
+        # against developer.wordpress.org register_rest_route docs).
+        # A non-empty named callback is permission-checked.
+        _perm = perm.strip().strip("'\"") if isinstance(perm, str) else perm
+        if _perm in ("__return_true", "", "null") and perm is not None:
             return "rest", "rest_public_return_true"
-        if perm is not None and perm.strip():
+        if perm is not None and _perm:
             return "rest", "rest_permission_checked"
         return "rest", "unknown"
 

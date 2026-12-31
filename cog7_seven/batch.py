@@ -14,7 +14,7 @@ import os
 import time
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Sequence
+from typing import Any, Callable, Sequence
 
 from .echospider_pipeline import EchoSpiderConfig, run_echospider_pipeline
 from .resolver import resolve_container, resolve_daemon, resolve_docker_bin, resolve_worker
@@ -98,6 +98,9 @@ def run_batch(
     roles: Sequence[str] = ("anonymous", "subscriber", "administrator"),
     limit: int = 0,
     budget_ms: int = 30000,
+    baseline_url: str | None = None,
+    state_snapshot: Callable[[], dict[str, Any]] | None = None,
+    state_restore: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     out_dir.mkdir(parents=True, exist_ok=True)
     daemon_path = resolve_daemon(daemon_path)
@@ -117,6 +120,7 @@ def run_batch(
     labels_count = int(bookmark.get("labels_found") or 0)
     obligations_count = int(bookmark.get("obligations") or 0)
     skipped_no_zip = int(bookmark.get("skipped_no_zip") or 0)
+    blocked_setup_count = int(bookmark.get("blocked_setup") or 0)
     errors = int(bookmark.get("errors") or 0)
 
     findings = _read_findings(findings_path)
@@ -169,6 +173,9 @@ def run_batch(
         try:
             cfg = EchoSpiderConfig(
                 base_url=base_url,
+                baseline_url=baseline_url,
+                state_snapshot=state_snapshot,
+                state_restore=state_restore,
                 plugin_slug=slug,
                 plugin_version=version,
                 out_dir=plugin_out,
@@ -243,7 +250,10 @@ def run_batch(
             exported_count=len(_labels) if _labels else int(locals().get("labels_n", 0) or 0),
             exported_labels=_labels, started=_now(),
         )
-        if status == "ok":
+        if status != "blocked_setup" and not status.startswith("error:"):
+            # Finished run (ok or incomplete_baseline): record processed so
+            # resume does not redo a completed plugin. blocked_setup/error
+            # retry (below) — never bookmarked as done.
             processed.add(key)
             new_done += 1
         else:
@@ -255,6 +265,15 @@ def run_batch(
             if key not in failed:
                 failed.append(key)
             bookmark["failed_plugins"] = failed
+        is_blocked = status == "blocked_setup" or status.startswith("error:")
+        if is_blocked:
+            blocked_setup_count += 1
+            print(
+                f"BLOCKED_SETUP: plugin {key} not marked processed; "
+                f"will retry on rerun (reason={status}). "
+                "Configure snapshot/restore providers to proceed.",
+                flush=True,
+            )
         bookmark.update({
             "schema_version": "1.0.0",
             "record_type": "echospider_batch_bookmark",
@@ -273,6 +292,7 @@ def run_batch(
             "new_joiners_this_run": new_joiners,
             "obligations": obligations_count,
             "skipped_no_zip": skipped_no_zip,
+            "blocked_setup": blocked_setup_count,
             "errors": errors,
             "last_plugin": key,
             "last_run_receipt": locals().get("_rcpt_path", ""),
@@ -293,6 +313,7 @@ def run_batch(
         "new_joiners_this_run": new_joiners,
         "obligations": obligations_count,
         "skipped_no_zip": skipped_no_zip,
+        "blocked_setup": blocked_setup_count,
         "errors": errors,
         "processed_plugin_keys": sorted(processed),
         "elapsed_s": round(time.time() - started, 1),
@@ -314,6 +335,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     p.add_argument("--roles", default="anonymous,subscriber,administrator")
     p.add_argument("--limit", type=int, default=0)
     p.add_argument("--budget-ms", type=int, default=30000)
+    p.add_argument("--baseline-url", default=None,
+                   help="separate plugin-free lab; leave unset for no-baseline capped labels")
     args = p.parse_args(argv)
 
     result = run_batch(
@@ -328,6 +351,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         roles=tuple(r.strip() for r in args.roles.split(",") if r.strip()),
         limit=args.limit,
         budget_ms=args.budget_ms,
+        baseline_url=args.baseline_url,
     )
     print(json.dumps({
         "plugins_total": result.get("plugins_total"),
@@ -338,11 +362,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         "new_joiners_this_run": result.get("new_joiners_this_run"),
         "skipped_no_zip": result.get("skipped_no_zip"),
         "errors": result.get("errors"),
+        "blocked_setup": result.get("blocked_setup"),
         "bookmark": str(Path(args.out) / "bookmark.json"),
     }, indent=2))
-    # Divergence closure (exit codes): any error or zip-missing skip is a
-    # non-zero exit; a fully clean run is 0.
-    return 1 if result.get("errors") or result.get("skipped_no_zip") else 0
+    # Divergence closure (exit codes): blocked_setup, any error, or zip-missing skip is non-zero; clean run is 0.
+    return 1 if result.get("blocked_setup") or result.get("errors") or result.get("skipped_no_zip") else 0
 
 
 if __name__ == "__main__":

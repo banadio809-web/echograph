@@ -140,11 +140,12 @@ def run_phpstan(
                 "--no-progress",
                 *targets,
             ]
-            process = subprocess.run(
+            process = run_with_tree_timeout(
                 command,
                 cwd=root,
                 capture_output=True,
-                timeout=timeout_s,
+                text=True,
+                timeout_s=timeout_s,
                 check=False,
             )
             if isinstance(process.stdout, (bytes, bytearray)):

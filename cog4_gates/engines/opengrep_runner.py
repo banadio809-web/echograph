@@ -12,6 +12,61 @@ from typing import Any
 from ..gates import canonicalize_path
 from ..models import CandidatePath
 from .builtin_scanner import ELIGIBILITY_ALIASES
+import os as _os
+import subprocess as _sp
+import sys as _sys
+import time as _time
+
+
+def run_with_tree_timeout(command, *, timeout_s, capture_output=True, text=None, cwd=None, check=False):
+    """Run *command* capturing output, enforcing a hard wall-clock timeout.
+
+    On timeout the entire process tree is terminated (taskkill /T on
+    Windows, SIGKILL to the process group elsewhere). Raises
+    subprocess.TimeoutExpired like subprocess.run would.
+    """
+    kwargs = dict(capture_output=capture_output, check=check)
+    if text is not None:
+        kwargs["text"] = text
+    if cwd is not None:
+        kwargs["cwd"] = cwd
+    if _os.name == "nt":
+        kwargs["creationflags"] = getattr(_sp, "CREATE_NEW_PROCESS_GROUP", 0)
+    else:
+        kwargs["start_new_session"] = True
+    proc = _sp.Popen(command, **kwargs)
+    try:
+        stdout, stderr = proc.communicate(timeout=timeout_s)
+    except _sp.TimeoutExpired:
+        _kill_tree(proc)
+        try:
+            stdout, stderr = proc.communicate(timeout=10)
+        except _sp.TimeoutExpired:
+            proc.kill()
+            stdout, stderr = proc.communicate()
+        raise _sp.TimeoutExpired(command, timeout_s, output=stdout, stderr=stderr)
+    return _sp.CompletedProcess(command, proc.returncode, stdout, stderr)
+
+
+def _kill_tree(proc):
+    try:
+        if _os.name == "nt":
+            _sp.run(
+                ["taskkill", "/PID", str(proc.pid), "/T", "/F"],
+                capture_output=True,
+                timeout=15,
+            )
+            return
+        import signal as _signal
+        try:
+            _os.killpg(_os.getpgid(proc.pid), _signal.SIGKILL)
+        except (ProcessLookupError, PermissionError, OSError):
+            proc.kill()
+    except Exception:
+        try:
+            proc.kill()
+        except Exception:
+            pass
 
 DEFAULT_RULEPACK = Path(__file__).resolve().parent.parent / "rules" / "wp_ast_rules.yaml"
 
@@ -245,11 +300,11 @@ def run_opengrep(
         else:
             command.append("--sarif")
         command.extend(str(target) for target in targets)
-        proc = subprocess.run(
+        proc = run_with_tree_timeout(
             command,
             capture_output=True,
             text=raw_sarif_path is None,
-            timeout=timeout_s,
+            timeout_s=timeout_s,
             check=False,
         )
         raw_output = proc.stdout or (b"" if raw_sarif_path is not None else "")

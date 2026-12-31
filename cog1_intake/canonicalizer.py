@@ -103,6 +103,30 @@ class PluginCandidate:
     score: int
 
 
+def directory_slug_hint(workspace_root: Path, chosen_rel_path: str) -> str | None:
+    """Return the directory segment that directly contains the main file.
+
+    WordPress packages a plugin under a single directory whose name is
+    the WP.org slug, while the text domain may be shorter (e.g.
+    get-a-quote-button-for-woocommerce/ vs Text Domain
+    get-a-quote-button). After extraction the workspace may be unwrapped
+    to that directory itself, so the immediate parent of the candidate
+    file is the reliable hint; the workspace basename only counts when
+    the candidate sits directly inside it.
+    """
+    rel_parent = Path(chosen_rel_path).parts[:-1]
+    if rel_parent:
+        for candidate in reversed(rel_parent):
+            name = candidate.strip().lower()
+            if _SLUG_RE.match(name) and name not in FORBIDDEN_SLUGS and _slugify_plugin_name(candidate) == name:
+                return name
+        return None
+    name = workspace_root.name.strip().lower()
+    if _SLUG_RE.match(name) and name not in FORBIDDEN_SLUGS and _slugify_plugin_name(workspace_root.name) == name:
+        return name
+    return None
+
+
 def _clean_header_value(raw: str) -> str:
     # Strip trailing PHP docblock closers or whitespace.
     value = raw.strip()
@@ -169,6 +193,24 @@ def normalize_version(raw: str) -> str:
     cleaned = re.sub(r"^[vV](?=\d)", "", cleaned)
     cleaned = re.sub(r"\s+", "", cleaned)
     return cleaned
+
+
+def compare_versions(left: str, right: str) -> int | None:
+    """Compare dotted numeric WordPress versions; None if either is unparseable."""
+    def parse(value: str) -> tuple[int, ...] | None:
+        cleaned = normalize_version(value)
+        if not re.fullmatch(r"\d+(?:\.\d+){0,5}", cleaned):
+            return None
+        return tuple(int(part) for part in cleaned.split("."))
+
+    lhs = parse(left)
+    rhs = parse(right)
+    if lhs is None or rhs is None:
+        return None
+    width = max(len(lhs), len(rhs))
+    lhs += (0,) * (width - len(lhs))
+    rhs += (0,) * (width - len(rhs))
+    return (lhs > rhs) - (lhs < rhs)
 
 
 def validate_slug(slug: str) -> str:
@@ -297,8 +339,21 @@ def discover_plugin_candidates(
         header = parse_plugin_header(path)
         if header is None:
             continue
-        if header.plugin_name.strip().lower() in BUNDLED_SDK_NAMES:
-            continue
+        # Bundled SDK copies (e.g. a vendored CMB2 inside another plugin)
+        # must not hijack identity -- but when the SDK *is* the submitted
+        # package (requested slug matches, or it is the only candidate),
+        # rejecting it made standalone libraries unauditable (cmb2 batch
+        # failure). Keep it as a heavily demoted candidate instead.
+        is_bundled_sdk = header.plugin_name.strip().lower() in BUNDLED_SDK_NAMES
+        if is_bundled_sdk and requested_slug is not None:
+            req = requested_slug.lower()
+            matches_request = (
+                Path(rel.as_posix()).stem.lower() == req
+                or (header.text_domain or "").lower() == req
+                or _slugify_plugin_name(header.plugin_name) == req
+            )
+            if not matches_request:
+                continue
 
         rel_posix = rel.as_posix()
         score = _score_candidate(
@@ -357,20 +412,43 @@ def resolve_canonical_plugin(
 
     chosen = candidates[0]
 
-    # Resolve canonical slug strictly from explicit request -> Text Domain -> Plugin Name.
-    # Never fall back to generic directory basenames.
+    # Resolve canonical slug from explicit request -> package directory ->
+    # Text Domain -> Plugin Name. WP.org/Wordfence/OSV key on the package
+    # directory slug; Text Domain is only internal identity and may be a
+    # shorter prefix (get-a-quote-button vs get-a-quote-button-for-woocommerce),
+    # which previously made dedupe report UNKNOWN for known advisories.
     if requested_slug is not None:
         canonical_slug = validate_slug(requested_slug)
-    elif chosen.header.text_domain:
-        normalized_domain = _slugify_plugin_name(chosen.header.text_domain)
-        if normalized_domain:
-            canonical_slug = validate_slug(normalized_domain)
+    else:
+        # Prefer the package directory only when it unambiguously extends
+        # the Text Domain (directory get-a-quote-button-for-woocommerce vs
+        # Text Domain get-a-quote-button). A renamed checkout root such as
+        # repo-main must not override an unrelated Text Domain, and a
+        # directory that shares only a loose prefix is not evidence.
+        dir_hint = directory_slug_hint(workspace_root, chosen.rel_path)
+        text_domain_slug = (
+            _slugify_plugin_name(chosen.header.text_domain) if chosen.header.text_domain else ""
+        )
+        if (
+            dir_hint is not None
+            and text_domain_slug
+            and dir_hint.startswith(text_domain_slug + "-")
+        ):
+            warnings.append(
+                f"Slug resolved from package directory {dir_hint!r}; "
+                f"Text Domain {chosen.header.text_domain!r} differs."
+            )
+            canonical_slug = validate_slug(dir_hint)
+        elif chosen.header.text_domain:
+            normalized_domain = _slugify_plugin_name(chosen.header.text_domain)
+            if normalized_domain:
+                canonical_slug = validate_slug(normalized_domain)
+            else:
+                derived = _slugify_plugin_name(chosen.header.plugin_name)
+                canonical_slug = validate_slug(derived)
         else:
             derived = _slugify_plugin_name(chosen.header.plugin_name)
             canonical_slug = validate_slug(derived)
-    else:
-        derived = _slugify_plugin_name(chosen.header.plugin_name)
-        canonical_slug = validate_slug(derived)
 
     # Strict version-lock verification.
     header_version_raw = chosen.header.version

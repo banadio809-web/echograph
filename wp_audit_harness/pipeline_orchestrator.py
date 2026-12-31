@@ -887,6 +887,7 @@ def _run_pipeline(config: PipelineConfig, storage: StorageContext) -> PipelineSu
                 upstream_fingerprint=index_res.cache_fingerprint,
                 raw_artifact_run_id=run_state.run_id,
                 wordfence_decjan_mode=wordfence_decjan_mode,
+                scan_mode=getattr(config, "scan_mode", None),
                 graph_port=graph_port,
             )
             _write_json(cog4_summary_path, result.to_dict())

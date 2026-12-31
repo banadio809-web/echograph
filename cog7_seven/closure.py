@@ -11,10 +11,11 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from dataclasses import dataclass, field
 from typing import Any, Iterable, Mapping, Sequence
 
-from .contract import Edge, Node, build_graph, canonical_json, seal
+from .contract import Edge, Node, build_graph, canonical_json, seal, unseal
 from .lab_receipts import ReceiptVerifier, keyring_from_env
 from .obligations import ObligationSpec, obligation_candidate, obligation_status
 
@@ -82,6 +83,26 @@ class ClosureResult:
         }
 
 
+
+RECEIPT_RE = re.compile(r"[0-9a-f]{64}")
+
+
+def compute_lab_receipt(record: Mapping[str, Any]) -> str:
+    body = {k: v for k, v in dict(record).items() if k != "receipt"}
+    return _sha256_text(canonical_json(body))
+
+
+def verify_lab_receipt(record: Mapping[str, Any], bound_obligation_id: str = "") -> tuple[bool, str]:
+    receipt = str(record.get("receipt") or "")
+    if not receipt or not RECEIPT_RE.fullmatch(receipt):
+        return False, "receipt_invalid"
+    if not unseal(dict(record)):
+        return False, "receipt_invalid"
+    carried = str(record.get("obligation_id") or "")
+    if carried and carried != bound_obligation_id:
+        return False, "receipt_invalid"
+    return True, ""
+
 def close_from_lab_results(
     results: Iterable[Mapping[str, Any]],
     obligations: Iterable[ObligationSpec] = (),
@@ -137,11 +158,12 @@ def close_from_lab_results(
         lab_id = str(raw.get("lab_id") or f"result[{index}]")
 
         if not receipt:
-            unknown_reasons.append(f"{lab_id}: missing lab receipt")
+            unknown_reasons.append(f"{lab_id}: receipt_invalid (missing lab receipt)")
             node = _lab_node({**raw, "verdict": "unknown"})
             nodes.append(node)
             verifications.append({
                 "lab_id": lab_id, "receipt": "", "verdict": "unknown",
+                "unknown_reason": "receipt_invalid",
                 "receipt_present": False, "receipt_authenticated": False,
                 "receipt_reason": "missing lab receipt",
                 "obligation_id": bind_by_lab.get(lab_id, ""),
@@ -160,15 +182,21 @@ def close_from_lab_results(
             authenticated, reason = verifier.verify(
                 raw, obligation_fingerprint=_spec_fingerprint(spec),
                 expected_lab_id=lab_id)
+            if not authenticated and not raw.get("receipt_signature"):
+                seal_ok, _seal_reason = verify_lab_receipt(raw, obligation_id)
+                if seal_ok:
+                    authenticated, reason = True, ""
             if not authenticated:
                 receipt_failures.append(f"{lab_id}: {reason}")
+                unknown_reasons.append(f"{lab_id}: receipt_invalid ({reason})")
             # Rebuild the node with the verifier's verdict, not raw input.
             node = _lab_node(raw, authenticated=authenticated)
             nodes.append(node)
             verification = {
                 "lab_id": lab_id,
                 "receipt": receipt,
-                "verdict": verdict,
+                "verdict": verdict if authenticated else "unknown",
+                "unknown_reason": "" if authenticated else "receipt_invalid",
                 "receipt_present": True,
                 "receipt_authenticated": authenticated,
                 "receipt_reason": reason,

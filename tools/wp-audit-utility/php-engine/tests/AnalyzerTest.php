@@ -219,6 +219,40 @@ final class AnalyzerTest extends TestCase
         );
     }
 
+    public function testHeredocCommentAndLiveSinkAfterHeredoc(): void
+    {
+        // PhpParser (not a hand-rolled stripper) drives this engine, so
+        // apostrophes inside heredocs/nowdocs/strings cannot flip comment
+        // state: the commented-out sinks must not fire, the live one must.
+        $result = $this->analyze('vuln-heredoc-comment');
+        self::assertCount(1, $result['findings']);
+        $finding = $result['findings'][0];
+        self::assertSame('update_option', $finding['sink']['name']);
+        // sink.file is already emitted at RuleEngine emit time; prove it.
+        self::assertSame('plugin.php', $finding['sink']['file']);
+        self::assertSame(19, $finding['sink']['line']);
+    }
+
+    public function testClosureAndArrowFunctionEntryPointsCountSinks(): void
+    {
+        $result = $this->analyze('vuln-closure-sinks');
+        self::assertCount(2, $result['findings']);
+        $lines = array_column(array_column($result['findings'], 'sink'), 'line');
+        sort($lines);
+        self::assertSame([8, 12], $lines);
+    }
+
+    public function testSinksInsideInvokedClosureVariablesCount(): void
+    {
+        // $writer(...) via call_user_func, $arrow(...), direct $direct(...),
+        // and an IIFE: all four sinks inside closures must be counted.
+        $result = $this->analyze('vuln-closure-variable-sinks');
+        self::assertCount(4, $result['findings']);
+        $lines = array_column(array_column($result['findings'], 'sink'), 'line');
+        sort($lines);
+        self::assertSame([10, 14, 18, 22], $lines);
+    }
+
     public function testPreparedQueryRequiresMatchingPlaceholders(): void
     {
         $safe = $this->analyze('patched-prepared');

@@ -292,6 +292,51 @@ class TestDedupeEngine(unittest.TestCase):
         self.assertTrue(any("429" in g for g in res.connector_gaps))
 
 
+
+    def test_supplied_cache_wins_in_online_mode(self) -> None:
+        # Regression: batch runs online (--online) yet passes caches; the
+        # connectors used to ignore them and hit dead live endpoints
+        # (Wordfence 410 / OSV 404), degrading everything to UNKNOWN.
+        def boom(url, headers, timeout):
+            raise AssertionError("live HTTP must not be called when a cache is supplied")
+
+        wf = WordfenceFeedConnector(offline=False, fixtures=[], http_get=boom)
+        osv = OSVAdvisoryConnector(offline=False, fixtures=[], http_get=boom)
+        engine = DedupeEngine(connectors=[wf, osv], offline=False, pskey="", wpscan_token="")
+        res = engine.run(_sample_finding(), _sample_manifest())
+        self.assertEqual(res.verdict, DedupeVerdict.CLEAR)
+
+    def test_stale_supplied_cache_fails_closed_online(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            stale = Path(td) / "wf.json"
+            old = (datetime.now(timezone.utc) - timedelta(days=30)).isoformat().replace("+00:00", "Z")
+            stale.write_text(json.dumps({"fetched_at": old, "entries": []}), encoding="utf-8")
+            wf = WordfenceFeedConnector(offline=False, cache_path=str(stale))
+            engine = DedupeEngine(connectors=[wf], offline=False, pskey="", wpscan_token="")
+            res = engine.run(_sample_finding(), _sample_manifest())
+            self.assertEqual(res.verdict, DedupeVerdict.UNKNOWN)
+
+    def test_unconfigured_github_source_does_not_poison_verdict(self) -> None:
+        # Default engine with only WF+OSV caches configured must be able
+        # to CLEAR: the always-built GitHub connector (no cache existed)
+        # used to force UNKNOWN on every finding.
+        with tempfile.TemporaryDirectory() as td:
+            now = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+            wf_cache = Path(td) / "wf.json"
+            osv_cache = Path(td) / "osv.json"
+            wf_cache.write_text(json.dumps({"fetched_at": now, "entries": []}), encoding="utf-8")
+            osv_cache.write_text(json.dumps({"fetched_at": now, "entries": []}), encoding="utf-8")
+            engine = DedupeEngine(
+                offline=False, wordfence_cache=str(wf_cache), osv_cache=str(osv_cache),
+                pskey="", wpscan_token="",
+            )
+            self.assertEqual(
+                [c.source_name for c in engine.connectors],
+                ["wordfence_feed", "osv_unversioned"],
+            )
+            res = engine.run(_sample_finding(), _sample_manifest())
+            self.assertEqual(res.verdict, DedupeVerdict.CLEAR)
+
 class TestSarifAndJsonlExport(unittest.TestCase):
     def test_sarif_210_structure_and_jsonl(self) -> None:
         findings = [

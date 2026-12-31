@@ -33,6 +33,7 @@ _REQUIRED_KEYS = (
     "excluded_paths",
     "vendor_hashes",
     "warnings",
+    "latest_version_check",
 )
 
 
@@ -55,6 +56,7 @@ def build_manifest(
     excluded_paths: list[dict[str, str]],
     vendor_hashes: list[dict[str, str | None]],
     warnings: list[str],
+    latest_version_check: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Construct a deterministically sorted workspace manifest dict."""
     manifest: dict[str, Any] = {
@@ -74,6 +76,14 @@ def build_manifest(
             vendor_hashes, key=lambda r: (str(r["library"]), str(r["source"]))
         ),
         "warnings": list(warnings),
+        "latest_version_check": latest_version_check or {
+            "status": "unknown",
+            "reason": "not_checked",
+            "scanned_version": version,
+            "latest_version": None,
+            "source": None,
+            "checked_at": None,
+        },
     }
     validate_manifest(manifest)
     return manifest
@@ -119,6 +129,14 @@ def _builtin_validate(manifest: dict[str, Any]) -> None:
             raise ManifestValidationError(f"Invalid vendor_hashes entry: {item!r}")
         if not isinstance(item["sha256"], str) or not _SHA256_RE.match(item["sha256"]):
             raise ManifestValidationError(f"Invalid vendor sha256: {item!r}")
+
+    check = manifest["latest_version_check"]
+    if not isinstance(check, dict) or set(check.keys()) != {
+        "status", "reason", "scanned_version", "latest_version", "source", "checked_at"
+    }:
+        raise ManifestValidationError(f"Invalid latest_version_check entry: {check!r}")
+    if check["status"] not in {"current", "outdated", "ahead", "unknown"}:
+        raise ManifestValidationError(f"Invalid latest_version_check status: {check['status']!r}")
 
 
 def validate_manifest(manifest: dict[str, Any]) -> None:
