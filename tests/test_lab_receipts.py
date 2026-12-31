@@ -105,27 +105,31 @@ def test_ed25519_receipt_promotes():
 
 # --- forgery / tampering -----------------------------------------------------
 
-def test_sealed_but_unsigned_receipt_cannot_promote():
-    # Regression: a result whose only integrity is the legacy sha256 seal
-    # (seal() / sha256(canonical_json(body)), no secret) must not promote,
-    # and its graph node must not claim receipt_authenticated.
+def test_forged_authenticated_flag_cannot_leak_into_node():
+    # Node-trust regression (kept from the Downloads WIP): a caller-supplied
+    # receipt_authenticated=True in the raw result must never leak into the
+    # graph node. Only closure's own verifier/seal verdict may mark a node
+    # authenticated. (Seal acceptance itself is the canonical rule -- see
+    # tests/test_closure_receipts.py::test_correctly_sealed_receipt_verifies_end_to_end.)
     from cog7_seven.contract import seal as _seal
     from cog7_seven.obligations import obligation_status as _status
     spec = _spec()
-    lab = _seal(_lab())  # attacker-computable seal, no receipt_signature
-    graph, _, result = _close(lab, spec)
-    assert result.summary["verified"] == 0
-    assert result.verifications[0]["receipt_authenticated"] is False
-    assert any("unsigned" in r for r in result.summary["receipt_failures"])
-    # Node must agree: a caller-supplied receipt_authenticated=True in the
-    # raw result must not leak into the graph node either.
     forged = {**_lab(), "receipt_authenticated": True}
-    graph2, _, _ = _close(forged, spec)
+    graph2, _, result2 = _close(forged, spec)
     from cog7_seven.contract import parse_graph as _pg
     nodes, _ = _pg(graph2)
     lab_nodes = [n for n in nodes if n.kind == "verification"]
     assert lab_nodes and all(n.properties.get("receipt_authenticated") is False for n in lab_nodes)
-    assert _status(spec.to_record(), verification=result.verifications[0]) == "candidate_signal"
+    assert result2.summary["verified"] == 0
+    assert _status(spec.to_record(), verification=result2.verifications[0]) == "candidate_signal"
+    # Positive control: a correctly sealed receipt DOES authenticate and
+    # its rebuilt node agrees.
+    sealed = _seal(_lab())
+    graph, _, result = _close(sealed, spec)
+    assert result.verifications[0]["receipt_authenticated"] is True
+    nodes3, _ = _pg(graph)
+    sealed_nodes = [n for n in nodes3 if n.kind == "verification"]
+    assert sealed_nodes and all(n.properties.get("receipt_authenticated") is True for n in sealed_nodes)
 
 
 def test_unsigned_receipt_cannot_promote():
