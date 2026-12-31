@@ -117,8 +117,19 @@ def test_s6_real_packet_stamped_no_mock_warning():
 
 def test_s6_mock_never_submission_ready(monkeypatch):
     import cog6_export.__main__ as m
+    from cog6_export.log_helpers import submission_ready
+    # The CLI delegates to the single source of truth...
     src = Path(m.__file__).read_text(encoding="utf-8")
-    assert 'str(pkt.get("triage_mode"' in src and '"mock"' in src
+    assert "submission_ready(pkt)" in src
+    # ...which refuses mock triage even when the packet is otherwise ready,
+    # and refuses any packet whose packet_ready is not True.
+    base = {"plugin_slug": "p", "version": "1.0", "vuln_class": "xss",
+            "file_path": "p.php", "remediation": "fix it",
+            "dedupe_status": "clear", "packet_ready": True,
+            "triage_mode": "mock"}
+    assert submission_ready(base) is False
+    assert submission_ready({**base, "triage_mode": "real"}) is True
+    assert submission_ready({**base, "triage_mode": "real", "packet_ready": False}) is False
 
 
 # 5. contracts digest consumed as deterministic stamp

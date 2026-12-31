@@ -158,8 +158,14 @@ class PipelineConfig:
     scanner_lab_trusted_keys: dict[str, str] | None = None
     scanner_workers: int = 4
     scanner_enable: bool = False
+    # Latest-version checker (Cog 1): None derives from offline (online
+    # checks, offline does not). Explicit True/False always wins.
+    check_latest_version: bool | None = None
+    latest_version_timeout: int = 15
     # Optional EchoSpider browser exploration streamline. Disabled by default.
     echospider_enable: bool = False
+    echospider_wp_root: Path | None = None
+    unified: bool = False
     echospider_base_url: str = "http://localhost:8089"
     echospider_accounts: Path | None = None
     echospider_daemon: Path | None = None

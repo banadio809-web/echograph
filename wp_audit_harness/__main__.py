@@ -285,8 +285,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.scan_mode:
         scan_cfg = get_scan_mode(args.scan_mode)
 
-    config = PipelineConfig(
-        out_dir=args.out_dir,
+    # Construction stays outside run_pipeline's try (below): a config
+    # error here must still surface as clean JSON, not a bare traceback.
+    try:
+        config = PipelineConfig(
+            out_dir=args.out_dir,
         plugin_zip=args.plugin_zip,
         plugin_dir=args.plugin_dir,
         slug=args.slug,
@@ -339,8 +342,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         echospider_container=args.echospider_container,
         echospider_roles=tuple(r.strip() for r in str(args.echospider_roles).split(",") if r.strip()),
         env_flags=tuple(dict.fromkeys(_env_flags)),
-        launcher=str(getattr(args, "launcher", "cli") or "cli"),
-    )
+            launcher=str(getattr(args, "launcher", "cli") or "cli"),
+        )
+    except Exception as exc:
+        err = {"status": "error", "error_type": type(exc).__name__, "message": str(exc)}
+        print(json.dumps(err, indent=2), file=sys.stderr)
+        return 1
 
     _marker = warn_if_mock_triage(args.triage_mode, surface="cli")
     if _marker.get("mock_warning"):

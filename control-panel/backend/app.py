@@ -6,6 +6,8 @@ Run:  uvicorn app:app --host 0.0.0.0 --port $PORT      (Render)
 SCAN_MODE env: demo (default on Render) simulates cogs; harness shells out to
 `python -m wp_audit_harness` and streams real stage progress over /ws/scans.
 Auth: bearer token in x-token header, from env ECHOGRAPH_API_TOKEN.
+Network binds (HOST/--host not loopback) fail closed with 503 until a token
+is set; only an explicit loopback bind is token-free (desktop use).
 The harness never probes live sites; real mode is fail-closed by design.
 """
 import os, sys, json, time, asyncio, secrets, sqlite3, threading, subprocess, uuid
@@ -293,9 +295,29 @@ async def security_headers(request, call_next):
 scans: dict = {}
 clients: list = []
 
+LOOPBACK_HOSTS = frozenset({"127.0.0.1", "::1", "localhost"})
+
+def _bind_host() -> str:
+    """Host the server binds to, from HOST or --host argv (uvicorn CLI).
+
+    Render launches via uvicorn --host 0.0.0.0 without setting HOST,
+    so argv must be consulted too; otherwise a network bind looks loopback.
+    """
+    host = (os.environ.get("HOST") or "").strip()
+    if host:
+        return host
+    argv = sys.argv
+    for i, arg in enumerate(argv):
+        if arg == "--host" and i + 1 < len(argv):
+            return argv[i + 1].strip()
+        if arg.startswith("--host="):
+            return arg.split("=", 1)[1].strip()
+    return "127.0.0.1"
+
 def _is_loopback_only() -> bool:
-    host = os.environ.get("HOST", "")
-    return host in ("127.0.0.1", "::1", "localhost", "")
+    # Unset HOST alone is NOT loopback proof: only an explicit loopback
+    # bind (env or uvicorn --host) counts. Fail closed otherwise.
+    return _bind_host() in LOOPBACK_HOSTS
 
 def auth_required() -> bool:
     """Token required unless loopback-only local use (desktop convenience)."""
@@ -641,7 +663,10 @@ def trove_artifact(sid: str, name: str, x_token: str = Header("")):
 @app.websocket("/ws/scans")
 async def ws(ws_: WebSocket):
     if auth_required():
-        presented = ws_.query_params.get("token", "")
+        # Prefer header auth; query-string tokens leak into access logs.
+        # ?token= is still accepted for browser WebSocket clients (which
+        # cannot set headers) but is never logged by this handler.
+        presented = ws_.headers.get("x-token", "") or ws_.query_params.get("token", "")
         if not TOKEN or not secrets.compare_digest(presented, TOKEN):
             await ws_.close(code=4401)
             return
@@ -663,4 +688,4 @@ def css_file(): return FileResponse(UI_DIR / "styles.css", media_type="text/css"
 if __name__ == "__main__":
     import uvicorn
     port = int(os.environ.get("PORT", "8000"))
-    uvicorn.run(app, host=os.environ.get("HOST", "127.0.0.1"), port=port)
+    uvicorn.run(app, host=_bind_host(), port=port)

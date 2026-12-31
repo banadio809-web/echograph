@@ -235,7 +235,12 @@ def _fp(tmp_path, env=None):
 def test_s3_fingerprint_enumerates_all_energy_flags(tmp_path, monkeypatch):
     from wp_audit_harness.scan_modes import KNOWN_ENV_FLAGS
     base = _fp(tmp_path)
-    assert base["fingerprint_schema_version"] == "cog4-fingerprint-v2"
+    assert base["fingerprint_schema_version"] == "cog4-fingerprint-v3"
+    # Behavior-changing modules are fingerprinted (stale-kill guard).
+    for _k in ("taint_map_sha256", "escaping_state_sha256", "value_domain_sha256",
+               "ssrf_gate_sha256", "sql_context_sha256", "models_sha256",
+               "proof_producers_sha256", "cog4_tree_sha256"):
+        assert _k in base, _k
     for flag in KNOWN_ENV_FLAGS["cog4"]:
         assert f"{flag}_enabled" in base, flag
     for flag in KNOWN_ENV_FLAGS["cog3"]:

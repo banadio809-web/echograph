@@ -143,8 +143,16 @@ class TestPatchstackPacketExactFields(unittest.TestCase):
                           owasp_2021="A11:2021 - Nope")
         pkt = builder.build(
             _finding(), _manifest(), _clear(), local_lab_verified=True,
-            how_to_reproduce="[complete lab-confirmed steps]")
+            how_to_reproduce="[complete lab-confirmed steps]",
+            documented_usage_and_configuration="[quoted from plugin readme]")
         self.assertTrue(pkt["packet_ready"], pkt["missing_fields"])
+        # Without supplied documented usage the packet is honestly not ready:
+        # it carries a TODO placeholder, never invented text.
+        pkt2 = builder.build(
+            _finding(), _manifest(), _clear(), local_lab_verified=True,
+            how_to_reproduce="[complete lab-confirmed steps]")
+        self.assertFalse(pkt2["packet_ready"], pkt2["missing_fields"])
+        self.assertIn("[TODO:", pkt2["fields"]["documented_usage_and_configuration"])
 
 
 class TestLabPackScaffold(unittest.TestCase):

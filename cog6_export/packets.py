@@ -108,6 +108,7 @@ PATCHSTACK_EVIDENCE_CHECKLIST: tuple[str, ...] = (
 )
 
 _AUTH_LEVEL_LABELS = {
+    "unknown": "Unknown (not stated in source record)",
     "unauth": "Unauthenticated",
     "unauthenticated": "Unauthenticated",
     "subscriber": "Subscriber",
@@ -145,7 +146,24 @@ def map_owasp_2021(cwe: str, fallback_sink: str = "") -> str:
 
 
 def auth_level_label(auth_context: str) -> str:
-    return _AUTH_LEVEL_LABELS.get(str(auth_context).strip().lower(), str(auth_context).strip())
+    return _AUTH_LEVEL_LABELS.get(str(auth_context).strip().lower(), str(auth_context).strip() or "Unknown (not stated in source record)")
+
+
+def _auth_unknown(finding: SurvivorFinding) -> bool:
+    return str(getattr(finding, "auth_context", "") or "").strip().lower() in {"", "unknown"}
+
+
+def _cwe_unknown(finding: SurvivorFinding) -> bool:
+    return str(getattr(finding, "cwe_candidate", "") or "").strip().lower() in {"", "unknown", "unmapped", "none"}
+
+
+def _reachable_by_clause(finding: SurvivorFinding) -> str:
+    """Reachability wording that never upgrades missing evidence to unauthenticated."""
+    if _auth_unknown(finding):
+        return "reachable by an attacker whose authentication level is unknown (auth context not stated in the source record)"
+    if str(getattr(finding, "verdict", "unknown") or "unknown").strip().lower() not in {"confirmed", "high_risk"}:
+        return f"potentially reachable by {auth_level_label(finding.auth_context)} callers (reachability not confirmed in the source record)"
+    return f"reachable by {auth_level_label(finding.auth_context)} attackers"
 
 
 def _default_impact_statement(finding: SurvivorFinding) -> str:
@@ -154,7 +172,7 @@ def _default_impact_statement(finding: SurvivorFinding) -> str:
     return (
         f"Missing {finding.missing_control} allows {auth_level_label(finding.auth_context)} "
         f"callers to reach {finding.sink_type} in {finding.display_name} <= {finding.version}."
-    )
+    )  # honest only when auth known; callers add an unknown-auth missing entry separately
 
 
 def _ensure_single_sentence_limit(text: str, max_chars: int, field_name: str) -> str:
@@ -244,10 +262,14 @@ class WordfencePacketBuilder:
         desc = description or (
             f"{finding.display_name} <= {finding.version} is missing "
             f"{finding.missing_control} on the {finding.sink_type} path "
-            f"({finding.file_path}:{finding.line_start}-{finding.line_end}), reachable by "
-            f"{auth_level_label(finding.auth_context)} attackers. "
+            f"({finding.file_path}:{finding.line_start}-{finding.line_end}), "
+            f"{_reachable_by_clause(finding)}. "
             f"{finding.reachability_rationale}".strip()
         )
+        if _auth_unknown(finding):
+            missing.append("authentication_level_required: auth context unknown (not stated in source record); do not file as Unauthenticated")
+        if _cwe_unknown(finding):
+            missing.append("common_weakness_cwe_type: CWE unknown (not stated in source record)")
         if not local_lab_verified:
             missing.append("local lab confirmation (CONFIRMED verdict) before filing")
         if not poc_text:
@@ -320,6 +342,8 @@ class WordfencePacketBuilder:
             "missing_fields": missing,
             "auto_submit": False,
             "dedupe_verdict": dedupe.verdict.value,
+            "remediation": str(getattr(finding, "remediation", "") or ""),
+            "unknown_fields": list(getattr(finding, "unknown_fields", ()) or ()),
             "triage_mode": str(getattr(finding, "triage_mode", "unknown") or "unknown"),
             "warnings": (["MOCK_TRIAGE: packet derived from mock triage; not a real security conclusion"] if str(getattr(finding, "triage_mode", "") or "").lower() == "mock" else []),
         }
@@ -395,7 +419,7 @@ class PatchstackPacketBuilder:
         if variant not in ("wordpress", "npm"):
             raise PacketValidationError(f"variant must be 'wordpress' or 'npm', got {variant!r}")
         owasp = owasp_2021 or map_owasp_2021(finding.cwe_candidate, finding.sink_type)
-        if owasp not in OWASP_2021_CLASSES:
+        if owasp not in OWASP_2021_CLASSES and not _cwe_unknown(finding):
             raise PacketValidationError(
                 f"owasp_2021 must be an A01-A10 dropdown value {OWASP_2021_CLASSES}, got {owasp!r}")
         rem = synthesize_remediation(finding)
@@ -404,10 +428,14 @@ class PatchstackPacketBuilder:
         desc = description or (
             f"{finding.display_name} <= {finding.version}: missing {finding.missing_control} "
             f"on the {finding.sink_type} path ({finding.file_path}:"
-            f"{finding.line_start}-{finding.line_end}), reachable by "
-            f"{auth_level_label(finding.auth_context)} attackers. "
+            f"{finding.line_start}-{finding.line_end}), "
+            f"{_reachable_by_clause(finding)}. "
             f"{finding.reachability_rationale}".strip()
         )
+        if _auth_unknown(finding):
+            missing.append("authentication context unknown (not stated in source record); do not file as Unauthenticated")
+        if _cwe_unknown(finding):
+            missing.append("CWE unknown (not stated in source record)")
         repro_text = how_to_reproduce if how_to_reproduce is not None else (
             "[HUMAN-VERIFIED LOCAL LAB PLACEHOLDER â€” complete PoC goes in this textarea; "
             "attachments alone are not accepted]\n"
@@ -436,15 +464,11 @@ class PatchstackPacketBuilder:
             missing.append("local lab confirmation before filing (static-only leads are not filed)")
         if how_to_reproduce is None:
             missing.append("how_to_reproduce: replace placeholder with complete lab-confirmed PoC text")
+        if not (documented_usage_and_configuration or getattr(finding, "documented_usage_and_configuration", "")):
+            missing.append("documented_usage_and_configuration: not supplied by source record; quote the plugin documented usage/configuration before filing")
         fields = {
             "demonstrated_security_impact": demonstrated_security_impact or _default_impact_statement(finding),
-            "documented_usage_and_configuration": documented_usage_and_configuration or (
-                f"{'Package' if variant == 'npm' else 'Plugin'}: {finding.display_name} "
-                f"({finding.plugin_slug}) <= {finding.version}. "
-                f"Target version: {manifest.wp_target_version or 'unspecified'}. "
-                f"Documented/default configuration; required auth context: "
-                f"{auth_level_label(finding.auth_context)}. Isolated local lab only."
-            ),
+            "documented_usage_and_configuration": documented_usage_and_configuration or getattr(finding, "documented_usage_and_configuration", "") or "[TODO: documented usage/configuration not supplied in source record — describe the plugin documented/default setup from its own docs/readme before filing]",
             "how_to_reproduce": repro_text,
             "additional_information": additional,
         }
@@ -473,6 +497,8 @@ class PatchstackPacketBuilder:
             "packet_ready": not missing,
             "missing_fields": missing,
             "auto_submit": False,
+            "remediation": str(getattr(finding, "remediation", "") or ""),
+            "unknown_fields": list(getattr(finding, "unknown_fields", ()) or ()),
             "dedupe_verdict": dedupe.verdict.value,
             "triage_mode": str(getattr(finding, "triage_mode", "unknown") or "unknown"),
             "warnings": (["MOCK_TRIAGE: packet derived from mock triage; not a real security conclusion"] if str(getattr(finding, "triage_mode", "") or "").lower() == "mock" else []),

@@ -96,7 +96,7 @@ def _packet_to_flat(packet: dict[str, Any]) -> dict[str, Any]:
         "version": packet.get("affected_version") or fields.get("affected_versions"),
         "vuln_class": packet.get("vulnerability_type") or fields.get("vulnerability_type") or packet.get("vuln_class") or (packet.get("fields") or {}).get("vuln_class") if isinstance(packet.get("fields"), dict) else (packet.get("vulnerability_type") or fields.get("vulnerability_type")),
         "file_path": (packet.get("code_references") or [None])[0] if packet.get("code_references") else (fields.get("code_reference") or packet.get("file_path") or ""),
-        "remediation": fields.get("remediation") or packet.get("fields", {}).get("demonstrated_security_impact") if isinstance(packet.get("fields"), dict) else fields.get("remediation"),
+        "remediation": fields.get("remediation") or packet.get("remediation") or "",
         "dedupe_status": packet.get("dedupe_verdict"),
     }
 
@@ -108,13 +108,32 @@ def check_packet_quality_gate(packet: dict[str, Any]) -> tuple[bool, list[str]]:
     file_path/remediation/dedupe_status) and the disclosure-packet schema
     (software_slug/software_version/form_fields...), adapting packet keys.
     """
-    if packet.get("program") and ("form_fields" in packet or packet.get("vulnerability_description") or packet.get("software_slug")):
+    is_packet = bool(packet.get("program") and ("form_fields" in packet or packet.get("vulnerability_description") or packet.get("software_slug")))
+    if is_packet:
         packet = _packet_to_flat(packet)
     required = ("plugin_slug", "version", "vuln_class", "file_path", "remediation")
     missing = [k for k in required if not str(packet.get(k) or "").strip()]
     if not str(packet.get("dedupe_status") or "").strip():
         missing.append("dedupe_status")
+    # A disclosure packet is never quality-ready on slug/version alone: the
+    # packet gate (lab confirmation + human PoC/URLs, see packets.packet_ready)
+    # is a hard precondition, and fabricated placeholder text does not count.
     return (len(missing) == 0, missing)
+
+
+def submission_ready(packet: dict[str, Any]) -> bool:
+    """Single source of truth for submission readiness.
+
+    Requires the shallow quality gate AND packets' ``packet_ready`` (lab
+    confirmation + human-supplied PoC and required answers present) AND a
+    non-mock triage mode. The quality gate alone must never claim readiness.
+    """
+    _ok, _missing = check_packet_quality_gate(packet)
+    if not _ok:
+        return False
+    if packet.get("packet_ready") is not True:
+        return False
+    return str(packet.get("triage_mode", "") or "").lower() != "mock"
 
 
 _JS_FETCH_RE = re.compile(r"""(?:wp-json/[^'"`\s]+|admin-ajax\.php[^'"`\s]*|action['"]?\s*[:=]\s*['"]([a-zA-Z0-9_-]+)['"])""")
@@ -139,6 +158,7 @@ def cross_link_js_to_php_endpoints(
 
 __all__ = [
     "check_packet_quality_gate",
+    "submission_ready",
     "compute_composite_priority",
     "consolidate_duplicate_findings",
     "cross_link_js_to_php_endpoints",

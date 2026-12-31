@@ -740,7 +740,7 @@ def _attacker_role_guard_proven(candidate: CandidatePath, capability: str) -> bo
         if str(role).strip()
     }
     return bool(
-        proof.get("provenance") in {"cog2_eligibility", "cog3_graph"}
+        proof.get("provenance") in {"cog2_eligibility", "cog3_graph", "cog4_proof_producers"}
         and str(proof.get("capability", "")).lower() == capability.lower()
         and proof.get("roles_verified") is True
         and proof.get("cannot_satisfy") is True
@@ -1310,6 +1310,7 @@ def gate_g3_reachability(candidate: CandidatePath) -> GateDecision:
         and guard_proof.get("attacker_role_checked") is True
         and guard_proof.get("citations_verified") is True
         and guard_proof.get("cited_locations_exist") is True
+        and guard_proof.get("provenance") in {"cog3_graph", "cog4_proof_producers"}
     ):
         return _kill(
             candidate,
@@ -1326,7 +1327,7 @@ def gate_g3_reachability(candidate: CandidatePath) -> GateDecision:
     path_allowlist = candidate.metadata.get("path_allowlist_proof")
     path_proof_valid = bool(
         isinstance(path_allowlist, dict)
-        and path_allowlist.get("provenance") == "cog3_graph"
+        and path_allowlist.get("provenance") in {"cog3_graph", "cog4_proof_producers"}
         and path_allowlist.get("same_value_proven") is True
         and path_allowlist.get("literal_allowlist_verified") is True
         and path_allowlist.get("containment_proven") is True
@@ -1410,7 +1411,7 @@ def gate_g4_lfi_autoloader(candidate: CandidatePath) -> GateDecision:
     path_proof = candidate.metadata.get("path_containment_proof")
     if (
         isinstance(path_proof, dict)
-        and path_proof.get("provenance") == "cog3_graph"
+        and path_proof.get("provenance") in {"cog3_graph", "cog4_proof_producers"}
         and path_proof.get("sink_argument")
         and str(path_proof["sink_argument"]) in snippet
         and path_proof.get("canonicalized") is True
@@ -1556,7 +1557,7 @@ def gate_g5_privesc_sink(candidate: CandidatePath) -> GateDecision:
         and not re.search(r"['\"]role['\"]\s*=>", text)
         and not re.search(r"->\s*(?:set_role|add_role|add_cap)\s*\(", text)
         and isinstance(object_guard, dict)
-        and object_guard.get("provenance") == "cog3_graph"
+        and object_guard.get("provenance") in {"cog3_graph", "cog4_proof_producers"}
         and object_guard.get("same_object") is True
         and object_guard.get("account_binding_verified") is True
         and object_guard.get("dominates_sink") is True
@@ -1908,7 +1909,7 @@ def _verified_storage_provenance(candidate: CandidatePath, sink_argument: str) -
     proof = candidate.metadata.get("storage_provenance")
     return bool(
         isinstance(proof, dict)
-        and proof.get("provenance") == "cog3_graph"
+        and proof.get("provenance") in {"cog3_graph", "cog4_proof_producers"}
         and proof.get("verified") is True
         and proof.get("read_write_relation_verified") is True
         and proof.get("key_binding_verified") is True
@@ -2054,7 +2055,7 @@ def gate_g9_sanitizer_aware(candidate: CandidatePath) -> GateDecision:
     tainted_argument = str(proof.get("tainted_argument", "")).strip()
     if (
         proof.get("status") != "clears"
-        or proof.get("provenance") != "cog3_graph"
+        or proof.get("provenance") not in {"cog3_graph", "cog4_proof_producers"}
         or proof.get("vulnerability_type") != vulnerability_type
         or get_sanitizer_evidence(sanitizer, vulnerability_type) != "clears"
         or not sink_argument

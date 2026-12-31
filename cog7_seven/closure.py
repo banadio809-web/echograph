@@ -39,11 +39,14 @@ def _obligation_node(spec: ObligationSpec, status: str) -> Node:
     )
 
 
-def _lab_node(result: Mapping[str, Any]) -> Node:
+def _lab_node(result: Mapping[str, Any], *, authenticated: bool = False) -> Node:
     props = {
         "source": LAB_SOURCE,
         "receipt_present": bool(result.get("receipt")),
-        "receipt_authenticated": bool(result.get("receipt_authenticated")),
+        # Never trust a caller-supplied receipt_authenticated flag: only
+        # closure's own ReceiptVerifier result may mark a node authenticated.
+        # A sealed (sha256-only) or unsigned result stays False here.
+        "receipt_authenticated": authenticated is True,
         "observed_at": result.get("observed_at") or result.get("timestamp") or "",
         "confidence": 1.0 if str(result.get("verdict", "")).lower() in {"confirmed", "verified_violation"} else 0.0,
         "receipt": result.get("receipt") or "",
@@ -147,7 +150,6 @@ def close_from_lab_results(
             continue
 
         node = _lab_node(raw)
-        nodes.append(node)
         obligation_id = bind_by_lab.get(lab_id, "")
         matches = False
         if obligation_id and obligation_id in spec_by_id:
@@ -160,6 +162,9 @@ def close_from_lab_results(
                 expected_lab_id=lab_id)
             if not authenticated:
                 receipt_failures.append(f"{lab_id}: {reason}")
+            # Rebuild the node with the verifier's verdict, not raw input.
+            node = _lab_node(raw, authenticated=authenticated)
+            nodes.append(node)
             verification = {
                 "lab_id": lab_id,
                 "receipt": receipt,
@@ -189,9 +194,10 @@ def close_from_lab_results(
                 ))
             verifications.append(verification)
         else:
-            # No binding: authentication can still be assessed against any
-            # single-spec fingerprint the payload claims; without a binding
-            # it can never promote, so record presence only.
+            # No binding: cannot verify against an obligation fingerprint,
+            # so it can never authenticate or promote. Sealed-but-unsigned
+            # results (legacy sha256 seal, no secret) fail closed here too.
+            nodes.append(node)
             verifications.append({
                 "lab_id": lab_id,
                 "receipt": receipt,

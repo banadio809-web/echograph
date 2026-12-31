@@ -94,7 +94,7 @@ def _ssrf_gate_on() -> bool:
         return False
 
 
-_FINGERPRINT_SCHEMA_VERSION = "cog4-fingerprint-v2"
+_FINGERPRINT_SCHEMA_VERSION = "cog4-fingerprint-v3"
 
 # Canonical (module, flag_env) pairs for every flag-gated module whose
 # toggle can change Cog4 decisions. Derived from the registry in
@@ -219,6 +219,28 @@ def _fingerprint_components(
         "receipt_schema_sha256": _hash_file(gate_root / "gate_receipt.schema.json"),
         "receipt_schema_version": RECEIPT_SCHEMA_VERSION,
         "semantic_taxonomy_sha256": _hash_file(gate_root / "semantic_evidence.py"),
+        "taint_map_sha256": _hash_file(gate_root / "taint_map.py"),
+        "escaping_state_sha256": _hash_file(gate_root / "escaping_state.py"),
+        "value_domain_sha256": _hash_file(gate_root / "value_domain.py"),
+        "ssrf_gate_sha256": _hash_file(gate_root / "ssrf_gate.py"),
+        "sql_context_sha256": _hash_file(gate_root / "sql_context.py"),
+        "taint_lattice_sha256": _hash_file(gate_root / "taint_lattice.py"),
+        "template_engine_sha256": _hash_file(gate_root / "template_engine.py"),
+        "privilege_crossing_sha256": _hash_file(gate_root / "privilege_crossing.py"),
+        "mass_assignment_sha256": _hash_file(gate_root / "mass_assignment.py"),
+        "nonce_exposure_sha256": _hash_file(gate_root / "nonce_exposure.py"),
+        "type_juggling_sha256": _hash_file(gate_root / "type_juggling.py"),
+        "state_flow_sha256": _hash_file(gate_root / "state_flow.py"),
+        "file_model_sha256": _hash_file(gate_root / "file_model.py"),
+        "artifact_ledger_sha256": _hash_file(gate_root / "artifact_ledger.py"),
+        "ecosystem_feed_sha256": _hash_file(gate_root / "ecosystem_feed.py"),
+        "log_rules_sha256": _hash_file(gate_root / "log_rules.py"),
+        "models_sha256": _hash_file(gate_root / "models.py"),
+        "schema_sha256": _hash_file(gate_root / "schema.py"),
+        "proof_producers_sha256": _hash_file(gate_root / "proof_producers.py"),
+        "duckdb_layer_sha256": _hash_file(gate_root / "duckdb_layer.py"),
+        "detector_runtime_sha256": _hash_file(root / "wp_audit_harness" / "detector_runtime.py"),
+        "cog4_tree_sha256": _hash_tree(gate_root),
         "ruleset_sha256": _hash_tree(gate_root / "rules"),
         "builtin_scanner_sha256": _hash_file(gate_root / "engines" / "builtin_scanner.py"),
         "cpg_scanner_sha256": _hash_file(gate_root / "engines" / "cpg_scanner.py"),
@@ -933,6 +955,24 @@ def run_cog4_pipeline(
                         )
                 conn.commit()
 
+        # Proof planes (2026-12-31 correctness fix): produce the six planes
+        # G2/G3/G4/G5/G8/G9 consume before gates run. Sink-bound and
+        # fail-closed; see proof_producers.py.
+        proof_plane_attached = 0
+        try:
+            from .proof_producers import attach_proof_planes as _attach_planes
+            for cand in open_candidates:
+                proof_plane_attached += len(_attach_planes(cand, workspace=workspace))
+            if proof_plane_attached:
+                for cand in open_candidates:
+                    conn.execute(
+                        "UPDATE candidate_paths SET metadata_json = ? WHERE id = ?",
+                        (json.dumps(cand.metadata, sort_keys=True, separators=(",", ":")), cand.id),
+                    )
+                conn.commit()
+        except Exception:  # noqa: BLE001 - producers must never break the kill path
+            proof_plane_attached = 0
+
         # S3: taint-map trie + escaping-state kill path (item 2 policy plane).
         # Proofs are built by walking Cog3 graph facts (and the guard-prover
         # proof attached above) into a real TaintMap trie; the old regex-only
@@ -1052,11 +1092,10 @@ def run_cog4_pipeline(
                         _window = (_text + "\n" + _line) if _text else _line
                         _credit_reason = ""
                         _credit_calls: list[str] = []
-                        # (a) Dominating guard proof grants escaping credit.
-                        _gp = cand.metadata.get("guard_proof")
-                        if isinstance(_gp, dict) and _gp.get("verdict") == "dominating_guard" and _gp.get("decision") == "kill" and _gp.get("dominating_guards"):
-                            _credit_reason = "guard_prover_dominating_guard"
-                        # (b) value_domain: sanitizer covers the sink context.
+                        # Sink-argument-bound escaping credit (2026-12-31):
+                        # a sanitizer counts only wrapped around the exact
+                        # sink variable. A dominating guard proof grants NO
+                        # escaping credit and no synthetic esc_sql (removed).
                         _sink_ctx = ""
                         _cls = (cand.class_id or "").lower()
                         _sink_l = (_line or "").lower() + " " + (cand.sink_node or "").lower() + " " + _cls
@@ -1070,25 +1109,28 @@ def run_cog4_pipeline(
                             _sink_ctx = "option_key"
                         elif "header" in _sink_l:
                             _sink_ctx = "header"
-                        if _vd_on and _sanitizer_effect is not None and _sink_ctx:
-                            _credit_calls = _ESC_CALL_RE.findall(_window)
-                            if not _credit_reason:
-                                for _fn in _credit_calls:
-                                    if _sanitizer_effect(_fn, _sink_ctx).get("effect") == "effective":
-                                        _credit_reason = f"sanitizer_context:{_fn}->{_sink_ctx}"
-                                        break
-                        _unslash = bool(_UNSLASH_RE.search(_window))
+                        _sink_var_m = _re.search(r"\$(\w+)", _line) or _re.search(r"\$(\w+)", cand.sink_node or "")
+                        _sink_var = "$" + _sink_var_m.group(1) if _sink_var_m else ""
+                        _bound_calls: list[str] = []
+                        if _sink_var:
+                            _esc_var = _re.escape(_sink_var)
+                            for _cm in _re.finditer(r"\b(esc_html|esc_attr|esc_js|esc_url|esc_sql|wp_kses(?:_post)?|sanitize_\w+|absint|intval)\s*\(\s*" + _esc_var + r"\b", _line):
+                                _bound_calls.append(_cm.group(1))
+                            if not _bound_calls:
+                                for _am in _re.finditer(_esc_var + r"\s*=\s*(?:wp_unslash\s*\(\s*)?\b(esc_html|esc_attr|esc_js|esc_url|esc_sql|wp_kses(?:_post)?|sanitize_\w+|absint|intval)\s*\(", _window):
+                                    _bound_calls.append(_am.group(1))
+                        if _vd_on and _sanitizer_effect is not None and _sink_ctx and _bound_calls:
+                            for _fn in _bound_calls:
+                                if _sanitizer_effect(_fn, _sink_ctx).get("effect") == "effective":
+                                    _credit_reason = f"sanitizer_context:{_fn}->{_sink_ctx}"
+                                    break
+                        _unslash = bool(_sink_var and _re.search(r"\b(?:wp_unslash|stripslashes)\s*\(\s*" + _re.escape(_sink_var) + r"\b", _window))
                         if (_unslash or _credit_reason) and _es_detect is not None:
-                            _calls = _CALL_RE.findall(_window)
-                            if _credit_calls and _credit_reason.startswith("sanitizer_context:"):
-                                _fn = _credit_reason.split(":", 1)[1].split("->")[0]
-                                if _fn not in _calls:
-                                    _calls.append(_fn)
-                            _var_m = _re.search(r"\$(\w+)", _line) or _re.search(r"wp_unslash\s*\(\s*\$(\w+)", _window)
-                            _variable = "$" + _var_m.group(1) if _var_m else "$input"
+                            _calls = list(dict.fromkeys(_bound_calls))
+                            if _unslash:
+                                _calls = ["wp_unslash"] + _calls
+                            _variable = _sink_var
                             _mask = 0xFFFF if _REQ_RE.search(_window) else 0
-                            if _credit_reason == "guard_prover_dominating_guard":
-                                _calls = list(_calls) + ["esc_sql"]
                             _erec = _es_detect(cand.id, _variable, _mask, _calls, sink=(_line.strip()[:120] or cand.sink_node))
                             if _erec.get("verdict") == "killed":
                                 cand.metadata["escaping_state_proof"] = {
@@ -1099,6 +1141,8 @@ def run_cog4_pipeline(
                                     "provenance": "cog4_escaping_state",
                                     "receipt": _erec.get("receipt", ""),
                                     "credit_reason": _credit_reason or "unslash_sanitizer",
+                                    "sink_argument": _variable,
+                                    "sanitizers_bound_to_sink_argument": list(_bound_calls),
                                 }
                                 escaping_attach_count += 1
                 except Exception:  # noqa: BLE001 - never break the kill path

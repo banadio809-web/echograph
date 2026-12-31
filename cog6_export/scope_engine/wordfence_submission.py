@@ -185,7 +185,7 @@ class WordfenceSubmission:
 def build_wordfence_submission(candidate: Mapping[str, Any]) -> WordfenceSubmission:
     """Build a submission payload from an EchoGraph candidate/join record."""
     vuln = _norm(candidate.get("vuln_class") or candidate.get("vulnerability_class"))
-    actor = _norm(candidate.get("actor") or "anonymous")
+    actor = _norm(candidate.get("actor") or candidate.get("auth_context") or "unknown")
     version = str(candidate.get("plugin_version") or candidate.get("affected_version") or "")
     software_type = str(candidate.get("software_type") or "WordPress Plugin")
     plugin_name = str(candidate.get("plugin_name") or candidate.get("software_name") or candidate.get("plugin_slug") or "")

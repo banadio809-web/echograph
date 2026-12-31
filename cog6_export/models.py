@@ -37,7 +37,12 @@ class SurvivorFinding:
     actor: str = "unknown"
     guards_observed: tuple[dict, ...] = field(default_factory=tuple)
     solver_provenance: dict = field(default_factory=dict)
-    verdict: str = "confirmed"
+    verdict: str = "unknown"
+    # Evidence planes carried only when present in the source record;
+    # loaders must never fabricate them.
+    documented_usage_and_configuration: str = ""
+    remediation: str = ""
+    unknown_fields: tuple[str, ...] = field(default_factory=tuple)
     score: float | None = None
     path_id: str = ""
     hypothesis_id: str = ""
@@ -77,6 +82,10 @@ class SurvivorFinding:
         )
         if line_end < line_start:
             line_end = line_start
+        _absent = tuple(
+            name for name in ("auth_context", "cwe_candidate", "verdict", "documented_usage_and_configuration", "remediation")
+            if not str(raw.get(name) or "").strip()
+        )
         kw_raw = raw.get("keywords", ())
         keywords = tuple(str(k) for k in kw_raw) if isinstance(kw_raw, (list, tuple)) else ()
         return cls(
@@ -88,8 +97,8 @@ class SurvivorFinding:
             line_end=line_end,
             sink_type=str(raw.get("sink_type", "unknown")),
             missing_control=str(raw.get("missing_control", "unknown")),
-            auth_context=str(raw.get("auth_context", "Unauthenticated")),
-            cwe_candidate=str(raw.get("cwe_candidate", "CWE-862")),
+            auth_context=str(raw.get("auth_context") or "unknown"),
+            cwe_candidate=str(raw.get("cwe_candidate") or "unknown"),
             code_slice=str(raw.get("code_slice", "")),
             software_name=str(raw.get("software_name", "")),
             vulnerability_type=str(raw.get("vulnerability_type", "")),
@@ -101,10 +110,13 @@ class SurvivorFinding:
             config_fingerprint=str(raw.get("config_fingerprint", "")),
             reachability_evaluated=bool(raw.get("reachability_evaluated", False)),
             entrypoint=str(raw.get("entrypoint") or raw.get("entry_point", "")),
-            actor=str(raw.get("actor") or raw.get("auth_context", "unknown")),
+            actor=str(raw.get("actor") or raw.get("auth_context") or "unknown"),
             guards_observed=tuple(dict(g) for g in raw.get("guards_observed", ()) or () if isinstance(g, dict)),
             solver_provenance=dict(raw.get("solver_provenance") or {}),
-            verdict=str(raw.get("verdict", "confirmed")),
+            verdict=str(raw.get("verdict") or "unknown"),
+            documented_usage_and_configuration=str(raw.get("documented_usage_and_configuration") or ""),
+            remediation=str(raw.get("remediation") or ""),
+            unknown_fields=_absent,
             score=float(raw["score"]) if isinstance(raw.get("score"), (int, float)) else None,
             path_id=str(raw.get("path_id", "")),
             hypothesis_id=str(raw.get("hypothesis_id") or ""),

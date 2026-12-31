@@ -3,7 +3,7 @@ services:
     name: echograph-control-panel
     runtime: python
     buildCommand: pip install -r backend/requirements.txt
-    startCommand: uvicorn backend.app:app --host 0.0.0.0 --port $PORT
+    startCommand: uvicorn backend.app:app --host 0.0.0.0 --port $PORT  # HOST unset on purpose: _bind_host() reads --host argv, so auth fails closed without a token
     healthCheckPath: /health
     envVars:
       - key: SCAN_MODE

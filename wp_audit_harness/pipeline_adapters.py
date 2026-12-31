@@ -490,7 +490,7 @@ def adapt_survivors_for_cog6(
             line_end = line_start
 
         vuln_class = str(rec.get("vuln_class") or "UNKNOWN").upper()
-        cwe = str(rec.get("cwe_candidate") or _VULN_TO_CWE.get(vuln_class, "CWE-862"))
+        cwe = str(rec.get("cwe_candidate") or _VULN_TO_CWE.get(vuln_class, "unknown"))
         missing_control = str(
             rec.get("missing_control") or _VULN_TO_MISSING_CONTROL.get(vuln_class, "missing_security_control")
         )
@@ -537,10 +537,12 @@ def adapt_survivors_for_cog6(
                 "actor": str(rec.get("actor") or rec.get("auth_context") or "unknown"),
                 "guards_observed": list(rec.get("guards_observed") or rec.get("verified_citations") or []),
                 "solver_provenance": dict(rec.get("solver_provenance") or {}),
-                "verdict": str(rec.get("verdict") or "confirmed"),
+                "verdict": str(rec.get("verdict") or "unknown"),
                 "score": rec.get("score", rec.get("confidence")),
                 "path_id": path_id,
-                # Item 6: dynamic/lab fields feed Cog6 packets (no more TODO PoCs for confirmed rows).
+                "documented_usage_and_configuration": str(rec.get("documented_usage_and_configuration") or ""),
+        "remediation": str(rec.get("remediation") or ""),
+        # Item 6: dynamic/lab fields feed Cog6 packets (no more TODO PoCs for confirmed rows).
                 "hypothesis_id": str(rec.get("hypothesis_id") or ""),
                 "dynamic_verdict": str(rec.get("dynamic_verdict") or "unknown"),
                 "lab_receipt": dict(rec.get("lab_receipt") or {}) if isinstance(rec.get("lab_receipt") or {}, dict) else {},

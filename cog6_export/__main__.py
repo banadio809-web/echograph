@@ -16,7 +16,7 @@ from cog6_export.packets import PatchstackPacketBuilder, WordfencePacketBuilder
 from cog6_export.sarif_export import export_remediation_jsonl, export_sarif
 from cog6_export.scope_routing import evaluate_scope_routing
 from cog6_export.workflow import WorkflowDB, WorkflowState
-from cog6_export.log_helpers import check_packet_quality_gate
+from cog6_export.log_helpers import check_packet_quality_gate, submission_ready
 
 
 def _package_raw_analyzer_reports(
@@ -201,7 +201,7 @@ def run_pipeline(
                             poc_environment=(getattr(finding, "poc_environment", "") or None),)
                         _ok, _missing = check_packet_quality_gate(pkt)
                         pkt["packet_quality_gate"] = {"ok": _ok, "missing_fields": _missing}
-                        pkt["submission_ready"] = bool(_ok) and str(pkt.get("triage_mode", "") or "").lower() != "mock"
+                        pkt["submission_ready"] = submission_ready(pkt)  # quality gate AND packet_ready AND non-mock
                         j_path, m_path = wf_builder.write(pkt, out_path)
                         packets_written.extend([str(j_path), str(m_path)])
                     elif prog == "patchstack":
@@ -210,7 +210,7 @@ def run_pipeline(
                             how_to_reproduce=(getattr(finding, "poc_text", "") or None),)
                         _ok, _missing = check_packet_quality_gate(pkt)
                         pkt["packet_quality_gate"] = {"ok": _ok, "missing_fields": _missing}
-                        pkt["submission_ready"] = bool(_ok) and str(pkt.get("triage_mode", "") or "").lower() != "mock"
+                        pkt["submission_ready"] = submission_ready(pkt)  # quality gate AND packet_ready AND non-mock
                         j_path, m_path = ps_builder.write(pkt, out_path)
                         packets_written.extend([str(j_path), str(m_path)])
 

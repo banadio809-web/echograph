@@ -103,7 +103,7 @@ class PatchstackSubmission:
     component_slug: str = ""
     component_link: str = ""
     affected_versions: str = ""
-    prerequisite: str = "Unauthenticated"
+    prerequisite: str = "unknown"
     owasp_class: str = ""
     owasp_type: str = ""
     description: str = ""
@@ -171,7 +171,7 @@ class PatchstackSubmission:
 
 def build_patchstack_submission(candidate: Mapping[str, Any]) -> PatchstackSubmission:
     vuln = _norm(candidate.get("vuln_class") or candidate.get("vulnerability_class"))
-    actor = _norm(candidate.get("actor") or "anonymous")
+    actor = _norm(candidate.get("actor") or candidate.get("auth_context") or candidate.get("prerequisite") or "unknown")
     cls, typ = CLASS_MAP.get(vuln, ("", ""))
     version = str(candidate.get("plugin_version") or candidate.get("affected_version") or "")
     description = str(candidate.get("description") or "")
@@ -186,7 +186,7 @@ def build_patchstack_submission(candidate: Mapping[str, Any]) -> PatchstackSubmi
         component_slug=str(candidate.get("plugin_slug") or ""),
         component_link=str(candidate.get("component_link") or candidate.get("plugin_link") or ""),
         affected_versions=str(candidate.get("affected_versions") or (f"<= {version}" if version else "")),
-        prerequisite=str(candidate.get("prerequisite") or AUTH_MAP.get(actor, "Unauthenticated")),
+        prerequisite=str(candidate.get("prerequisite") or AUTH_MAP.get(actor, "unknown")),
         owasp_class=str(candidate.get("owasp_class") or cls),
         owasp_type=str(candidate.get("owasp_type") or typ),
         description=description,
