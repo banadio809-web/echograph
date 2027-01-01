@@ -23,6 +23,79 @@ from pathlib import Path
 from typing import Any
 
 PROVENANCE = "cog4_proof_producers"
+GRAPH_PROVENANCE = "cog4_proof_producers+graph"
+
+
+def _graph_citation(candidate: Any, graph_db: Any = None) -> dict[str, Any] | None:
+    """Best-effort graph citation (file/line + graph node/edge).
+
+    Returns None when no graph DB is available or no matching row is found.
+    Never raises; graph corroboration is optional and fail-closed.
+    """
+    if graph_db is None:
+        return None
+    try:
+        conn = getattr(graph_db, "conn", graph_db)
+        # Node citation: symbol/entry point at the candidate file+line.
+        node = None
+        try:
+            row = conn.execute(
+                "SELECT id, symbol_name, symbol_type, file, line_start, line_end "
+                "FROM symbols WHERE file = ? AND ? BETWEEN COALESCE(line_start, ?) AND COALESCE(line_end, ?) "
+                "ORDER BY (CASE WHEN symbol_type='function' THEN 0 ELSE 1 END), line_start DESC LIMIT 1",
+                (candidate.canonical_file, int(candidate.line or 0), int(candidate.line or 0), int(candidate.line or 0)),
+            ).fetchone()
+            if row:
+                node = {"kind": "symbol", "id": row[0], "name": row[1], "type": row[2], "file": row[3], "line_start": row[4], "line_end": row[5]}
+        except Exception:
+            node = None
+        # Edge citation: call edge touching the symbol/file when available.
+        edge = None
+        if node is not None:
+            try:
+                erow = conn.execute(
+                    "SELECT id, caller_symbol_id, callee_symbol_id, call_site_line, callee_name "
+                    "FROM call_edges WHERE caller_symbol_id = ? OR callee_symbol_id = ? "
+                    "ORDER BY CASE WHEN call_site_line = ? THEN 0 ELSE 1 END LIMIT 1",
+                    (node["id"], node["id"], int(candidate.line or 0)),
+                ).fetchone()
+                if erow:
+                    edge = {"kind": "call_edge", "id": erow[0], "caller_symbol_id": erow[1], "callee_symbol_id": erow[2], "call_site_line": erow[3], "callee_name": erow[4]}
+            except Exception:
+                edge = None
+        if node is None and edge is None:
+            return None
+        return {"node": node, "edge": edge}
+    except Exception:
+        return None
+
+
+def _proof_meta(candidate: Any, *, note: str, graph_db: Any = None) -> dict[str, Any]:
+    """Common proof metadata: citation + uncertainty label.
+
+    A proof is graph_backed only when a matching graph node/edge citation is
+    found. Otherwise it is explicitly labeled uncertain (heuristic/text-derived)
+    so it is never over-claimed as a graph proof.
+    """
+    graph = _graph_citation(candidate, graph_db)
+    citation = {
+        "file": candidate.canonical_file,
+        "line": int(candidate.line or 0),
+        "note": note,
+    }
+    if graph is not None:
+        citation["graph"] = graph
+    graph_backed = graph is not None
+    return {
+        "citations": [citation],
+        "graph_backed": graph_backed,
+        "uncertain": not graph_backed,
+        "coverage_note": (
+            "Graph-corroborated proof (symbol/edge citation resolved)." if graph_backed
+            else "Heuristic/text-derived proof; no graph node/edge citation resolved (fail-closed)."
+        ),
+        "provenance": GRAPH_PROVENANCE if graph_backed else PROVENANCE,
+    }
 
 _ROLE_CAPS: dict[str, frozenset[str]] = {
     "anonymous": frozenset(), "unauthenticated": frozenset(), "unauth": frozenset(),
@@ -57,7 +130,7 @@ def _roles(candidate: Any) -> set[str]:
     return {str(r).strip().lower() for r in (candidate.attack_roles or []) if str(r).strip()}
 
 
-def produce_attacker_role_evidence(candidate: Any) -> dict[str, Any] | None:
+def produce_attacker_role_evidence(candidate: Any, *, graph_db: Any = None) -> dict[str, Any] | None:
     from .gates import HIGH_CAP_RE, _capability_guard_dominates, _resolved_high_cap_match
     roles = _roles(candidate)
     if not roles or any(r not in _ROLE_CAPS for r in roles):
@@ -75,7 +148,7 @@ def produce_attacker_role_evidence(candidate: Any) -> dict[str, Any] | None:
         return None
     if cap_match.group(0) not in text:
         return None
-    return {
+    proof = {
         "provenance": PROVENANCE,
         "capability": cap,
         "attacker_roles": sorted(roles),
@@ -84,6 +157,8 @@ def produce_attacker_role_evidence(candidate: Any) -> dict[str, Any] | None:
         "citations_verified": True,
         "cited_locations_exist": True,
     }
+    proof.update(_proof_meta(candidate, note=f"capability guard {cap} dominates sink", graph_db=graph_db))
+    return proof
 
 
 _CRYPTO_RE = re.compile(r"(hash_equals\s*\(|hash_hmac\s*\(|openssl_verify\s*\(|sodium_crypto_|jwt_decode|JWT::decode|oauth_verify|verify_signature)", re.IGNORECASE)
@@ -97,7 +172,7 @@ def _account_binding_verified(candidate: Any, sink: str) -> bool:
     return bool(re.search(re.escape(m.group(1)) + r"\s*=.*(?:wp_create_user|wp_insert_user|register_new_user|create_user)\s*\(", text, re.IGNORECASE))
 
 
-def produce_verified_object_guard(candidate: Any) -> dict[str, Any] | None:
+def produce_verified_object_guard(candidate: Any, *, graph_db: Any = None) -> dict[str, Any] | None:
     from .gates import OBJECT_AUTHZ_PROOF_RE, _candidate_source_text, _condition_dominates_sink
     text, sink_pos = _candidate_source_text(candidate)
     if sink_pos < 0:
@@ -120,7 +195,7 @@ def produce_verified_object_guard(candidate: Any) -> dict[str, Any] | None:
         return None
     if expr.strip() not in text:
         return None
-    return {
+    proof = {
         "provenance": PROVENANCE,
         "dominates_sink": True,
         "failure_halts": True,
@@ -131,6 +206,8 @@ def produce_verified_object_guard(candidate: Any) -> dict[str, Any] | None:
         "cited_locations_exist": True,
         "guard": expr.strip(),
     }
+    proof.update(_proof_meta(candidate, note=f"object guard {expr.strip()} dominates sink", graph_db=graph_db))
+    return proof
 
 
 def _realpath_containment(candidate: Any, var: str) -> bool:
@@ -150,7 +227,7 @@ def _sink_first_var(snippet: str) -> str | None:
     return m.group(1) if m else None
 
 
-def produce_path_proofs(candidate: Any) -> dict[str, Any]:
+def produce_path_proofs(candidate: Any, *, graph_db: Any = None) -> dict[str, Any]:
     from .gates import _allowlist_guard_dominates, _call_arguments, _literal_allowlist_values
     out: dict[str, Any] = {}
     snippet = candidate.snippet or candidate.sink_node or ""
@@ -160,7 +237,7 @@ def produce_path_proofs(candidate: Any) -> dict[str, Any]:
     combined = (candidate.context or "") + "\n" + snippet
     contained = _realpath_containment(candidate, sink_var)
     if contained:
-        out["path_containment_proof"] = {
+        proof = {
             "provenance": PROVENANCE,
             "sink_argument": sink_var,
             "canonicalized": True,
@@ -172,6 +249,8 @@ def produce_path_proofs(candidate: Any) -> dict[str, Any]:
             "citations_verified": True,
             "cited_locations_exist": True,
         }
+        proof.update(_proof_meta(candidate, note=f"path containment for {sink_var}", graph_db=graph_db))
+        out["path_containment_proof"] = proof
     allow_ok = False
     for m in re.finditer(r"in_array\s*\(", combined):
         args = _call_arguments(combined[m.start():], r"in_array")
@@ -180,7 +259,7 @@ def produce_path_proofs(candidate: Any) -> dict[str, Any]:
                 allow_ok = True
                 break
     if allow_ok and contained and _allowlist_guard_dominates(candidate):
-        out["path_allowlist_proof"] = {
+        proof = {
             "provenance": PROVENANCE,
             "same_value_proven": True,
             "literal_allowlist_verified": True,
@@ -193,6 +272,8 @@ def produce_path_proofs(candidate: Any) -> dict[str, Any]:
             "cited_locations_exist": True,
             "sink_argument": sink_var,
         }
+        proof.update(_proof_meta(candidate, note=f"path allowlist for {sink_var}", graph_db=graph_db))
+        out["path_allowlist_proof"] = proof
     return out
 
 
@@ -201,7 +282,7 @@ _READER_ASSIGN_RE = re.compile(r"(\$[A-Za-z_]\w*)\s*=\s*(?:get_option|get_site_o
 _REQUEST_RE = re.compile(r"(\$_GET|\$_POST|\$_REQUEST|\$_COOKIE|\$_SERVER|\$_FILES|php://input|get_param\s*\(|WP_REST_Request)", re.IGNORECASE)
 
 
-def produce_storage_provenance(candidate: Any, workspace: Path | None) -> dict[str, Any] | None:
+def produce_storage_provenance(candidate: Any, workspace: Path | None, *, graph_db: Any = None) -> dict[str, Any] | None:
     from .gates import _call_arguments
     snippet = candidate.snippet or ""
     if not re.search(r"\bunserialize\s*\(", snippet):
@@ -243,7 +324,7 @@ def produce_storage_provenance(candidate: Any, workspace: Path | None) -> dict[s
                 return None
     if writers == 0:
         return None
-    return {
+    proof = {
         "provenance": PROVENANCE,
         "sink_argument": sink_argument,
         "verified": True,
@@ -257,9 +338,11 @@ def produce_storage_provenance(candidate: Any, workspace: Path | None) -> dict[s
         "storage_key": key,
         "writers_checked": writers,
     }
+    proof.update(_proof_meta(candidate, note=f"storage provenance for key {key}", graph_db=graph_db))
+    return proof
 
 
-def produce_sanitizer_proof(candidate: Any) -> dict[str, Any] | None:
+def produce_sanitizer_proof(candidate: Any, *, graph_db: Any = None) -> dict[str, Any] | None:
     from .gates import SANITIZER_EVIDENCE, _call_arguments, _context_assignments, get_sanitizer_evidence
     class_id = (candidate.class_id or "").lower()
     vuln = ("sql" if class_id in {"sql_injection", "sqli"}
@@ -291,7 +374,7 @@ def produce_sanitizer_proof(candidate: Any) -> dict[str, Any] | None:
             continue
         if sanitizer + "(" not in snippet:
             continue
-        return {
+        proof = {
             "provenance": PROVENANCE,
             "status": "clears",
             "vulnerability_type": vuln,
@@ -304,10 +387,17 @@ def produce_sanitizer_proof(candidate: Any) -> dict[str, Any] | None:
             "citations_verified": True,
             "cited_locations_exist": True,
         }
+        proof.update(_proof_meta(candidate, note=f"sanitizer {sanitizer} clears {vuln}", graph_db=graph_db))
+        return proof
     return None
 
 
-def attach_proof_planes(candidate: Any, *, workspace: Path | None = None) -> list[str]:
+def attach_proof_planes(
+    candidate: Any,
+    *,
+    workspace: Path | None = None,
+    graph_db: Any = None,
+) -> list[str]:
     attached: list[str] = []
     md = candidate.metadata
 
@@ -317,24 +407,24 @@ def attach_proof_planes(candidate: Any, *, workspace: Path | None = None) -> lis
             attached.append(name)
 
     try:
-        _put("attacker_role_evidence", produce_attacker_role_evidence(candidate))
+        _put("attacker_role_evidence", produce_attacker_role_evidence(candidate, graph_db=graph_db))
     except Exception:
         pass
     try:
-        _put("verified_object_guard", produce_verified_object_guard(candidate))
+        _put("verified_object_guard", produce_verified_object_guard(candidate, graph_db=graph_db))
     except Exception:
         pass
     try:
-        for name, proof in produce_path_proofs(candidate).items():
+        for name, proof in produce_path_proofs(candidate, graph_db=graph_db).items():
             _put(name, proof)
     except Exception:
         pass
     try:
-        _put("storage_provenance", produce_storage_provenance(candidate, workspace))
+        _put("storage_provenance", produce_storage_provenance(candidate, workspace, graph_db=graph_db))
     except Exception:
         pass
     try:
-        _put("sanitizer_proof", produce_sanitizer_proof(candidate))
+        _put("sanitizer_proof", produce_sanitizer_proof(candidate, graph_db=graph_db))
     except Exception:
         pass
     return attached

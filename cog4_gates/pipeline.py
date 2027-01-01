@@ -1121,10 +1121,17 @@ def run_cog4_pipeline(
         # G2/G3/G4/G5/G8/G9 consume before gates run. Sink-bound and
         # fail-closed; see proof_producers.py.
         proof_plane_attached = 0
+        graph_db_for_proofs = None
+        try:
+            if graph_db_path is not None and Path(graph_db_path).is_file():
+                from cog3_graph.db import CodeGraphDB as _CodeGraphDB
+                graph_db_for_proofs = _CodeGraphDB.open_readonly(Path(graph_db_path))
+        except Exception:  # noqa: BLE001 - graph corroboration is optional
+            graph_db_for_proofs = None
         try:
             from .proof_producers import attach_proof_planes as _attach_planes
             for cand in open_candidates:
-                proof_plane_attached += len(_attach_planes(cand, workspace=workspace))
+                proof_plane_attached += len(_attach_planes(cand, workspace=workspace, graph_db=graph_db_for_proofs))
             if proof_plane_attached:
                 for cand in open_candidates:
                     conn.execute(
@@ -1134,6 +1141,12 @@ def run_cog4_pipeline(
                 conn.commit()
         except Exception:  # noqa: BLE001 - producers must never break the kill path
             proof_plane_attached = 0
+        finally:
+            try:
+                if graph_db_for_proofs is not None:
+                    graph_db_for_proofs.close()
+            except Exception:
+                pass
 
         # S3: taint-map trie + escaping-state kill path (item 2 policy plane).
         # Proofs are built by walking Cog3 graph facts (and the guard-prover
