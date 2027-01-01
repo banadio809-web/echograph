@@ -4,6 +4,11 @@ The `wp-audit-harness` now supports **customizable scan modes** — presets that
 override engine selection, eligible vulnerability classes, Cog 3 hook types,
 token budget, and context lines for different audit use cases.
 
+> **Source of truth:** The mode table is generated from code by
+> `scripts/generate_docs.py` into `docs/generated/scan_modes.md`.
+> Run `python scripts/generate_docs.py` after changing `wp_audit_harness/scan_modes.py`,
+> and `tests/test_docs_drift.py` will fail on drift.
+
 ## Available Scan Modes
 
 | Mode | Stops After | Engines | Best For |

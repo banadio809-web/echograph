@@ -1,6 +1,7 @@
 # EchoGraph Ticket-lesson gap review
 
 Source: 196 tickets across plans 1–20 (WAH-xxxx set).
+Last refreshed: 2027-01-01 (Phase 3 remediation pass).
 
 ## Cross-cutting lessons we must enforce everywhere
 
@@ -17,6 +18,22 @@ Source: 196 tickets across plans 1–20 (WAH-xxxx set).
 11. **Nested key semantics** — PHP key casting rules (`"1"→1`, `"01"` stays string), merge overwrite/renumbering, destructuring, append.
 12. **Interprocedural summaries** — helper, wrapper, filter, and method summaries must be bounded, memoized, and cycle-safe.
 13. **Output hygiene** — never store host paths or credentials in artifacts; strip paths from stderr excerpts.
+
+## Remediation status (Phase 1–3)
+
+- **Phase 1 (done):** Cog1 slug/latest-version check is no longer tautological; `--expected-version` pins slug downloads and fails closed when unavailable (local source validation-only). Cog2 emits `role_mask` and `_max_role_label` is uncapped (author/editor/admin/unfiltered_html visible). Cog6 adapter maps ownership routes (`ROUTE_HACKERONE`/`ROUTE_OWN_PROGRAM`) to their programs with `in_scope_flag=True`; Cog5 no longer parks ownership routes on NONE sentinel. Cog3 full reindex purges missing-file rows regardless of `incremental`; fallback parser emits `includes: []` + `degraded: true`; receipt schema includes degraded/fallback fields.
+- **Phase 2 (done):** Cog7/EchoSpider/runtime_lab isolated behind `cog7_seven/pipeline_integration.py`; core pipeline (Cogs 1–6) does not import Cog7 at module level and ends at Cog6. Lab confirmation is an explicit external input per `docs/remediation/LAB_CONFIRMATION_CONTRACT.md`.
+- **Phase 3 (done):** Gate names, exit codes, receipt schema fields, policy constants, and scan modes are generated from code by `scripts/generate_docs.py` into `docs/generated/`. `tests/test_docs_drift.py` fails on doc/code drift. This document refreshed.
+
+## Generated source-of-truth docs
+
+Do not hand-edit the following; regenerate with `python scripts/generate_docs.py`:
+
+- `docs/generated/cog4_gates.md` — Cog4 gate pipeline (G0–G10 + G2a/G3T), from `cog4_gates/gates.py`
+- `docs/generated/exit_codes.md` — CLI exit codes, from `wp_audit_harness/__main__.py`
+- `docs/generated/receipt_schemas.md` — receipt/schema required fields, from `schema/*.schema.json` + `cog4_gates/gate_receipt.schema.json`
+- `docs/generated/policy_constants.md` — Wordfence Dec-Jan policy constants, from `cog4_gates/gates.py`
+- `docs/generated/scan_modes.md` — scan mode presets, from `wp_audit_harness/scan_modes.py`
 
 ## Plan-by-plan status vs current EchoGraph
 

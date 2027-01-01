@@ -1,4 +1,4 @@
-"""Eight receipt-backed deterministic kill gates (G1–G8).
+"""Thirteen receipt-backed deterministic kill gates (G0–G10, plus G2a and G3T).
 
 Strictly defensive static-analysis false-positive elimination.
 Each gate inspects a normalized CandidatePath (and optional source context)
@@ -91,7 +91,7 @@ def set_wordfence_decjan_mode(enabled: bool) -> None:
     """Enable or disable the Dec 15 - Jan 15 high-threat window scope filter.
 
     When enabled, G0 auto-kills any candidate whose class_id is not one of
-    the six Wordfence Standard accepted classes (fail-closed).
+    the seven Wordfence Standard accepted classes (fail-closed).
     """
     global WORDFENCE_DECJAN_MODE
     WORDFENCE_DECJAN_MODE = bool(enabled)
@@ -2256,7 +2256,7 @@ def evaluate_all_gates(
     *,
     wordfence_decjan_mode: bool = False,
 ) -> GateDecision:
-    """Run G0—G9 in deterministic order; return the first kill decision or KEEP OPEN.
+    """Run G0—G10 in deterministic order; return the first kill decision or KEEP OPEN.
 
     When ``wordfence_decjan_mode`` is True, G0 first enforces the Dec 15 -
     Jan 15 Wordfence Standard high-threat scope (seven accepted classes only).
