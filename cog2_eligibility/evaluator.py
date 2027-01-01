@@ -244,7 +244,7 @@ def _max_role_label(roles: set[str]) -> str:
     for r in roles:
         if r in ROLE_ORDER:
             idx = ROLE_ORDER.index(r)
-            if idx <= ROLE_ORDER.index("contributor") and idx > best_idx:
+            if idx > best_idx:
                 best_idx = idx
                 best_role = r.upper()
     return best_role
@@ -433,6 +433,7 @@ def evaluate_plugin(
             decision="ROUTE_HACKERONE",
             eligible_classes=(),
             max_attacker_role="NONE",
+            role_mask={},
             install_risk_flag="NONE",
             policy_version=bundle.policy_version,
             mvdp_status=mvdp_status,
@@ -450,6 +451,7 @@ def evaluate_plugin(
             decision="ROUTE_OWN_PROGRAM",
             eligible_classes=(),
             max_attacker_role="NONE",
+            role_mask={},
             install_risk_flag="NONE",
             policy_version=bundle.policy_version,
             mvdp_status=mvdp_status,
@@ -543,14 +545,18 @@ def evaluate_plugin(
     )
     reasons.extend(risk_reasons)
 
+    max_role_label = _max_role_label(allowed_roles) if allowed_roles else "NONE"
+    role_mask = {cls: max_role_label for cls in eligible_classes}
+
     if eligible_classes and allowed_roles:
         decision = "AUDIT"
-        max_role = _max_role_label(allowed_roles)
+        max_role = max_role_label
     else:
         _unknown = _routing_unknown_reason(manifest, mvdp_status)
         if _unknown:
             decision = "REVIEW"
             max_role = "NONE"
+            role_mask = {}
             reasons.append(_unknown)
             reasons.append(
                 "PHASE_A_REVIEW: no route established and routing evidence "
@@ -559,6 +565,7 @@ def evaluate_plugin(
         else:
             decision = "PARK"
             max_role = "NONE"
+            role_mask = {}
             reasons.append(
                 "PHASE_A_PARK: no eligible program/tier can accept any class for this plugin."
             )
@@ -568,6 +575,7 @@ def evaluate_plugin(
         decision=decision,
         eligible_classes=tuple(sorted(eligible_classes)),
         max_attacker_role=max_role,
+        role_mask=role_mask,
         install_risk_flag=install_risk_flag,
         policy_version=bundle.policy_version,
         mvdp_status=mvdp_status,
@@ -628,8 +636,9 @@ def evaluate_finding(
             decision="ROUTE_HACKERONE",
             eligible_classes=(vuln_class,),
             max_attacker_role=attacker_role.upper()
-            if attacker_role in ("unauth", "subscriber", "customer", "contributor")
+            if attacker_role in ROLE_ORDER
             else "NONE",
+            role_mask={},
             install_risk_flag="NONE",
             policy_version=bundle.policy_version,
             mvdp_status=mvdp_status,
@@ -646,8 +655,9 @@ def evaluate_finding(
             decision="ROUTE_OWN_PROGRAM",
             eligible_classes=(vuln_class,),
             max_attacker_role=attacker_role.upper()
-            if attacker_role in ("unauth", "subscriber", "customer", "contributor")
+            if attacker_role in ROLE_ORDER
             else "NONE",
+            role_mask={},
             install_risk_flag="NONE",
             policy_version=bundle.policy_version,
             mvdp_status=mvdp_status,
@@ -665,6 +675,7 @@ def evaluate_finding(
             decision="PARK",
             eligible_classes=(),
             max_attacker_role="NONE",
+            role_mask={},
             install_risk_flag="NONE",
             policy_version=bundle.policy_version,
             mvdp_status=mvdp_status,
@@ -682,6 +693,7 @@ def evaluate_finding(
             decision="PARK",
             eligible_classes=(),
             max_attacker_role="NONE",
+            role_mask={},
             install_risk_flag="NONE",
             policy_version=bundle.policy_version,
             mvdp_status=mvdp_status,
@@ -723,6 +735,7 @@ def evaluate_finding(
                 decision="ROUTE_PATCHSTACK",
                 eligible_classes=(vuln_class,),
                 max_attacker_role=attacker_role.upper(),
+                role_mask={},
                 install_risk_flag="NONE",
                 policy_version=bundle.policy_version,
                 mvdp_status=mvdp_status,
@@ -751,6 +764,7 @@ def evaluate_finding(
             decision="REVIEW" if _contrib_unknown else "PARK",
             eligible_classes=(),
             max_attacker_role="NONE",
+            role_mask={},
             install_risk_flag="NONE",
             policy_version=bundle.policy_version,
             mvdp_status=mvdp_status,
@@ -787,6 +801,7 @@ def evaluate_finding(
             decision="PARK",
             eligible_classes=(),
             max_attacker_role="NONE",
+            role_mask={},
             install_risk_flag="NONE",
             policy_version=bundle.policy_version,
             mvdp_status=mvdp_status,
@@ -829,6 +844,7 @@ def evaluate_finding(
                 decision="ROUTE_WORDFENCE",
                 eligible_classes=(vuln_class,),
                 max_attacker_role=attacker_role.upper(),
+                role_mask={},
                 install_risk_flag=install_risk_flag,
                 policy_version=bundle.policy_version,
                 mvdp_status=mvdp_status,
@@ -918,6 +934,7 @@ def evaluate_finding(
             decision="ROUTE_PATCHSTACK",
             eligible_classes=(vuln_class,),
             max_attacker_role=attacker_role.upper(),
+            role_mask={},
             install_risk_flag=install_risk_flag,
             policy_version=bundle.policy_version,
             mvdp_status=mvdp_status,
@@ -937,6 +954,7 @@ def evaluate_finding(
             decision="ROUTE_PATCHSTACK",
             eligible_classes=(vuln_class,),
             max_attacker_role=attacker_role.upper(),
+            role_mask={},
             install_risk_flag=install_risk_flag,
             policy_version=bundle.policy_version,
             mvdp_status=mvdp_status,
@@ -968,6 +986,7 @@ def evaluate_finding(
         decision=_decision_b,
         eligible_classes=(),
         max_attacker_role="NONE",
+        role_mask={},
         install_risk_flag=install_risk_flag,
         policy_version=bundle.policy_version,
         mvdp_status=mvdp_status,

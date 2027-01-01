@@ -22,7 +22,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--expected-version",
         dest="expected_version",
-        help="Strict version lock (required to match plugin header Version:).",
+        help=(
+            "Version lock. With --slug and online access, pins the download to this exact "
+            "WP.org version (fails if that version is unavailable). With --zip/--dir, "
+            "validates the plugin header Version: only (validation-only; no download)."
+        ),
     )
     parser.add_argument(
         "--out",

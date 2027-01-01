@@ -1071,9 +1071,8 @@ class Cog3Indexer:
                 and count > 0
             }
             quarantined_hashes = {digest for digest, count in crash_counts.items() if count >= 2}
-            if incremental:
-                removed = db.purge_missing_files(set(included_files))
-                result.files_removed = len(removed)
+            removed = db.purge_missing_files(set(included_files))
+            result.files_removed = len(removed)
 
             # Pass 1: parse changed files concurrently; SQLite mutations remain on this thread.
             parsed_changed: List[Tuple[int, str, Dict[str, Any]]] = []

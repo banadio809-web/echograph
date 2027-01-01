@@ -130,7 +130,17 @@ def _copy_source_dir_safely(src: Path, dst: Path) -> None:
 
 
 def run_intake(req: IntakeRequest) -> IntakeResult:
-    """Execute Cog 1 fail-closed: fetch/ingest -> extract -> canonicalize -> filter -> lock RO."""
+    """Execute Cog 1 fail-closed: fetch/ingest -> extract -> canonicalize -> filter -> lock RO.
+
+    ``--expected-version`` semantics are mode-dependent:
+
+    - Slug + online: pins the download to that specific WP.org version. The
+      version must be published; missing versions fail closed rather than
+      falling back to latest. The manifest's latest-version check compares the
+      pinned artifact against a separate latest lookup.
+    - Local zip/dir: validation-only. The archive header Version: must equal
+      the expected value; no download or version selection occurs.
+    """
     sources_given = sum(x is not None for x in (req.zip_path, req.source_dir))
     if sources_given > 1:
         raise Cog1Error("Provide at most one of zip_path or source_dir", code="ERR_INVALID_INPUT")
@@ -140,17 +150,38 @@ def run_intake(req: IntakeRequest) -> IntakeResult:
         raise Cog1Error("Offline mode requires --zip or --dir", code="ERR_INVALID_INPUT")
 
     metadata: PluginMetadata | None = None
+    latest_metadata: PluginMetadata | None = None
+    latest_lookup_error: Exception | None = None
     zip_sha256: str | None = None
     warnings: list[str] = []
     source_url: str | None = None
     source_kind = "directory"
+    slug_source = req.slug is not None and req.zip_path is None and req.source_dir is None
 
     with temp_workspace(prefix="cog1_stage_") as staging_dir:
         staged_zip: Path | None = None
 
-        if req.slug and not req.offline:
-            metadata = fetch_plugin_metadata(req.slug, timeout=req.timeout)
-            expected_version = req.expected_version or metadata.version
+        if slug_source and not req.offline:
+            if req.expected_version is not None:
+                # Pin the download to this exact published version. If it is
+                # unavailable, fetch_plugin_metadata raises and we fail closed
+                # instead of silently substituting latest.
+                metadata = fetch_plugin_metadata(
+                    req.slug,
+                    version=req.expected_version,
+                    timeout=req.timeout,
+                )
+            else:
+                metadata = fetch_plugin_metadata(req.slug, timeout=req.timeout)
+            try:
+                # Separate lookup so the latest check is not fed the same
+                # metadata object used to select the download. Skip it when
+                # an explicit latest override already supplies the comparison.
+                if req.latest_version_override is None:
+                    latest_metadata = fetch_plugin_metadata(req.slug, timeout=req.timeout)
+            except Exception as exc:
+                latest_lookup_error = exc
+            expected_version = metadata.version
         else:
             expected_version = req.expected_version
 
@@ -251,10 +282,22 @@ def run_intake(req: IntakeRequest) -> IntakeResult:
                 override_version=req.latest_version_override,
             )
         elif metadata is not None:
-            latest_check = check_latest_version(
-                canonical_slug, resolved_version,
-                override_version=metadata.version,
-            )
+            if latest_metadata is not None:
+                def _latest_fetcher(_slug: str, _timeout: int) -> str:
+                    assert latest_metadata is not None
+                    return latest_metadata.version
+
+                latest_check = check_latest_version(
+                    canonical_slug, resolved_version, fetcher=_latest_fetcher,
+                )
+            else:
+                def _failed_latest_fetcher(_slug: str, _timeout: int) -> str:
+                    assert latest_lookup_error is not None
+                    raise latest_lookup_error
+
+                latest_check = check_latest_version(
+                    canonical_slug, resolved_version, fetcher=_failed_latest_fetcher,
+                )
         elif req.offline:
             latest_check = {
                 "status": "unknown",
@@ -272,6 +315,22 @@ def run_intake(req: IntakeRequest) -> IntakeResult:
             warnings.append(
                 f"Plugin {canonical_slug} {resolved_version} is outdated; "
                 f"latest is {latest_check.get('latest_version')}."
+            )
+        if (
+            slug_source
+            and not req.offline
+            and req.expected_version is not None
+            and metadata is not None
+            and metadata.version != req.expected_version
+        ):
+            warnings.append(
+                f"Requested expected version {req.expected_version!r} resolved to "
+                f"WP.org version {metadata.version!r}."
+            )
+        if req.expected_version is not None and not (slug_source and not req.offline):
+            warnings.append(
+                "expected_version is validation-only for this local source; "
+                "the plugin header Version: was checked but no version was downloaded or pinned."
             )
 
         manifest = build_manifest(

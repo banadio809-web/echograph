@@ -100,6 +100,9 @@ runtime_lab = ["tests/*.py"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests", "php_worker/tests", "runtime_lab/tests"]
+markers = [
+    "plan_04_new: tests added in plan 04",
+]
 
 [tool.ruff]
 line-length = 120

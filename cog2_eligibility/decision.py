@@ -26,7 +26,18 @@ VALID_DECISIONS = frozenset(
     }
 )
 VALID_ROLES = frozenset(
-    {"NONE", "UNAUTH", "SUBSCRIBER", "CUSTOMER", "CONTRIBUTOR"}
+    {
+        "NONE",
+        "UNAUTH",
+        "SUBSCRIBER",
+        "CUSTOMER",
+        "CONTRIBUTOR",
+        "AUTHOR",
+        "EDITOR",
+        "SHOP_MANAGER",
+        "ADMINISTRATOR",
+        "UNFILTERED_HTML",
+    }
 )
 VALID_INSTALL_RISK_FLAGS = frozenset({"NONE", "INSTALL-ELIGIBILITY-RISK"})
 VALID_MVDP_STATUSES = frozenset(
@@ -41,6 +52,7 @@ REQUIRED_KEYS = (
     "decision",
     "eligible_classes",
     "max_attacker_role",
+    "role_mask",
     "install_risk_flag",
     "policy_version",
     "mvdp_status",
@@ -133,6 +145,7 @@ class EligibilityDecision:
     decision: str
     eligible_classes: tuple[str, ...]
     max_attacker_role: str
+    role_mask: dict[str, str]
     install_risk_flag: str
     policy_version: str
     mvdp_status: str
@@ -149,6 +162,7 @@ class EligibilityDecision:
             "decision": self.decision,
             "eligible_classes": list(self.eligible_classes),
             "max_attacker_role": self.max_attacker_role,
+            "role_mask": dict(self.role_mask),
             "install_risk_flag": self.install_risk_flag,
             "policy_version": self.policy_version,
             "mvdp_status": self.mvdp_status,

@@ -39,6 +39,7 @@ def routed_decision(decision="ROUTE_PATCHSTACK", policy_version="policy-1"):
         eligible_classes=("unauthorized_state_write",)
         if decision != "PARK" else (),
         max_attacker_role="UNAUTH" if decision != "PARK" else "NONE",
+        role_mask={},
         install_risk_flag="NONE",
         policy_version=policy_version,
         mvdp_status="UNLISTED",

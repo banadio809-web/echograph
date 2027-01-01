@@ -166,6 +166,8 @@ class PipelineConfig:
     latest_version_timeout: int = 15
     # Optional EchoSpider browser exploration streamline. Disabled by default.
     echospider_enable: bool = False
+    # Cog7 dynamic feedback into Cog5 survivors (opt-in; core pipeline ends at Cog6).
+    cog7_dynamic_feedback: bool = False
     echospider_wp_root: Path | None = None
     unified: bool = False
     echospider_base_url: str = "http://localhost:8089"

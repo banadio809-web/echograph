@@ -850,4 +850,5 @@ def parse_php_file_fallback(file_path: str, code: str, *, source_bytes: bytes | 
         "hooks": hooks,
         "calls": calls,
         "superglobals": superglobals,
+        "includes": [],
     }

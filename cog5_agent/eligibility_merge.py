@@ -28,8 +28,13 @@ _DECISION_PROGRAMS: dict[str, tuple[str, ...]] = {
     "AUDIT": ("wordfence", "patchstack"),
     "ROUTE_WORDFENCE": ("wordfence",),
     "ROUTE_PATCHSTACK": ("patchstack",),
-    "ROUTE_OWN_PROGRAM": (),
-    "ROUTE_HACKERONE": (),
+    # Cog 2 ownership routes are first-class programs.  They are not
+    # "away from Wordfence/Patchstack": the route itself is the in-scope
+    # program claim, so Cog5 must not PARK them.  Names match
+    # cog6_export/scope_engine/router.py ("automattic_hackerone") and
+    # policies/own-bounty.json program_type ("own_public_bounty").
+    "ROUTE_OWN_PROGRAM": ("own_public_bounty",),
+    "ROUTE_HACKERONE": ("automattic_hackerone",),
     "PARK": (),
     # REVIEW is a recognized no-claim decision (Cog2 could not route:
     # installs/mVDP evidence unknown). It is NOT "unrecognized" -- the
@@ -38,6 +43,8 @@ _DECISION_PROGRAMS: dict[str, tuple[str, ...]] = {
     # packaging time.
     "REVIEW": (),
 }
+
+_OWNERSHIP_ROUTES = frozenset({"ROUTE_HACKERONE", "ROUTE_OWN_PROGRAM"})
 
 _ROLE_ALIASES = {
     "unauth": "unauthenticated",
@@ -189,7 +196,19 @@ def merge_eligibility(
                 )
         max_role = normalize_role(eligibility.get("max_attacker_role"))
         mvdp_status = str(eligibility.get("mvdp_status", "")).strip().upper()
-        if max_role is not None and role_rank(max_role) is not None:
+        # Cog 2 uses "NONE" as a sentinel (no per-finding ceiling), not a
+        # WordPress role.  Cog5 must not PARK an ownership route on that
+        # sentinel: the route itself is the in-scope program claim.  A
+        # real role ceiling on an ownership route still applies.
+        raw_max_role = str(eligibility.get("max_attacker_role") or "").strip()
+        skip_role_ceiling = (
+            decision in _OWNERSHIP_ROUTES and raw_max_role.upper() in {"", "NONE"}
+        )
+        if (
+            max_role is not None
+            and role_rank(max_role) is not None
+            and not skip_role_ceiling
+        ):
             if ROLE_RANK[min_role] > ROLE_RANK[max_role]:
                 return MergedEligibility(
                     "PARK", (), min_role,
@@ -197,7 +216,10 @@ def merge_eligibility(
                     dedupe_status or "NOT_CHECKED", decision,
                 )
         # Contributor is Patchstack-mVDP-only, never Wordfence.
-        if min_role == "contributor":
+        # Ownership routes are not Wordfence/Patchstack routing decisions,
+        # so their own program (HackerOne / plugin bounty) is not subject
+        # to the Patchstack mVDP-only Contributor filter.
+        if min_role == "contributor" and decision not in _OWNERSHIP_ROUTES:
             if mvdp_status != "LISTED":
                 return MergedEligibility(
                     "PARK", (), min_role,

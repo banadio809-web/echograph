@@ -735,16 +735,29 @@ def adapt_eligibility_for_cog6(
     """Pure key-rename: Cog 2 decision dict -> Cog 6 EligibilityDecision.
 
     The program/exclusion mapping below is the *only* judgement left
-    here (decision -> programs). The canonical eligibility verdict at
-    packaging time is cog6 gate.evaluate_scope (see cog6_export/__main__.py
-    gate-first packaging); this dict is the legacy fallback + Cog5
-    adapter input only.
+    here (decision -> programs).  Cog 2's ownership routes are first
+    class: ROUTE_HACKERONE (Automattic components) and ROUTE_OWN_PROGRAM
+    (plugins with their own public bounty) are in scope for their own
+    programs, not out-of-scope and not Wordfence/Patchstack.  Mapping
+    them to an empty program list here would silently drop a valid
+    ownership route, so they carry an explicit program and
+    ``in_scope_flag=True``.
+
+    The canonical eligibility verdict at packaging time is
+    cog6 gate.evaluate_scope (see cog6_export/__main__.py gate-first
+    packaging); this dict is the legacy fallback + Cog5 adapter input
+    only.
     """
-    decision = str(decision_payload.get("decision", "PARK"))
+    decision = str(decision_payload.get("decision", "PARK")).strip().upper()
     _PROG_MAP = {
         "AUDIT": (["wordfence", "patchstack"], True),
         "ROUTE_WORDFENCE": (["wordfence"], True),
         "ROUTE_PATCHSTACK": (["patchstack"], True),
+        # Cog 2 ownership routes are first-class programs.  Names match
+        # cog6_export/scope_engine/router.py ("automattic_hackerone") and
+        # policies/own-bounty.json program_type ("own_public_bounty").
+        "ROUTE_HACKERONE": (["automattic_hackerone"], True),
+        "ROUTE_OWN_PROGRAM": (["own_public_bounty"], True),
     }
     eligible_programs, in_scope_flag = _PROG_MAP.get(decision, ([], False))
 
@@ -757,11 +770,13 @@ def adapt_eligibility_for_cog6(
             exclusion_reason = f"Routed as {decision}"
 
     adapted = dict(decision_payload)
-    adapted.setdefault("eligible_programs", eligible_programs)
-    adapted.setdefault("in_scope_flag", in_scope_flag)
-    adapted.setdefault("version_bounds", "")
-    adapted.setdefault("exclusion_reason", exclusion_reason)
-    adapted.setdefault("policy_snapshot_at", as_of or _utc_now_iso())
+    adapted["eligible_programs"] = list(eligible_programs)
+    adapted["in_scope_flag"] = bool(in_scope_flag)
+    adapted["version_bounds"] = str(decision_payload.get("version_bounds") or "")
+    adapted["exclusion_reason"] = exclusion_reason
+    adapted["policy_snapshot_at"] = (
+        decision_payload.get("policy_snapshot_at") or as_of or _utc_now_iso()
+    )
     return adapted
 
 

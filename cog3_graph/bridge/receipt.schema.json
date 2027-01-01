@@ -17,6 +17,8 @@
     "path": {"type": "string", "maxLength": 1024},
     "source_sha256": {"type": "string", "pattern": "^(?:[a-f0-9]{64})?$"},
     "status": {"enum": ["ok", "partial", "error", "fallback", "unavailable", "skipped_content", "quarantined"]},
+    "degraded": {"type": "boolean"},
+    "fallback_parser": {"type": ["string", "null"]},
     "error_code": {"type": ["string", "null"]},
     "attempts": {"type": "integer", "minimum": 1},
     "exit_status": {"type": ["integer", "null"]},

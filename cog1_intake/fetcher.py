@@ -20,6 +20,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
+from .canonicalizer import normalize_version
 from .errors import FetchError, InvalidSlugError, UnsafeArchiveError
 
 WP_ORG_API_URL = "https://api.wordpress.org/plugins/info/1.2/"
@@ -63,26 +64,79 @@ def _validate_api_slug(slug: str) -> str:
     return normalized
 
 
+_VERSION_PARTS_RE = re.compile(r"^\d+(?:\.\d+){0,5}$")
+
+
+def _numeric_version_key(value: str) -> tuple[int, ...] | None:
+    cleaned = normalize_version(value)
+    if not _VERSION_PARTS_RE.fullmatch(cleaned):
+        return None
+    return tuple(int(part) for part in cleaned.split("."))
+
+
+def _same_numeric_version(left: str, right: str) -> bool:
+    left_key = _numeric_version_key(left)
+    right_key = _numeric_version_key(right)
+    if left_key is None or right_key is None:
+        return False
+    width = max(len(left_key), len(right_key))
+    left_key += (0,) * (width - len(left_key))
+    right_key += (0,) * (width - len(right_key))
+    return left_key == right_key
+
+
+def _lookup_available_version(
+    versions: dict[str, str], requested: str
+) -> str | None:
+    """Find the WP.org version key for a requested version.
+
+    Accepts the exact key, a normalized key, and numerically equivalent
+    spellings (e.g. "1.6" vs "1.6.0"). Returns the canonical WP.org key so
+    the download link and header lock use the version actually published.
+    """
+    if requested in versions:
+        return requested
+    normalized = normalize_version(requested)
+    if normalized in versions:
+        return normalized
+    for key in versions:
+        if _same_numeric_version(key, requested):
+            return key
+    return None
+
+
 def fetch_plugin_metadata(
     slug: str,
     *,
     timeout: int = DEFAULT_TIMEOUT_SECONDS,
     api_url: str = WP_ORG_API_URL,
+    version: str | None = None,
 ) -> PluginMetadata:
-    """Fetch official plugin metadata from WordPress.org Plugin Info 1.2 API."""
+    """Fetch official plugin metadata from WordPress.org Plugin Info 1.2 API.
+
+    When ``version`` is given, the API's ``versions`` map is requested and the
+    download link for that exact published version is returned. The response's
+    top-level ``version`` is always the latest version; it is not used when a
+    specific version is pinned.
+    """
     clean_slug = _validate_api_slug(slug)
+    fields = {
+        "active_installs": "1",
+        "last_updated": "1",
+        "download_link": "1",
+        "sections": "0",
+        "reviews": "0",
+        "contributors": "0",
+        "banners": "0",
+        "icons": "0",
+    }
+    if version is not None:
+        fields["versions"] = "1"
     params = urllib.parse.urlencode(
         {
             "action": "plugin_information",
             "request[slug]": clean_slug,
-            "request[fields][active_installs]": "1",
-            "request[fields][last_updated]": "1",
-            "request[fields][download_link]": "1",
-            "request[fields][sections]": "0",
-            "request[fields][reviews]": "0",
-            "request[fields][contributors]": "0",
-            "request[fields][banners]": "0",
-            "request[fields][icons]": "0",
+            **{f"request[fields][{key}]": value for key, value in fields.items()},
         }
     )
     url = f"{api_url}?{params}"
@@ -107,22 +161,46 @@ def fetch_plugin_metadata(
         err_msg = payload.get("error") if isinstance(payload, dict) else "unexpected payload"
         raise FetchError(f"Plugin {clean_slug!r} not available on WP.org: {err_msg}")
 
-    version = str(payload.get("version") or "").strip()
-    if not version:
+    latest_version = str(payload.get("version") or "").strip()
+    if not latest_version:
         raise FetchError(f"WP.org API response missing version for slug {clean_slug!r}")
+
+    if version is None:
+        pinned_version = latest_version
+        download_link = payload.get("download_link")
+    else:
+        versions = payload.get("versions")
+        if not isinstance(versions, dict) or not versions:
+            raise FetchError(
+                f"WP.org API did not return available versions for slug {clean_slug!r}"
+            )
+        pinned_version = _lookup_available_version(versions, version)
+        if pinned_version is None:
+            preview = ", ".join(sorted(versions)[:10])
+            more = "" if len(versions) <= 10 else f", ... ({len(versions)} total)"
+            raise FetchError(
+                f"Version {version!r} for plugin {clean_slug!r} is not available on WP.org "
+                f"(available examples: {preview}{more})"
+            )
+        download_link = versions.get(pinned_version)
+
+    if not download_link:
+        suffix = f" version {pinned_version!r}" if version is not None else ""
+        raise FetchError(
+            f"WP.org API response missing download_link for plugin {clean_slug!r}{suffix}"
+        )
 
     raw_installs = payload.get("active_installs")
     active_installs: int | None = int(raw_installs) if isinstance(raw_installs, (int, float)) else None
     last_updated = payload.get("last_updated")
-    download_link = payload.get("download_link")
 
     return PluginMetadata(
         slug=str(payload.get("slug") or clean_slug).strip().lower(),
         name=str(payload.get("name") or clean_slug).strip(),
-        version=version,
+        version=pinned_version,
         active_installs=active_installs,
         last_updated=str(last_updated).strip() if last_updated else None,
-        download_link=str(download_link).strip() if download_link else None,
+        download_link=str(download_link).strip(),
         wp_org_listed=True,
     )
 

@@ -1155,16 +1155,19 @@ def _run_pipeline(config: PipelineConfig, storage: StorageContext) -> PipelineSu
                 cog5_result.survivor_records, triage_mode=_executed_triage_mode,
                 config_fingerprint=_fp, engine_set=_engine_set)
             # Item 6: Cog7 dynamic feedback (labels/closure) promotes/demotes
-            # Cog5 survivors before they reach Cog6. Refuted rows park in review.
-            try:
-                _kept, _demoted_review, _dyn_info = _apply_cog7_dynamic_feedback(cog5_result.survivor_records, out_dir)
-                cog5_result.survivor_records = _kept
-                cog5_result.review_records.extend(_demoted_review)
-                summary.counts["cog7_dynamic_feedback"] = _dyn_info
-                if _dyn_info.get("labels") or _dyn_info.get("closure_verifications"):
-                    _log.info("Cog7 dynamic feedback: %s", _dyn_info)
-            except Exception as _exc:  # noqa: BLE001 - feedback must not break the pipeline
-                _log.warning("Cog7 dynamic feedback skipped: %s", _exc)
+            # Cog5 survivors before they reach Cog6. Opt-in only; core pipeline ends at Cog6.
+            if getattr(config, "cog7_dynamic_feedback", False):
+                try:
+                    _kept, _demoted_review, _dyn_info = _apply_cog7_dynamic_feedback(cog5_result.survivor_records, out_dir)
+                    cog5_result.survivor_records = _kept
+                    cog5_result.review_records.extend(_demoted_review)
+                    summary.counts["cog7_dynamic_feedback"] = _dyn_info
+                    if _dyn_info.get("labels") or _dyn_info.get("closure_verifications"):
+                        _log.info("Cog7 dynamic feedback: %s", _dyn_info)
+                except Exception as _exc:  # noqa: BLE001 - feedback must not break the pipeline
+                    _log.warning("Cog7 dynamic feedback skipped: %s", _exc)
+            else:
+                summary.counts["cog7_dynamic_feedback"] = "not_requested"
             verified_records, mock_records = split_mock_survivors(cog5_result.survivor_records)
             cog5_result.survivor_records = verified_records
             cog5_result.survivors_count = len(verified_records)
