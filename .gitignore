@@ -67,3 +67,7 @@ echospider_lab/
 # Regenerable Go scanner outputs (tools/echograph-go)
 tools/echograph-go/go-summary-*.json
 tools/echograph-go/*.exe
+
+# Local DuckDB working database (binary, generated locally)
+duckdb/*.duckdb
+duckdb/*.duckdb.wal
