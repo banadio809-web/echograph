@@ -1,6 +1,20 @@
 # EchoGraph + EchoSpider System Overview
 
-Updated: 2026-12-28 (working snapshot)
+Updated: 2026-12-31 (working snapshot; absorbs the former PROJECT_OVERVIEW.md - component map below)
+
+## Component map
+
+| Stage | Package | Role |
+| --- | --- | --- |
+| Cog 1 | `cog1_intake/` | Safely extracts/canonicalizes plugin input, filters vendor/test noise, records intake history. |
+| Cog 2 | `cog2_eligibility/` | Policy-based program eligibility and scope routing. |
+| Cog 3 | `cog3_graph/` | SQLite code graph + source/AST surface indexing; WordPress stubs, optional PHP parser bridge. |
+| Cog 4 | `cog4_gates/` | Deterministic static checks and receipt-backed gates (verifiable hash chain). |
+| Cog 5 | `cog5_agent/` | Constrained disproof-first triage; mock is pattern-only, real mode fails closed on unknowns. |
+| Cog 6 | `cog6_export/` | Deduplication, SARIF/JSONL remediation output, human-reviewed packet drafts. Canonical scope verdict at packaging is `cog6_export/scope_engine/gate.py:evaluate_scope`. |
+| Cog 7 | `cog7_seven/` | Seven-theme graph, EchoSpider event joins, binding of separately supplied lab results. Closure is not proof. |
+
+Main entry point: `python -m wp_audit_harness` (plugin ZIP or directory -> stage artifacts + `pipeline_summary.json`). Other pieces: `wp_audit_harness/` (orchestrator, batch driver, MCP server), `wp_audit_harness/echograph/` (separate allowlisted-sandbox hypothesis workflow), `npm_leg/` (fail-closed npm eligibility gate), `policies/` + `schema/` (policy/validation inputs), `runtime_lab/` (opt-in disposable Docker execution door). Requires Python 3.11+; run tests with `python -m pytest -q`. Passing tests are not a security certification; static output requires human review.
 
 ## 1. Purpose
 

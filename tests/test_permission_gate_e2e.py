@@ -108,8 +108,8 @@ class PermissionGateE2ETest(unittest.TestCase):
         metas = [json.loads(c["metadata_json"] or "{}") for c in cands]
         proofs = [m.get("attacker_role_evidence") for m in metas if m]
         self.assertTrue(
-            any(p and p.get("provenance") == "cog3_graph" for p in proofs),
-            "no production-generated cog3_graph role evidence attached",
+            any(p and p.get("provenance") in {"cog3_graph", "cog4_proof_producers"} for p in proofs),
+            "no production-generated role evidence attached",
         )
         # The unguarded handler's candidate must stay open.
         self.assertTrue(open_, "unguarded candidate was cleared too")

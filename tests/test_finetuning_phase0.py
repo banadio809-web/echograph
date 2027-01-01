@@ -44,7 +44,7 @@ class ProvenanceTests(unittest.TestCase):
     def test_preflight_fails_fast_on_missing_requested_engine(self):
         with tempfile.TemporaryDirectory() as t:
             cfg = PipelineConfig(out_dir=Path(t), run_psalm=True)
-            with patch("wp_audit_harness.pipeline.shutil.which", return_value=None):
+            with patch("wp_audit_harness.pipeline_cog7_hooks.shutil.which", return_value=None):
                 self.assertEqual(missing_requested_engines(cfg), ["psalm"])
 
     def test_gold7_fixture_is_wellformed(self):

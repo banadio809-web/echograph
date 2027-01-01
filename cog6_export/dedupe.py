@@ -132,10 +132,10 @@ def load_dedupe_cache(
     from pathlib import Path
 
     if cache_path is None:
-        return None, "no dedupe cache configured (offline check impossible)"
+        return None, "no dedupe cache configured (offline check impossible); pass --wordfence-cache/--osv-cache or run online to refresh"
     path = Path(str(cache_path))
     if not path.is_file():
-        return None, f"dedupe cache missing: {path}"
+        return None, f"dedupe cache missing: {path}; refresh the feed or pass a valid cache path"
     # §7: the raw file is parsed once per (path, mtime, size); freshness
     # below is still evaluated on every call from the cached parse.
     _stat = path.stat()
@@ -189,7 +189,7 @@ def _dedupe_cache_freshness(entries, fetched_raw, *, allow_undated, max_age_hour
     if not isinstance(fetched_raw, str) or not fetched_raw.strip():
         if allow_undated:
             return entries, ""
-        return None, "dedupe cache has no fetched_at timestamp; freshness unproven"
+        return None, "dedupe cache has no fetched_at timestamp; freshness unproven (re-fetch or pass --allow-undated-dedupe-cache)"
     try:
         fetched = datetime.fromisoformat(fetched_raw.strip().replace("Z", "+00:00"))
     except ValueError:
@@ -203,7 +203,7 @@ def _dedupe_cache_freshness(entries, fetched_raw, *, allow_undated, max_age_hour
     if age_hours < -1.0:
         return None, "dedupe cache fetched_at is in the future; untrusted"
     if age_hours > max_age_hours:
-        return None, f"dedupe cache stale: {age_hours:.1f}h old (> {max_age_hours:.0f}h TTL)"
+        return None, f"dedupe cache stale: {age_hours:.1f}h old (> {max_age_hours:.0f}h TTL); re-run online to refresh"
     return entries, ""
 
 
@@ -245,6 +245,14 @@ def _normalize_package_name(value: str) -> str:
             normalized = normalized[len(prefix):]
             break
     return normalized
+
+
+def _mentions_slug_exact(adv: dict[str, Any], slug: str) -> bool:
+    """True when the advisory mentions *slug* as a delimited token, never
+    as a prefix of a longer slug (get-a-quote-button is not mentioned by
+    get-a-quote-button-for-woocommerce)."""
+    text = json.dumps(adv, sort_keys=True).lower()
+    return re.search(r"(?<![a-z0-9-])" + re.escape(slug) + r"(?![a-z0-9-])", text) is not None
 
 
 def _parse_numeric_version(value: str) -> tuple[int, ...] | None:
@@ -472,9 +480,24 @@ class WordfenceFeedConnector(DedupeConnector):
         self._feed_lock = threading.Lock()
 
     def check(self, finding: SurvivorFinding, manifest: WorkspaceManifest) -> ConnectorResponse:
-        if self.offline:
+        # A supplied cache/fixtures wins in online mode too (batch runs
+        # pass a fresh cache alongside live flags; connectors used to
+        # ignore it and hit dead live endpoints). The offline entries
+        # are used only when fixtures was explicitly given, or when a
+        # cache_path load *succeeds* -- a stale cache still fails closed
+        # online (no silent live fallback, no silent CLEAR).
+        if self.offline or self.fixtures is not None:
             entries, err = self._offline_entries()
             if entries is None:
+                return ConnectorResponse(
+                    source=self.source_name, status="skipped_unconnected", gap_note=err)
+            return self._match_entries(finding, entries, attempts=1, http_status=None)
+
+        if self.cache_path is not None and self.fixtures is None:
+            entries, err = load_dedupe_cache(
+                self.cache_path, max_age_hours=self.cache_max_age_hours, allow_undated=self.allow_undated)
+            if entries is None:
+                # Explicitly configured but stale/invalid: fail closed.
                 return ConnectorResponse(
                     source=self.source_name, status="skipped_unconnected", gap_note=err)
             return self._match_entries(finding, entries, attempts=1, http_status=None)
@@ -626,7 +649,9 @@ class OSVAdvisoryConnector(DedupeConnector):
         self._url_cache = _BoundedUrlCache()
 
     def check(self, finding: SurvivorFinding, manifest: WorkspaceManifest) -> ConnectorResponse:
-        if self.offline:
+        # Supplied fixtures (or a fresh, loadable cache) win online: see
+        # WordfenceFeedConnector.check. A stale cache fails closed.
+        if self.offline or self.fixtures is not None:
             entries = self.fixtures
             if entries is None:
                 entries, err = load_dedupe_cache(
@@ -634,6 +659,14 @@ class OSVAdvisoryConnector(DedupeConnector):
                 if entries is None:
                     return ConnectorResponse(
                         source=self.source_name, status="skipped_unconnected", gap_note=err)
+            return self._match_advisories(finding, entries, http_status=None)
+
+        if self.cache_path is not None and self.fixtures is None:
+            entries, err = load_dedupe_cache(
+                self.cache_path, max_age_hours=self.cache_max_age_hours, allow_undated=getattr(self, 'allow_undated', False))
+            if entries is None:
+                return ConnectorResponse(
+                    source=self.source_name, status="skipped_unconnected", gap_note=err)
             return self._match_advisories(finding, entries, http_status=None)
 
         # Read-only query omitting upper version pin to catch GIT-range / tail advisories.
@@ -686,7 +719,7 @@ class OSVAdvisoryConnector(DedupeConnector):
                 and _normalize_package_name(str((item.get("package") or {}).get("name", ""))) == slug
             ]
             if not matching_packages:
-                if slug and slug in json.dumps(adv, sort_keys=True).lower():
+                if slug and _mentions_slug_exact(adv, slug):
                     uncertainty.append(
                         f"OSV advisory {advisory_id} mentions the plugin slug but lacks an exact affected package record."
                     )
@@ -980,14 +1013,22 @@ class DedupeEngine:
         self.pskey = pskey if pskey is not None else os.environ.get("PSKEY")
         self.wpscan_token = wpscan_token if wpscan_token is not None else os.environ.get("WPSCAN_API_TOKEN")
         self.require_optional_tokens = require_optional_tokens
-        self.connectors = connectors if connectors is not None else [
-            WordfenceFeedConnector(offline=offline, cache_path=wordfence_cache,
-                                   cache_max_age_hours=cache_max_age_hours),
-            OSVAdvisoryConnector(offline=offline, cache_path=osv_cache,
-                                 cache_max_age_hours=cache_max_age_hours),
-            GitHubIssuesConnector(offline=offline, cache_path=github_cache,
-                                  cache_max_age_hours=cache_max_age_hours),
-        ]
+        if connectors is not None:
+            self.connectors = connectors
+        else:
+            self.connectors = [
+                WordfenceFeedConnector(offline=offline, cache_path=wordfence_cache,
+                                       cache_max_age_hours=cache_max_age_hours),
+                OSVAdvisoryConnector(offline=offline, cache_path=osv_cache,
+                                     cache_max_age_hours=cache_max_age_hours),
+            ]
+            # GitHub is included only when a cache is actually configured:
+            # an unconfigured source that always answers
+            # skipped_unconnected would poison every verdict to UNKNOWN.
+            if github_cache is not None:
+                self.connectors.append(
+                    GitHubIssuesConnector(offline=offline, cache_path=github_cache,
+                                          cache_max_age_hours=cache_max_age_hours))
 
     def run(self, finding: SurvivorFinding, manifest: WorkspaceManifest) -> DedupeResult:
         all_matches: list[DedupeMatch] = []
@@ -995,9 +1036,9 @@ class DedupeEngine:
         connector_gaps: list[str] = []
 
         if not self.pskey:
-            connector_gaps.append("PSKEY not configured (Patchstack private advisory feed skipped)")
+            connector_gaps.append("PSKEY not configured (Patchstack private advisory feed skipped); set PSKEY env var or accept UNKNOWN-heavy runs")
         if not self.wpscan_token:
-            connector_gaps.append("WPSCAN_API_TOKEN not configured (WPScan API feed skipped)")
+            connector_gaps.append("WPSCAN_API_TOKEN not configured (WPScan API feed skipped); set WPSCAN_API_TOKEN env var or accept UNKNOWN-heavy runs")
 
         had_degraded = False
         # Connectors are independent I/O-bound HTTP checks: run concurrently
@@ -1012,8 +1053,12 @@ class DedupeEngine:
             connector_statuses[connector.source_name] = resp.status
             if resp.status in {"rate_limited", "error", "skipped_unconnected"}:
                 had_degraded = True
+                # Item 5: prefix every gap with its source so a bare
+                # "dedupe cache stale" reader knows which feed to fix.
                 if resp.gap_note:
-                    connector_gaps.append(resp.gap_note)
+                    connector_gaps.append(f"{connector.source_name}: {resp.gap_note}")
+                else:
+                    connector_gaps.append(f"{connector.source_name}: {resp.status}")
             if resp.matches:
                 all_matches.extend(resp.matches)
 

@@ -13,7 +13,6 @@ REST permission) register here one at a time with goldens.
 from __future__ import annotations
 
 import re
-from typing import Any
 
 from .guards import _dedupe_guards, _guard_helper_guards, guards_before
 from .taint import (
@@ -112,7 +111,109 @@ def option_sink_rule(body, file, text, body_offset, ctx):
     return findings
 
 
-RULES = [option_sink_rule]
+
+# General high-threat sinks (scope.SINK_SCOPE families), traced through the
+# same taint/analyze_body machinery as option sinks. Maps sink target ->
+# (vuln class hint / Cog4 class, decisive arg index). Only findings whose
+# decisive argument is tainted (or whose helper carries taint in) are
+# emitted; literal-only calls stay builtin/psalm territory and are not
+# duplicated here.
+GENERAL_SINK_RULES = {
+    "move_uploaded_file": ("arbitrary_file_upload", 0),
+    "wp_handle_upload": ("arbitrary_file_upload", 0),
+    "wp_handle_sideload": ("arbitrary_file_upload", 0),
+    "media_handle_upload": ("arbitrary_file_upload", 0),
+    "media_handle_sideload": ("arbitrary_file_upload", 0),
+    "file_put_contents": ("arbitrary_file_upload", 0),
+    "fwrite": ("arbitrary_file_upload", 1),
+    "copy": ("arbitrary_file_upload", 0),
+    "rename": ("arbitrary_file_upload", 0),
+    "readfile": ("arbitrary_file_read", 0),
+    "file_get_contents": ("arbitrary_file_read", 0),
+    "highlight_file": ("arbitrary_file_read", 0),
+    "show_source": ("arbitrary_file_read", 0),
+    "file": ("arbitrary_file_read", 0),
+    "fopen": ("arbitrary_file_read", 0),
+    "parse_ini_file": ("arbitrary_file_read", 0),
+    "unlink": ("arbitrary_file_delete", 0),
+    "wp_delete_file": ("arbitrary_file_delete", 0),
+    "rmdir": ("arbitrary_file_delete", 0),
+    "wp_delete_attachment": ("arbitrary_file_delete", 0),
+    "eval": ("rce", 0),
+    "assert": ("rce", 0),
+    "create_function": ("rce", 1),
+    "system": ("rce", 0),
+    "exec": ("rce", 0),
+    "shell_exec": ("rce", 0),
+    "passthru": ("rce", 0),
+    "proc_open": ("rce", 0),
+    "popen": ("rce", 0),
+    "call_user_func": ("rce", 1),
+    "call_user_func_array": ("rce", 1),
+    "unserialize": ("rce", 0),
+    "preg_replace": ("rce", 2),
+    "wp_set_auth_cookie": ("auth_bypass_admin", 0),
+    "wp_set_current_user": ("auth_bypass_admin", 0),
+    "switch_to_user": ("auth_bypass_admin", 0),
+    "wp_login": ("auth_bypass_admin", 0),
+    "add_role": ("privesc_admin", 0),
+    "set_role": ("privesc_admin", 0),
+    "add_cap": ("privesc_admin", 1),
+    "wp_insert_user": ("privesc_admin", 0),
+    "wp_create_user": ("privesc_admin", 0),
+    "register_new_user": ("privesc_admin", 0),
+    "create_user": ("privesc_admin", 0),
+}
+
+_GENERAL_SINK_RE = re.compile(
+    r"\b(%s)\s*\(" % "|".join(sorted(GENERAL_SINK_RULES, key=len, reverse=True)))
+
+
+def general_sink_rule(body, file, text, body_offset, ctx):
+    """High-threat sink findings: decisive arg must be tainted."""
+    tainted = ctx["tainted"]
+    functions = ctx.get("functions"); symbols = ctx.get("symbols")
+    filter_registry = ctx.get("filter_registry"); hierarchy = ctx.get("hierarchy")
+    class_hint = ctx.get("class_hint"); context = ctx.get("context")
+    findings = []
+    for match in _GENERAL_SINK_RE.finditer(body):
+        target = match.group(1)
+        vuln_class, decisive_arg = GENERAL_SINK_RULES[target]
+        paren = match.end() - 1
+        end = match_delim(body, paren, "(", ")")
+        if end == -1:
+            continue
+        args = split_args(body[paren + 1:end - 1])
+        if len(args) <= decisive_arg:
+            continue
+        arg_expr = args[decisive_arg]
+        source = _source_of(arg_expr, tainted)
+        if not source:
+            continue
+        findings.append({
+            "sink_target": target,
+            "site": "%s:%d" % (file, line_of(text, body_offset + match.start())),
+            "sink_arg": decisive_arg,
+            "option_name": "",
+            "source_path": source,
+            "confidence": 0.8,
+            "name_control": None,
+            "vuln_class_hint": vuln_class,
+            "guards": _dedupe_guards(
+                guards_before(body, match.start(), symbols, functions,
+                              class_hint, filter_registry, hierarchy)
+                + _guard_helper_guards(body, match.start(), functions, file,
+                                       symbols, class_hint, filter_registry,
+                                       hierarchy, context=context)),
+            "sanitizers": [fn for fn in SANITIZERS
+                           if re.search(r"\b%s\s*\(" % fn, body)],
+            "name_expr": arg_expr[:120],
+            "value_expr": (args[1][:120] if len(args) > 1 else ""),
+        })
+    return findings
+
+
+RULES = [option_sink_rule, general_sink_rule]
 
 
 def analyze_body(body: str, file: str, text: str,

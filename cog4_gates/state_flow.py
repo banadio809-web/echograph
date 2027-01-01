@@ -72,32 +72,64 @@ class StateFlow:
 @dataclass
 class StateFlowIndex:
     accesses: list[StateAccess]
+    _flows_cache: list[StateFlow] | None = None
 
     def flows(self) -> list[StateFlow]:
-        writers = [a for a in self.accesses if a.operation == "write"]
-        readers = [a for a in self.accesses if a.operation == "read"]
+        # Group by (container, key): the naive writers x readers cross
+        # product is quadratic in workspace size (and this is re-called
+        # per candidate by detector annotators). Semantics preserved:
+        # same-container pairs where keys match, or either key is None.
+        if self._flows_cache is not None:
+            return self._flows_cache
+        writers_by: dict[tuple[str, str | None], list[StateAccess]] = {}
+        readers_by: dict[tuple[str, str | None], list[StateAccess]] = {}
+        for a in self.accesses:
+            if a.operation == "write":
+                writers_by.setdefault((a.container, a.key), []).append(a)
+            elif a.operation == "read":
+                readers_by.setdefault((a.container, a.key), []).append(a)
         found: list[StateFlow] = []
-        for writer in writers:
-            for reader in readers:
-                if writer is reader:
+        seen: set[tuple[int, int]] = set()
+
+        def _pair(w: StateAccess, r: StateAccess) -> None:
+            if w is r:
+                return
+            ident = (id(w), id(r))
+            if ident in seen:
+                return
+            seen.add(ident)
+            found.append(StateFlow(container=w.container, key=w.key if w.key is not None else r.key, writer=w, reader=r, cross_file=w.file_path != r.file_path))
+
+        for (container, key), writers in writers_by.items():
+            # exact key matches
+            for r in readers_by.get((container, key), []):
+                for w in writers:
+                    _pair(w, r)
+            if key is not None:
+                continue
+            # None-key writers pair with every reader in the container;
+            # None-key readers pair with every writer (handled below via
+            # the keyed-writer loop when readers_by has a None bucket).
+            for (c2, _k2), readers in readers_by.items():
+                if c2 != container:
                     continue
-                if writer.container != reader.container:
-                    continue
-                if (
-                    writer.key is not None
-                    and reader.key is not None
-                    and writer.key != reader.key
-                ):
-                    continue
-                found.append(
-                    StateFlow(
-                        container=writer.container,
-                        key=writer.key if writer.key is not None else reader.key,
-                        writer=writer,
-                        reader=reader,
-                        cross_file=writer.file_path != reader.file_path,
-                    )
-                )
+                if _k2 is None:
+                    continue  # exact (None, None) handled above
+                for w in writers:
+                    for r in readers:
+                        _pair(w, r)
+        # None-key readers pair with every writer in the container
+        # (keyed or not); None-key writers were handled above.
+        for (container, _key), readers in readers_by.items():
+            if _key is not None:
+                continue
+            for (c2, _k2), writers in writers_by.items():
+                if c2 != container or _k2 is None:
+                    continue  # (None, None) already paired exactly above
+                for w in writers:
+                    for r in readers:
+                        _pair(w, r)
+        self._flows_cache = found
         return found
 
     def to_dict(self) -> dict[str, Any]:

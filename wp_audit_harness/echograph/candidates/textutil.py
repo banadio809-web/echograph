@@ -7,7 +7,6 @@ and entrypoint extraction. No behaviour change.
 from __future__ import annotations
 
 import re
-from typing import Any
 
 # ----------------------------------------------------------------
 # Lexical helpers

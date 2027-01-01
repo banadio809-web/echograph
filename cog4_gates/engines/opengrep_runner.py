@@ -25,7 +25,12 @@ def run_with_tree_timeout(command, *, timeout_s, capture_output=True, text=None,
     Windows, SIGKILL to the process group elsewhere). Raises
     subprocess.TimeoutExpired like subprocess.run would.
     """
-    kwargs = dict(capture_output=capture_output, check=check)
+    # subprocess.Popen has no capture_output/check kwargs (those are
+    # subprocess.run conveniences) -- translate them explicitly.
+    kwargs = {}
+    if capture_output:
+        kwargs["stdout"] = _sp.PIPE
+        kwargs["stderr"] = _sp.PIPE
     if text is not None:
         kwargs["text"] = text
     if cwd is not None:
@@ -45,7 +50,10 @@ def run_with_tree_timeout(command, *, timeout_s, capture_output=True, text=None,
             proc.kill()
             stdout, stderr = proc.communicate()
         raise _sp.TimeoutExpired(command, timeout_s, output=stdout, stderr=stderr)
-    return _sp.CompletedProcess(command, proc.returncode, stdout, stderr)
+    result = _sp.CompletedProcess(command, proc.returncode, stdout, stderr)
+    if check and result.returncode:
+        raise _sp.CalledProcessError(result.returncode, command, output=stdout, stderr=stderr)
+    return result
 
 
 def _kill_tree(proc):

@@ -245,8 +245,30 @@ class ExecutionRunner:
         self.executions = 0
         self.resets = 0
 
+    # Class-T broker allowlist (item 3): only trusted harness
+    # interpreters may run through this door; arbitrary argv (shells,
+    # plugin binaries, arbitrary executables) is refused. Plugin-code
+    # execution belongs in runtime_lab, not here.
+    _ALLOWED_BASENAMES = frozenset({
+        "python", "python3", "python.exe", "python3.exe",
+        "php", "php.exe", "node", "node.exe",
+    })
+
     def run_command(self, argv: list[str], timeout: float = 30.0,
                     cwd: str | None = None) -> dict[str, Any]:
+        if not argv or not isinstance(argv[0], str):
+            return {"status": "refused", "returncode": None,
+                    "duration_ms": 0, "output_preview": "empty argv",
+                    "restored_state_hash": self.snapshots.state_hash(self.snapshot_id),
+                    "executions": self.executions, "resets": self.resets,
+                    "refusal_reason": "empty argv"}
+        _base = Path(argv[0]).name.lower()
+        if _base not in self._ALLOWED_BASENAMES:
+            return {"status": "refused", "returncode": None,
+                    "duration_ms": 0, "output_preview": f"argv[0] {_base!r} not in allowlist",
+                    "restored_state_hash": self.snapshots.state_hash(self.snapshot_id),
+                    "executions": self.executions, "resets": self.resets,
+                    "refusal_reason": "argv0_not_allowlisted"}
         self.executions += 1
         started = time.time()
         status, returncode, output = "ok", 0, ""

@@ -141,6 +141,11 @@ def _split_statements(lines: list[str]) -> list[tuple[int, str, list[tuple[int, 
     start = None
     depth = 0
     sq = dq = False
+    # Defensive cap: an apostrophe in a comment/heredoc can leave quote
+    # state open forever, swallowing the rest of the file into one
+    # statement (and quadratic downstream work). Force-flush oversized
+    # buffers so scanning stays linear.
+    _MAX_STMT_LINES = 400
     # Track the last non-whitespace character of the buffered statement so the
     # terminator check never has to re-join the (possibly huge) buffer on
     # every physical line. Joining a growing buffer per line was quadratic in
@@ -174,12 +179,16 @@ def _split_statements(lines: list[str]) -> list[tuple[int, str, list[tuple[int, 
                     depth += 1
                 elif ch in ")]}":
                     depth = max(0, depth - 1)
-        if depth == 0 and not sq and not dq and last_char in (";", "}"):
-            statements.append((start, " ".join(buf).strip(), line_map))
+        if depth == 0 and not sq and not dq and last_char in (";", "}") or len(buf) >= _MAX_STMT_LINES:
+            joined = " ".join(buf).strip()
+            if joined:
+                statements.append((start, joined, line_map))
             buf = []
             line_map = []
             start = None
             last_char = ""
+            sq = dq = False
+            depth = 0
     if buf:
         joined = " ".join(buf).strip()
         if joined:
@@ -188,25 +197,35 @@ def _split_statements(lines: list[str]) -> list[tuple[int, str, list[tuple[int, 
 
 
 def _locate_substatement_line(
-    part: str, line_map: list[tuple[int, str]], fallback: int
+    part: str, line_map: list[tuple[int, str]], fallback: int,
+    *, _haystack: str | None = None, _offsets: list[tuple[int, int]] | None = None,
 ) -> int:
-    """Return the physical line where a function-body sub-statement starts."""
+    """Return the physical line where a function-body sub-statement starts.
+
+    ``_haystack``/``_offsets`` optionally supply a prebuilt line-map
+    (built once per statement by the caller); when absent they are built
+    here from ``line_map`` (legacy behavior).
+    """
     normalized = " ".join(part.split())
     if not normalized:
         return fallback
-    joined_parts: list[tuple[int, int]] = []
-    chunks: list[str] = []
-    offset = 0
-    for lineno, text in line_map:
-        chunk = " ".join(text.split())
-        if not chunk:
-            continue
-        if chunks and offset > 0:
-            offset += 1
-        joined_parts.append((offset, lineno))
-        chunks.append(chunk)
-        offset += len(chunk)
-    haystack = " ".join(chunks)
+    if _haystack is not None and _offsets is not None:
+        joined_parts = _offsets
+        haystack = _haystack
+    else:
+        joined_parts = []
+        chunks: list[str] = []
+        offset = 0
+        for lineno, text in line_map:
+            chunk = " ".join(text.split())
+            if not chunk:
+                continue
+            if chunks and offset > 0:
+                offset += 1
+            joined_parts.append((offset, lineno))
+            chunks.append(chunk)
+            offset += len(chunk)
+        haystack = " ".join(chunks)
     idx = haystack.find(normalized)
     if idx < 0:
         idx = haystack.find(normalized[:48])
@@ -249,9 +268,26 @@ def _build_functions(
                 close_pos = code.rfind("}")
                 body = (code[brace_pos + 1 : close_pos] if close_pos > brace_pos else code[brace_pos + 1 :]).strip()
                 if body:
+                    # Build the line-map haystack once for this statement;
+                    # _locate_substatement_line with a single-line line_map
+                    # resolves offsets against it. Rebuilding per sub-part
+                    # was quadratic on large multi-line functions.
+                    _lm_chunks: list[str] = []
+                    _lm_offsets: list[tuple[int, int]] = []
+                    _lm_off = 0
+                    for _ln, _tx in line_map:
+                        _ck = " ".join(_tx.split())
+                        if not _ck:
+                            continue
+                        if _lm_chunks and _lm_off > 0:
+                            _lm_off += 1
+                        _lm_offsets.append((_lm_off, _ln))
+                        _lm_chunks.append(_ck)
+                        _lm_off += len(_ck)
+                    _lm_haystack = " ".join(_lm_chunks)
                     for sub_i, part in enumerate(p.strip() for p in body.split(";") if p.strip()):
                         stmt_code = part + ";"
-                        stmt_line = _locate_substatement_line(part, line_map, line)
+                        stmt_line = _locate_substatement_line(part, line_map, line, _haystack=_lm_haystack, _offsets=_lm_offsets)
                         current["stmts"].append(
                             (idx * 100 + sub_i, stmt_line, stmt_code,
                              _analyze_stmt(stmt_code, stmt_line))

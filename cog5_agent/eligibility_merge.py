@@ -22,6 +22,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from .reachability import ROLE_RANK, ReachabilityVerdict, role_rank
+from policies.class_registry import eligibility_aliases
 
 _DECISION_PROGRAMS: dict[str, tuple[str, ...]] = {
     "AUDIT": ("wordfence", "patchstack"),
@@ -30,6 +31,12 @@ _DECISION_PROGRAMS: dict[str, tuple[str, ...]] = {
     "ROUTE_OWN_PROGRAM": (),
     "ROUTE_HACKERONE": (),
     "PARK": (),
+    # REVIEW is a recognized no-claim decision (Cog2 could not route:
+    # installs/mVDP evidence unknown). It is NOT "unrecognized" -- the
+    # programs leg is simply pending; reachability + dedupe still decide.
+    # The canonical gate (cog6 evaluate_scope) remains the final word at
+    # packaging time.
+    "REVIEW": (),
 }
 
 _ROLE_ALIASES = {
@@ -50,28 +57,9 @@ def normalize_class(vuln_class: str) -> str:
     return str(vuln_class or "").strip().lower().replace("-", "_").replace(" ", "_")
 
 
-# Cog5/cog4 class spellings -> eligibility eligible_classes spellings.
-_CLASS_ALIASES: dict[str, tuple[str, ...]] = {
-    "sqli": ("sqli", "sql_injection"),
-    "sql_injection": ("sql_injection", "sqli"),
-    "xss": ("xss", "stored_xss", "reflected_xss"),
-    "stored_xss": ("stored_xss", "xss"),
-    "reflected_xss": ("reflected_xss", "xss"),
-    "obj_inj": ("obj_inj", "object_injection", "php_object_injection", "deserialization"),
-    "object_injection": ("object_injection", "php_object_injection", "obj_inj"),
-    "lfi": ("lfi", "local_file_inclusion", "path_traversal", "arbitrary_file_read"),
-    "authz": ("authz", "missing_authorization", "broken_access_control", "idor", "priv_esc", "auth_session", "auth_bypass_admin"),
-    "auth_session": ("auth_session", "auth_bypass_admin", "authentication_bypass"),
-    "csrf": ("csrf",),
-    "ssrf": ("ssrf",),
-    "file_upload": ("file_upload", "arbitrary_file_upload"),
-    "arbitrary_file_upload": ("arbitrary_file_upload", "file_upload"),
-    "file_delete": ("file_delete", "arbitrary_file_delete", "arbitrary_file_deletion"),
-    "rce": ("rce", "remote_code_execution", "code_injection", "command_injection"),
-    "options_update": ("options_update", "arbitrary_options_update", "settings_change"),
-    "arbitrary_options_update": ("arbitrary_options_update", "options_update"),
-    "priv_esc": ("priv_esc", "privilege_escalation"),
-}
+# Class-spelling normalization is single-sourced in
+# policies.constants (COG2_TO_SCOPE_ALIASES / cog2_to_scope_class);
+# this module no longer keeps a private alias table.
 
 
 @dataclass(frozen=True)
@@ -169,8 +157,9 @@ def merge_eligibility(
             return MergedEligibility(
                 "REVIEW", (), min_role,
                 ("Cog 2 decision REVIEW: routing evidence unknown "
-                 "(mVDP cache missing/stale or installs unknown); "
-                 "refresh evidence and re-evaluate, do not PARK/submit",),
+                 "(mVDP cache missing/stale or installs unknown); no "
+                 "program claimed yet -- refresh evidence and re-evaluate "
+                 "via the canonical gate before filing",),
                 dedupe_status or "NOT_CHECKED", decision,
             )
         if not programs:
@@ -179,12 +168,20 @@ def merge_eligibility(
                 (f"Cog 2 decision {decision} routes away from Wordfence/Patchstack",),
                 dedupe_status or "NOT_CHECKED", decision,
             )
+        from policies.constants import cog2_to_scope_class
         eligible_classes = [
-            normalize_class(c) for c in (eligibility.get("eligible_classes") or [])
+            cog2_to_scope_class(c) for c in (eligibility.get("eligible_classes") or [])
         ]
         if eligible_classes:
-            wanted = _CLASS_ALIASES.get(normalize_class(vuln_class), (normalize_class(vuln_class),))
-            if not any(w in eligible_classes for w in wanted):
+            # The candidate class arrives in Cog4/Cog5 spellings
+            # (file_read, sqli, sql_injection) while eligible_classes
+            # holds Cog2 spellings (arbitrary_file_read, ...). Pass if
+            # ANY accepted spelling of the candidate class is listed:
+            # eligibility_aliases() unifies all three vocabularies.
+            accepted = {normalize_class(vuln_class)} | {
+                normalize_class(a) for a in eligibility_aliases(normalize_class(vuln_class))
+            }
+            if not (accepted & set(eligible_classes)):
                 return MergedEligibility(
                     "PARK", (), min_role,
                     (f"vuln class {vuln_class!r} not in eligible_classes {eligible_classes}",),

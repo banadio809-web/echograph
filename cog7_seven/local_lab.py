@@ -11,9 +11,20 @@ activate() safely extracts a plugin ZIP into wp-content/plugins
 and activates it via a PHP bootstrap helper (no Docker, no WP-CLI).
 """
 from __future__ import annotations
-import hashlib, json, shutil, subprocess, zipfile
+import hashlib, json, os, shutil, subprocess, zipfile
 from pathlib import Path
 from typing import Any
+
+# Item 3/10: local_lab executes plugin code on the host under the PHP
+# built-in server. It is a Class-P door, not the runtime_lab door, so
+# activation requires an explicit opt-in. Snapshot/restore (file ops)
+# stay available without it.
+def require_local_lab_enabled() -> None:
+    if os.environ.get("WP_AUDIT_LOCAL_LAB_ENABLED") != "1":
+        raise PermissionError(
+            "LocalWordPressLab activation is disabled by default; "
+            "set WP_AUDIT_LOCAL_LAB_ENABLED=1 to authorize host plugin execution."
+        )
 
 SQLITE_PLUGIN_DIR = "sqlite-database-integration"
 
@@ -165,6 +176,7 @@ class LocalWordPressLab:
                 "state_hash": snapshot["state_hash"],
                 "provider": "local_filesystem"}
     def activate(self, plugin_zip, slug, version=""):
+        require_local_lab_enabled()
         plugin_dir = self.plugins_dir / slug
         if plugin_dir.exists():
             shutil.rmtree(plugin_dir)
@@ -184,6 +196,7 @@ class LocalWordPressLab:
         return {"success": success, "slug": slug, "version": version,
                 "output_excerpt": output[-600:], "returncode": proc.returncode}
     def deactivate(self, slug):
+        require_local_lab_enabled()
         helper = self.wp_root.parent / "deactivate_plugin.php"
         if helper.is_file():
             proc = subprocess.run([self.php_bin, str(helper), slug],

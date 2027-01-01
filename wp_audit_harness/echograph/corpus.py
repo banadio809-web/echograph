@@ -22,6 +22,11 @@ from typing import Any, Callable
 from .models import (
     normalize_plugin_slug, plugin_identity, source_version_identity)
 from .store import LifecycleStore, connect
+try:
+    from .lifecycle import version_in_range, compare_versions  # noqa: F401
+except Exception:
+    version_in_range=None  # type: ignore
+    compare_versions=None  # type: ignore
 
 API_URL = "https://api.wordpress.org/plugins/info/1.2/"
 USER_AGENT = "wp-audit-harness/echograph corpus"
@@ -228,7 +233,15 @@ def acquire(selected: list[dict], out_dir: str | Path,
     finally:
         if conn:
             conn.close()
-    return {"records": records, "errors": errors}
+    reconciliation = None
+    try:
+        from .lifecycle import reconcile_denominators as _reconcile
+        _cand = {r.get("slug") for r in records if r.get("slug")}
+        _sched = set(_cand)
+        reconciliation = _reconcile(_cand, _sched)
+    except Exception:
+        reconciliation = {"reconciled": False, "error": "reconcile_unavailable"}
+    return {"records": records, "errors": errors, "reconciliation": reconciliation}
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -291,6 +304,10 @@ def main(argv: list[str] | None = None) -> int:
         1 for r in records if r.get("status") == "already_present")
     summary["errors"] = errors
     summary["dry_run"] = args.dry_run
+    try:
+        summary["reconciliation"] = acquired.get("reconciliation") if not args.dry_run else None
+    except Exception:
+        summary["reconciliation"] = None
     summary["source_changed"] = sum(
         1 for r in records if r.get("source_changed"))
     summary["requeued"] = sum(1 for r in records if r.get("requeue"))

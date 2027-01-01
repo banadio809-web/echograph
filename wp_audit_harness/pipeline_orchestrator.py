@@ -9,12 +9,7 @@ from __future__ import annotations
 import hashlib
 import time
 import json
-import logging
-import re
-import shutil
 import sqlite3
-from dataclasses import asdict, dataclass, field, replace
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -28,41 +23,28 @@ from cog4_gates.ledger import RECEIPT_SCHEMA_VERSION as COG4_RECEIPT_SCHEMA_VERS
 from cog4_gates.ledger import verify_chain as verify_cog4_chain
 from cog4_gates.pipeline import run_cog4_pipeline
 from cog5_agent.contracts import (
-    DEFAULT_PLUGIN_TOKEN_BUDGET,
-    MAX_CONTEXT_LINES,
-    MAX_PLUGIN_TOKEN_BUDGET,
     TokenBudgetTracker,
 )
 from cog5_agent.db import connect_db, init_db as init_cog5_db, verify_receipt_chain as verify_cog5_chain
 from cog6_export.dedupe import DedupeChecker
 from cog5_agent.pattern_adapter import DeterministicMockAdapter
-from cog5_agent.real_adapter import RealTriageAdapter, normalize_vuln_class
+from cog5_agent.real_adapter import RealTriageAdapter
 from cog5_agent.loop import Cog5Loop, write_survivors
 from cog5_agent.primitives import Cog5Primitives
 from cog6_export.__main__ import run_pipeline as run_cog6_pipeline
-from .stage_api import RunEvidence, RunContractError, _bounded_integer_argument, execute_stage_operation, hash_path
-from .storage_ports import StorageContext, resolve_wpharness_home
-from .storage_adr import uuidv7_str
-from .observability import tracer_from_env
+from .stage_api import RunEvidence, RunContractError, execute_stage_operation, hash_path
+from .storage_ports import StorageContext
 from .pipeline_config import (
-    MOCK_TRIAGE_WARNING,
-    TRIAGE_MODES,
-    TRIAGE_MODES_SORTED,
     PipelineConfig,
     PipelineSummary,
     _apply_wordfence_decjan_override,
     _log,
     _repo_root,
-    _utc_now_iso,
     validate_triage_mode,
     warn_if_mock_triage,
 )
 from .pipeline_adapters import (
     STAGES,
-    STAGE_ORDER,
-    _COG4_CLASS_TO_COG5_CLASS,
-    _VULN_TO_CWE,
-    _VULN_TO_MISSING_CONTROL,
     _echograph_installs,
     _prepare_policy_dir,
     _should_run,
@@ -75,7 +57,6 @@ from .pipeline_adapters import (
 from .pipeline_cog7_hooks import (
     _apply_cog7_dynamic_feedback,
     _handlers_label,
-    _record_stage_spans,
     _run_echospider,
     _run_scanner_bridge,
     engine_binary_status,
@@ -84,18 +65,10 @@ from .pipeline_cog7_hooks import (
     stamp_survivor_provenance,
 )
 from .pipeline_finalize import (
-    _emit_single_stage_receipt,
-    _finalize_registry_for_summary,
     _finalize_summary,
     _legacy_registry,
-    _mark_running_stage_failed,
-    _operation_payload,
     _pipeline_config_hash,
     _read_manifest_artifact,
-    _record_registry_version,
-    _run_state_for_operation,
-    _stamp_stage_durations,
-    config_launcher,
 )
 
 def _write_json(path: Path, payload: dict[str, Any]) -> None:
@@ -328,6 +301,39 @@ def _run_pipeline(config: PipelineConfig, storage: StorageContext) -> PipelineSu
 
         summary.plugin_slug = intake_result.slug
         summary.plugin_version = intake_result.version
+        # Online installs enrichment: without active_installs every
+        # actor-clean EchoGraph candidate is stamped
+        # needs_installs_enrichment and never counts in scope. Fetch
+        # once (cached on disk) when not offline and no override was
+        # supplied; failures stay honest (None) rather than zero.
+        if not config.offline and _echograph_installs(manifest) is None:
+            try:
+                from .echograph.installs import enrich as _enrich_installs
+                from .echograph.installs import fetch_plugin_info as _fetch_info
+                from .echograph.installs import load_cache as _load_icache
+                _cache_path = out_dir / "cog2" / "installs_cache.json"
+                _cache = _load_icache(_cache_path)
+                _res = _enrich_installs(
+                    [intake_result.slug],
+                    fetch=lambda s: _fetch_info(s),
+                    cache=_cache, ttl_days=7.0, delay=0.0,
+                )
+                _cache_path.parent.mkdir(parents=True, exist_ok=True)
+                _cache_path.write_text(
+                    json.dumps(_res["cache"], indent=2, sort_keys=True) + "\n",
+                    encoding="utf-8")
+                _inst = _res["installs"].get(intake_result.slug)
+                if _inst is not None:
+                    manifest["active_installs"] = _inst
+                    manifest["active_installs_live"] = _inst
+                    manifest["metadata_fetched_at"] = _res["detail"][intake_result.slug].get("fetched_at")
+                    _write_json(out_dir / "cog2" / "manifest_effective.json", manifest)
+                    summary.artifacts["manifest_effective"] = str(out_dir / "cog2" / "manifest_effective.json")
+                    summary.artifacts["installs_cache"] = str(_cache_path)
+                elif _res["summary"].get("errors"):
+                    summary.warnings.append(f"installs enrichment failed: {_res['summary']['errors']}")
+            except Exception as exc:  # noqa: BLE001 - enrichment is best-effort
+                summary.warnings.append(f"installs enrichment failed: {exc}")
         run_state.set_plugin_identity(
             slug=intake_result.slug,
             version=intake_result.version,
@@ -1184,13 +1190,27 @@ def _run_pipeline(config: PipelineConfig, storage: StorageContext) -> PipelineSu
             with review_path.open("w", encoding="utf-8") as fh:
                 for rec in cog5_result.review_records:
                     fh.write(json.dumps(rec, sort_keys=True) + "\n")
+            # Persist per-candidate processing errors: counts alone are
+            # not actionable. Capped; full list lives in RunResult.
+            error_records_path = cog5_out / "error_records.jsonl"
+            with error_records_path.open("w", encoding="utf-8") as fh:
+                for rec in cog5_result.error_records[:2000]:
+                    fh.write(json.dumps(rec, sort_keys=True) + "\n")
             c5_chain_ok, c5_chain_len, c5_chain_msg = verify_cog5_chain(conn)
         finally:
             conn.close()
 
         overall_ok = c4_verify.ok and bool(c5_chain_ok)
+        # Honest status: chain integrity alone does not make Cog 5 OK;
+        # candidate-processing errors mean the stage ran incompletely
+        # (run_receipt already reports this via errors_count).
+        _cog5_status = (
+            "CHAIN_ERROR" if not c5_chain_ok
+            else "INCOMPLETE" if cog5_result.errors_count else "OK"
+        )
         summary.stages["cog5"] = {
-            "status": "OK" if c5_chain_ok else "CHAIN_ERROR",
+            "status": _cog5_status,
+            "error_records_path": str(cog5_out / "error_records.jsonl"),
             "bridged_open_paths": bridged_count,
             "paths_processed": cog5_result.paths_inspected,
             "survivors_count": cog5_result.survivors_count,
@@ -1250,6 +1270,14 @@ def _run_pipeline(config: PipelineConfig, storage: StorageContext) -> PipelineSu
         c5_warnings = [
             f"Cog 5 reported {cog5_result.errors_count} candidate-processing error(s)."
         ] if cog5_result.errors_count else []
+        if cog5_result.errors_count:
+            # pipeline_summary must agree with run_receipt: a run whose
+            # Cog 5 stage errored on candidates is degraded, not canonical.
+            summary.degraded = True
+            _dr = f"cog5 candidate-processing errors: {cog5_result.errors_count} (see cog5/error_records.jsonl)"
+            if _dr not in summary.degraded_reasons:
+                summary.degraded_reasons.append(_dr)
+            summary.degraded_label = "degraded"
         run_state.finish_stage(
             "cog5",
             status="succeeded" if c5_chain_ok and not cog5_result.errors_count else "incomplete",
@@ -1258,6 +1286,7 @@ def _run_pipeline(config: PipelineConfig, storage: StorageContext) -> PipelineSu
                 "survivors_raw_jsonl": (raw_survivors_path, "survivor_records"),
                 "survivors_mock_jsonl": (mock_survivors_path, "mock_survivor_records"),
                 "review_queue_jsonl": (review_path, "review_queue"),
+                "error_records_jsonl": (cog5_out / "error_records.jsonl", "candidate_processing_errors"),
             },
             coverage={
                 "paths_bridged": bridged_count,

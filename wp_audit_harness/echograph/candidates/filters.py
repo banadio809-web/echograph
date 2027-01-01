@@ -10,10 +10,9 @@ change.
 from __future__ import annotations
 
 import re
-from typing import Any
 
 from .guards import _resolve_bodies
-from .proofs import _parse_call_expr, _return_exprs, _strip_casts
+from .proofs import _parse_call_expr, _strip_casts
 from .textutil import (
     _split_top, line_of, match_delim, parse_callback, split_args,
     string_literal,

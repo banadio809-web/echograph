@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from .artifact_ledger import append_intake_event, scan_tree, tree_sha256, tree_sha256_and_size
-from .canonicalizer import normalize_version, resolve_canonical_plugin
+from .canonicalizer import compare_versions, normalize_version, resolve_canonical_plugin
 from .errors import Cog1Error, FetchError
 from .fetcher import (
     PluginMetadata,
@@ -36,6 +36,7 @@ class IntakeRequest:
     expected_version: str | None = None
     offline: bool = False
     timeout: int = 30
+    latest_version_override: str | None = None
     wpharness_home: Path | None = None
     storage_context: StorageContext | None = None
 
@@ -53,6 +54,63 @@ class IntakeResult:
     artifact_sha256: str | None = None
     artifact_size_bytes: int = 0
     artifact_blob_sha256: str | None = None
+    latest_version_check: dict[str, object] | None = None
+
+
+def check_latest_version(slug, scanned_version, *, override_version=None, fetcher=None, timeout=30):
+    """Compare scanned_version against the latest WP.org version.
+
+    Returns the manifest latest_version_check dict. Outcomes: current /
+    outdated / ahead when both versions compare, unknown otherwise
+    (lookup_failed, not_found_on_wp_org, version_unparseable, not_checked).
+    Default fetcher returns the WP.org PluginMetadata.version string.
+    """
+    from datetime import datetime, timezone
+
+    checked_at = datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    scanned = str(scanned_version or "")
+    result = {
+        "status": "unknown",
+        "reason": "not_checked",
+        "scanned_version": scanned,
+        "latest_version": None,
+        "source": None,
+        "checked_at": checked_at,
+    }
+    if override_version is not None:
+        latest = str(override_version)
+        source = "metadata_override"
+    else:
+        def _default(s, t):
+            meta = fetch_plugin_metadata(s, timeout=t)
+            return meta.version if meta is not None else None
+
+        fetch = fetcher if fetcher is not None else _default
+        try:
+            latest = fetch(slug, timeout)
+        except Exception as exc:
+            result["reason"] = f"lookup_failed: {exc}"
+            return result
+        if latest is None:
+            result["reason"] = "not_found_on_wp_org"
+            return result
+        latest = str(latest)
+        source = "wp_org"
+    result["latest_version"] = latest
+    result["source"] = source
+    cmp = compare_versions(scanned, latest)
+    if cmp is None:
+        result["reason"] = "version_unparseable"
+    elif cmp == 0:
+        result["status"] = "current"
+        result["reason"] = "scanned_version_is_latest"
+    elif cmp < 0:
+        result["status"] = "outdated"
+        result["reason"] = "scanned_version_older_than_latest"
+    else:
+        result["status"] = "ahead"
+        result["reason"] = "scanned_version_newer_than_latest"
+    return result
 
 
 def _copy_source_dir_safely(src: Path, dst: Path) -> None:
@@ -107,7 +165,10 @@ def run_intake(req: IntakeRequest) -> IntakeResult:
         elif req.source_dir is not None:
             if not req.source_dir.is_dir():
                 raise FetchError(f"Local directory not found: {req.source_dir}")
-            extracted_root = staging_dir / "extract"
+            # Preserve the source directory name as the package-directory
+            # segment: directory_slug_hint keys on the segment containing
+            # the main file (the WP.org slug), which _copy would flatten.
+            extracted_root = staging_dir / "extract" / req.source_dir.name
             _copy_source_dir_safely(req.source_dir, extracted_root)
         else:
             assert metadata is not None
@@ -184,6 +245,35 @@ def run_intake(req: IntakeRequest) -> IntakeResult:
         if event["disposition"] == "same_version_reupload":
             warnings.append("Same-version content change detected; preserve and re-analyze this artifact.")
 
+        if req.latest_version_override is not None:
+            latest_check = check_latest_version(
+                canonical_slug, resolved_version,
+                override_version=req.latest_version_override,
+            )
+        elif metadata is not None:
+            latest_check = check_latest_version(
+                canonical_slug, resolved_version,
+                override_version=metadata.version,
+            )
+        elif req.offline:
+            latest_check = {
+                "status": "unknown",
+                "reason": "offline_not_checked",
+                "scanned_version": resolved_version,
+                "latest_version": None,
+                "source": None,
+                "checked_at": None,
+            }
+        else:
+            latest_check = check_latest_version(
+                canonical_slug, resolved_version, timeout=req.timeout,
+            )
+        if latest_check.get("status") == "outdated":
+            warnings.append(
+                f"Plugin {canonical_slug} {resolved_version} is outdated; "
+                f"latest is {latest_check.get('latest_version')}."
+            )
+
         manifest = build_manifest(
             slug=canonical_slug,
             version=resolved_version,
@@ -198,6 +288,7 @@ def run_intake(req: IntakeRequest) -> IntakeResult:
             excluded_paths=filt.excluded_paths,
             vendor_hashes=filt.vendor_hashes,
             warnings=warnings,
+            latest_version_check=latest_check,
         )
         write_manifest_immutable(manifest, final_manifest_path)
 
@@ -256,4 +347,5 @@ def run_intake(req: IntakeRequest) -> IntakeResult:
         artifact_sha256=content_sha256,
         artifact_size_bytes=artifact_size_bytes,
         artifact_blob_sha256=artifact_blob_sha256,
+        latest_version_check=latest_check,
     )

@@ -33,6 +33,12 @@ _REQUIRED_KEYS = (
     "excluded_paths",
     "vendor_hashes",
     "warnings",
+)
+
+# Optional keys: build_manifest always emits them, but legacy manifests
+# predate the latest-version check and the JSON schema does not require
+# the field, so validation must accept its absence.
+_OPTIONAL_KEYS = (
     "latest_version_check",
 )
 
@@ -97,7 +103,7 @@ def _builtin_validate(manifest: dict[str, Any]) -> None:
     if missing:
         raise ManifestValidationError(f"Manifest missing required keys: {missing}")
 
-    extra = sorted(set(manifest.keys()) - set(_REQUIRED_KEYS))
+    extra = sorted(set(manifest.keys()) - set(_REQUIRED_KEYS) - set(_OPTIONAL_KEYS))
     if extra:
         raise ManifestValidationError(f"Manifest contains unexpected keys: {extra}")
 
@@ -130,7 +136,11 @@ def _builtin_validate(manifest: dict[str, Any]) -> None:
         if not isinstance(item["sha256"], str) or not _SHA256_RE.match(item["sha256"]):
             raise ManifestValidationError(f"Invalid vendor sha256: {item!r}")
 
-    check = manifest["latest_version_check"]
+    check = manifest.get("latest_version_check")
+    if check is None:
+        # Legacy manifests predate the latest-version check; the JSON
+        # schema also treats the field as optional. Missing = not checked.
+        return
     if not isinstance(check, dict) or set(check.keys()) != {
         "status", "reason", "scanned_version", "latest_version", "source", "checked_at"
     }:

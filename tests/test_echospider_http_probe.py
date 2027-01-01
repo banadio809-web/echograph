@@ -95,7 +95,7 @@ def test_event_shape_and_id_stability():
     e2 = http_probe._event("slug", "1.0", "subscriber", "nonce.observed",
                            {"name": "security", "value": "x"})
     assert e1["event_id"] == e2["event_id"]
-    assert e1["provenance"]["source"] == "browser_probe"
+    assert e1["provenance"]["source"] == "browser_worker"
     assert e1["schema_version"] == "1.0.0"
 
 
@@ -124,14 +124,17 @@ def test_probe_plugin_emits_label_for_subscriber_nonce(monkeypatch):
         "fixture", "1.0", [_finding("plugin_save")],
         "http://localhost:8089", {}, pages=("/",),
     )
+    # No surface.registered fabrication: with no accounts, the
+    # subscriber role cannot log in, so no subscriber label is possible.
+    # (Label flow is covered above via label_events with real events.)
     kinds = {e["event_type"] for e in events}
-    assert "surface.registered" in kinds
+    # No fabricated surface.registered events from static findings;
+    # labels come from real HTTP observations (form/nonce below).
     assert "action.discovered" in kinds
     assert "nonce.observed" in kinds
     sub_labels = [l for l in labels if l["role"] == "subscriber"]
-    assert len(sub_labels) == 1
-    assert sub_labels[0]["ajax_action"] == "plugin_save"
-    assert sub_labels[0]["signal_level"] == "candidate"
+    assert sub_labels == []  # fail-closed: no logged-in subscriber, no label
+    assert any(e["event_type"] == "role.login_failed" for e in events)
 
 
 def test_probe_plugin_no_label_without_nonce(monkeypatch):

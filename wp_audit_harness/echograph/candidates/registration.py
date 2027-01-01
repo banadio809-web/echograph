@@ -9,7 +9,6 @@ textutil are direct. No behaviour change.
 from __future__ import annotations
 
 import re
-from typing import Any
 
 from .filters import _class_hierarchy, _filter_override_true, _filter_registry_for_texts
 from .guards import _capability_detail, _dedupe_guards, _if_blocks

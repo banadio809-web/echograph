@@ -6,7 +6,7 @@ detector/class/guard/entry/privilege is computed only once labels exist.
 from __future__ import annotations
 
 from collections import defaultdict
-from dataclasses import dataclass, field, asdict
+from dataclasses import dataclass, asdict
 from typing import Any, Iterable, Mapping
 
 TRIAGE_LABELS = ("real", "gated_by_capability", "gated_by_nonce", "gated_by_signature",

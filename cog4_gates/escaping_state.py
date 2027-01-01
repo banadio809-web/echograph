@@ -284,6 +284,77 @@ def analyze_rest_body_provenance(
 
 # ── CLI ──────────────────────────────────────────────────────────────────
 
+
+# RAW alias mapping (documented, no enum rename): "RAW" / "RAW_BODY" inputs
+# normalize to EscapeState.RAW_BODY. wp_unslash on WP_SLASHED yields
+# UNSLASHED per TRANSITION_TABLE -- the RAW_BODY-equivalent "slashes removed,
+# taint preserved" state; RAW_BODY --wp_unslash--> also UNSLASHED. So
+# callers asking for the raw-after-unslash state should treat UNSLASHED
+# as that equivalent (mask preserved, slashes gone).
+RAW_STATE = EscapeState.RAW_BODY
+def normalize_escape_state(state):
+    if isinstance(state, EscapeState):
+        return state
+    s=str(state or "").strip().lower()
+    aliases={"raw": EscapeState.RAW_BODY, "raw_body": EscapeState.RAW_BODY,
+             "unslashed": EscapeState.UNSLASHED, "wp_slashed": EscapeState.WP_SLASHED,
+             "slashed": EscapeState.WP_SLASHED, "unknown": EscapeState.UNKNOWN,
+             "esc_sql_escaped": EscapeState.ESC_SQL_ESCAPED, "dev_slashed": EscapeState.DEV_SLASHED}
+    return aliases.get(s, EscapeState.UNKNOWN)
+
+class EscapeTracker:
+    """Per-leaf tracker wrapping a TaintMap (lazy import, avoids cycle)."""
+    def __init__(self, taint_map=None):
+        if taint_map is None:
+            from cog4_gates.taint_map import TaintMap as _TM
+            taint_map = _TM()
+        self.taint_map = taint_map
+        self._transitions = {}
+    def track(self, var_path, expr, initial=None):
+        """Apply TRANSITION_TABLE for calls found in expr (in order); store per-leaf."""
+        current = normalize_escape_state(initial) if initial is not None else normalize_escape_state(
+            self.taint_map.get_escape(var_path) if hasattr(self.taint_map, "get_escape") else None)
+        if current == EscapeState.UNKNOWN and initial is None:
+            # seed: superglobal-looking paths start WP_SLASHED, else UNKNOWN stays
+            txt = str(var_path) + " " + str(expr or "")
+            if "$_" in txt or "GET" in txt or "POST" in txt or "REQUEST" in txt:
+                current = EscapeState.WP_SLASHED
+            elif "php://input" in txt or "REST" in txt:
+                current = EscapeState.RAW_BODY
+        history = self._transitions.setdefault(str(var_path), [])
+        text = str(expr or "")
+        # triggers in order of appearance
+        import re as _re
+        triggers=[]
+        for m in _re.finditer(r"\b(wp_unslash|stripslashes|esc_sql|addslashes|wp_magic_quotes|wp_slash)\b", text):
+            triggers.append(m.group(1))
+        if not triggers and text.strip().lower() in {"wp_unslash","stripslashes","esc_sql","addslashes","wp_magic_quotes","rest_raw_body"}:
+            triggers=[text.strip().lower()]
+        for trig in triggers:
+            nxt = apply_transition(current, trig)
+            if nxt != current or trig:
+                history.append(EscapeTransition(variable=str(var_path), from_state=current, to_state=nxt, trigger=trig))
+            current = nxt
+        if hasattr(self.taint_map, "set_escape"):
+            self.taint_map.set_escape(var_path, current)
+        else:
+            self._transitions[str(var_path)] = history
+        return current
+    # alias
+    def apply(self, var_path, expr, initial=None):
+        return self.track(var_path, expr, initial=initial)
+    def transitions_for(self, path):
+        return list(self._transitions.get(str(path), []))
+    def state_for(self, path):
+        if hasattr(self.taint_map, "get_escape"):
+            st = self.taint_map.get_escape(path)
+            if st is not None:
+                return normalize_escape_state(st)
+        h = self._transitions.get(str(path))
+        return h[-1].to_state if h else EscapeState.UNKNOWN
+
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--candidate-id", default="cand-test")

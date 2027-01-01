@@ -20,7 +20,6 @@ from __future__ import annotations
 import hashlib
 import html
 import http.cookiejar
-import json
 import re
 import time
 import urllib.parse

@@ -80,5 +80,7 @@ class Evaluation:
     @property
     def missing_evidence(self): return [r.evidence for r in self.reasons if r.outcome=="unknown"]
 def finalize(program,reasons,rules_version,**kw):
+    # Evaluator eligibility projection (kept for shim compatibility):
+    # derives Evaluation.status from reason outcomes.
     status="ineligible" if any(r.outcome=="fail" for r in reasons) else ("unknown" if any(r.outcome=="unknown" for r in reasons) else "eligible")
     return Evaluation(program,status,reasons,rules_version,**kw)

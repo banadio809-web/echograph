@@ -111,7 +111,9 @@ class PipelineConfig:
     echograph_lab_base_url: str | None = None
     echograph_lab_events_path: Path | None = None
     echograph_lab_ledger_path: Path | None = None
-    incremental: bool = False
+    # None = derive from scan-mode preset (see __post_init__); explicit
+    # True/False always wins over the preset.
+    incremental: bool | None = None
     # WP.org metadata injected by batch driver (installs/last_updated/
     # wp_org_listed/version/download_link); merged into manifest pre-Cog2
     # so offline zip runs do not PARK non-mVDP plugins for installs=0.
@@ -206,6 +208,19 @@ class PipelineConfig:
             raise ValueError(
                 f"context_lines must be an integer between 0 and {MAX_CONTEXT_LINES}"
             )
+        # Scan-mode preset: incremental=None derives from the preset
+        # (full/component modes on, quick off); no scan_mode -> False.
+        # Explicit True/False always wins over the preset.
+        if self.incremental is None:
+            derived = False
+            if self.scan_mode:
+                from .scan_modes import get_scan_mode
+
+                try:
+                    derived = bool(get_scan_mode(self.scan_mode).incremental)
+                except Exception:
+                    derived = False
+            object.__setattr__(self, "incremental", derived)
 
 
 @dataclass

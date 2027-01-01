@@ -12,6 +12,7 @@ from typing import Any
 
 from ..gates import canonicalize_path
 from ..models import CandidatePath
+from .opengrep_runner import run_with_tree_timeout
 
 
 def _php_command(binary: str, args: list[str]) -> list[str]:
@@ -32,7 +33,15 @@ def _php_command(binary: str, args: list[str]) -> list[str]:
 
 
 def parse_phpstan_json(data: dict[str, Any], *, workspace: Path) -> list[CandidatePath]:
-    """Normalize PHPStan JSON diagnostics without assigning a vulnerability verdict."""
+    """Normalize PHPStan JSON diagnostics into per-file witness summaries.
+
+    One witness per file (identifier histogram + first example per
+    identifier), never one CandidatePath per diagnostic: missing WP
+    stubs make level-0 PHPStan emit hundreds of ``function.notFound``
+    rows for routine WP calls, which drowned counts and evidence.
+    The full diagnostic text stays in the raw report; witnesses
+    remain corroboration only.
+    """
     root = Path(workspace).resolve()
     files = data.get("files", {})
     if not isinstance(files, dict):
@@ -49,38 +58,48 @@ def parse_phpstan_json(data: dict[str, Any], *, workspace: Path) -> list[Candida
         except (OSError, ValueError):
             continue
         messages = file_data.get("messages", [])
-        if not isinstance(messages, list):
+        if not isinstance(messages, list) or not messages:
             continue
+        counts: dict[str, int] = {}
+        examples: dict[str, tuple[int, str]] = {}
+        total = 0
         for item in messages:
             if not isinstance(item, dict):
                 continue
-            message = str(item.get("message", ""))
-            line = max(1, int(item.get("line", 1) or 1))
-            identifier = str(item.get("identifier", ""))
-            candidate_id = hashlib.sha256(
-                f"phpstan\0{relative}\0{line}\0{identifier}\0{message}".encode("utf-8")
-            ).hexdigest()[:24]
-            witnesses.append(
-                CandidatePath(
-                    id=f"phpstan_{candidate_id}",
-                    class_id="type_witness",
-                    engine="phpstan",
-                    canonical_file=relative,
-                    line=line,
-                    source_node="static_type_analysis",
-                    intermediates=[],
-                    sink_node=identifier or "phpstan_diagnostic",
-                    snippet=message,
-                    context="",
-                    metadata={
-                        "witness_kind": "phpstan_diagnostic",
-                        "identifier": identifier,
-                        "authoritative": False,
-                    },
-                )
+            total += 1
+            identifier = str(item.get("identifier", "")) or "phpstan_diagnostic"
+            counts[identifier] = counts.get(identifier, 0) + 1
+            if identifier not in examples:
+                examples[identifier] = (max(1, int(item.get("line", 1) or 1)), str(item.get("message", "")))
+        if total == 0:
+            continue
+        first_identifier = min(examples, key=lambda k: examples[k][0])
+        first_line, first_message = examples[first_identifier]
+        candidate_id = hashlib.sha256(
+            f"phpstan\0{relative}\0{counts}".encode("utf-8")
+        ).hexdigest()[:24]
+        witnesses.append(
+            CandidatePath(
+                id=f"phpstan_{candidate_id}",
+                class_id="type_witness",
+                engine="phpstan",
+                canonical_file=relative,
+                line=first_line,
+                source_node="static_type_analysis",
+                intermediates=[],
+                sink_node=first_identifier,
+                snippet=first_message,
+                context="",
+                metadata={
+                    "witness_kind": "phpstan_diagnostic_summary",
+                    "identifier": first_identifier,
+                    "identifier_counts": dict(sorted(counts.items())),
+                    "diagnostic_count": total,
+                    "authoritative": False,
+                },
             )
+        )
     return witnesses
-
 
 def run_phpstan(
     workspace: Path,

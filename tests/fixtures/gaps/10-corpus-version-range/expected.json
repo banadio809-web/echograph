@@ -1,0 +1,5 @@
+{
+  "expect": "candidate",
+  "reason_contains": "version",
+  "module": "corpus"
+}

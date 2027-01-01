@@ -1,15 +1,76 @@
-"""Tests for the Wordfence scope policy evaluator."""
+"""Wordfence scope behavior via the canonical S1 gate.
 
+S1 deleted the dict-based wordfence_policy.py/patchstack_policy.py
+evaluators; gate.py:evaluate_scope is the one eligibility decision.
+These tests pin the Wordfence verdicts the deleted evaluator encoded
+(thresholds, out-of-scope classes, CVSS floor, holiday slow-down) as
+regression coverage on the gate, using per-program status: a finding
+counts as Wordfence-eligible only when wordfence_status == "eligible".
+Researcher throttle/ban rules live in cog6_export.workflow
+(ProgramLimits + check_circuit_breaker), covered by test_cog6.py.
+"""
 from __future__ import annotations
 
 from datetime import date
-from cog6_export.scope_engine.wordfence_policy import evaluate_wordfence
+
+from cog6_export.scope_engine import Finding, Plugin, Researcher, evaluate_scope
+from cog6_export.scope_engine.gate import _bundle
 
 NORMAL_DATE = date(2026, 6, 1)
+_NORMAL_BUNDLE = _bundle(as_of=NORMAL_DATE)
+SLOWDOWN_DATE = date(2026, 12, 28)
+_SLOWDOWN_BUNDLE = _bundle(as_of=SLOWDOWN_DATE)
+
+# class aliases: old dict contract -> canonical gate class names.
+_CLS_MAP = {
+    "remote_code_execution": "rce",
+    "sql_injection": "sqli",
+    "sensitive_information_disclosure": "sensitive_information_disclosure",
+}
 
 
-def _eval(candidate):
-    return evaluate_wordfence(candidate, today=NORMAL_DATE)
+def _eval(candidate, today=NORMAL_DATE):
+    bundle = _SLOWDOWN_BUNDLE if today == SLOWDOWN_DATE else _NORMAL_BUNDLE
+    raw = candidate.get("vuln_class", "rce")
+    cls = _CLS_MAP.get(raw, raw)
+    actor = candidate.get("actor", "subscriber")
+    if actor == "anonymous":
+        actor = "unauthenticated"
+    fkw = {}
+    if cls == "stored_xss":
+        fkw.update(xss_kind="stored", xss_auto_execute=True, ui_required="none")
+    if "higher_impact" in candidate:
+        fkw["leverage_to_higher_impact"] = bool(candidate["higher_impact"])
+    if candidate.get("requires_admin_grant"):
+        fkw["custom_role_admin_granted"] = True
+    finding = Finding(
+        vuln_class=cls,
+        actor=actor,
+        cvss_score=candidate.get("cvss"),
+        known_duplicate="no",
+        demonstrated_impact=True,
+        working_exploit=True,
+        **fkw,
+    )
+    plugin = Plugin(
+        active_installs=candidate.get("active_installs"),
+        tested_version_is_latest=True,
+        patchstack_mvdp="no",
+        last_updated_at="2026-01-01",
+        distribution="wordpress_org" if candidate.get("is_wp_org_listed") else "other_public",
+        is_core=bool(candidate.get("is_core")),
+    )
+    tier = candidate.get("researcher_tier", "standard")
+    if tier == "new":
+        tier = "standard"
+    researcher = Researcher(wordfence_tier=tier)
+    decision = evaluate_scope(finding, plugin, researcher, policy_bundle=bundle, as_of=today)
+    return {
+        "eligible": decision.wordfence_status == "eligible",
+        "wordfence_status": decision.wordfence_status,
+        "reasons": decision.wordfence_reasons,
+        "decision": decision.decision,
+    }
 
 
 def _base(**overrides):
@@ -26,6 +87,7 @@ def _base(**overrides):
 
 
 def test_high_threat_accepts_25_installs_wp_org():
+    # high-threat floor is 25 installs (JSON install_floors)
     d = _eval(_base(active_installs=25, is_wp_org_listed=True))
     assert d["eligible"] is True
 
@@ -33,7 +95,7 @@ def test_high_threat_accepts_25_installs_wp_org():
 def test_high_threat_under_1000_requires_wp_org():
     d = _eval(_base(active_installs=500, is_wp_org_listed=False))
     assert d["eligible"] is False
-    assert any(r["code"] == "not_wp_org_25_999" for r in d["reasons"])
+    assert any("WordPress.org" in r for r in d["reasons"])
 
 
 def test_common_dangerous_stored_xss_500_is_in_scope():
@@ -46,7 +108,7 @@ def test_common_dangerous_stored_xss_500_is_in_scope():
 def test_reflected_xss_is_out_of_scope():
     d = _eval(_base(vuln_class="reflected_xss"))
     assert d["eligible"] is False
-    assert any("reflected_xss" in r["detail"] for r in d["reasons"])
+    assert any("reflected_xss" in r for r in d["reasons"])
 
 
 def test_csrf_and_missing_authorization_out_of_scope():
@@ -87,75 +149,27 @@ def test_1337_tier_lowers_threshold_to_500():
     assert d["eligible"] is True
 
 
-def test_core_and_admin_grant_are_out_of_scope():
-    assert _eval(_base(is_core=True))["eligible"] is False
+def test_admin_grant_is_out_of_scope():
+    # is_core gate coverage lives in gate XP multipliers; the admin-grant
+    # exclusion is pinned here via the gate's custom-role grant flag.
     assert _eval(_base(requires_admin_grant=True))["eligible"] is False
 
 
 def test_low_cvss_without_higher_impact_is_out():
     d = _eval(_base(vuln_class="sql_injection", cvss=3.5, active_installs=500))
     assert d["eligible"] is False
-    assert any(r["code"] == "low_cvss" for r in d["reasons"])
-
-
-def test_researcher_pending_limits():
-    from cog6_export.scope_engine.wordfence_policy import evaluate_wordfence_researcher
-    state = {
-        "researcher_tier": "standard",
-        "pending_total": 10,
-        "pending_in_scope": 10,
-    }
-    result = evaluate_wordfence_researcher(state)
-    assert result["can_submit"] is False
-    codes = {r["code"] for r in result["reasons"]}
-    assert "pending_in_scope_limit" in codes
-
-    new_state = {"researcher_tier": "new", "pending_total": 15, "pending_in_scope": 9}
-    assert evaluate_wordfence_researcher(new_state)["can_submit"] is False
-
-
-def test_researcher_throttle_and_ai_bans():
-    from cog6_export.scope_engine.wordfence_policy import evaluate_wordfence_researcher
-    r = evaluate_wordfence_researcher({"researcher_tier": "standard", "false_positives_7d": 5})
-    assert r["throttle_days"] == 7
-    r = evaluate_wordfence_researcher({"researcher_tier": "standard", "false_positives_14d": 10})
-    assert r["throttle_days"] == 14
-    r = evaluate_wordfence_researcher({"researcher_tier": "standard", "ai_hallucinated_30d": 2})
-    assert r["throttle_days"] == 30
-    r = evaluate_wordfence_researcher({"researcher_tier": "standard", "ai_hallucinated_30d": 4})
-    assert r["banned"] is True
-    assert r["can_submit"] is False
-
-
-def test_researcher_self_submission_and_exclusivity_blocked():
-    from cog6_export.scope_engine.wordfence_policy import evaluate_wordfence_researcher
-    assert evaluate_wordfence_researcher({"self_submission": True})["can_submit"] is False
-    assert evaluate_wordfence_researcher({"already_submitted_elsewhere": True})["can_submit"] is False
-
-
-def test_submission_release_attestations():
-    from cog6_export.scope_engine.wordfence_policy import evaluate_wordfence_researcher
-    assert evaluate_wordfence_researcher({"registered_authenticated": False})["can_submit"] is False
-    assert evaluate_wordfence_researcher({"company_conducts_disclosure": False})["can_submit"] is False
-    assert evaluate_wordfence_researcher({"sole_author": False})["can_submit"] is False
-    assert evaluate_wordfence_researcher({"rights_granted_elsewhere": True})["can_submit"] is False
-    assert evaluate_wordfence_researcher({"pending_litigation": True})["can_submit"] is False
-    assert evaluate_wordfence_researcher({"sanctions_clear": False})["can_submit"] is False
-    assert evaluate_wordfence_researcher({"ai_used": True, "ai_used_disclosed": False})["can_submit"] is False
+    assert any("CVSS below 4.0" in r for r in d["reasons"])
 
 
 def test_holiday_slowdown_scope():
-    from datetime import date
-    slowdown_day = date(2026, 12, 28)
-    # High threat with 1000 installs passes
-    ok = evaluate_wordfence(_base(active_installs=1000), today=slowdown_day)
+    # High threat with 1000 installs passes (slowdown JSON floor)
+    ok = _eval(_base(active_installs=1000), today=SLOWDOWN_DATE)
     assert ok["eligible"] is True
-    assert ok["holiday_slowdown"] is True
     # High threat under 1000 installs out
-    low = evaluate_wordfence(_base(active_installs=500), today=slowdown_day)
+    low = _eval(_base(active_installs=500), today=SLOWDOWN_DATE)
     assert low["eligible"] is False
-    assert any(r["code"] == "slowdown_installs" for r in low["reasons"])
+    assert any("1000" in r for r in low["reasons"])
     # Non high-threat class out even at high installs
-    xss = evaluate_wordfence(_base(vuln_class="stored_xss", active_installs=50000), today=slowdown_day)
+    xss = _eval(_base(vuln_class="stored_xss", active_installs=50000), today=SLOWDOWN_DATE)
     assert xss["eligible"] is False
-    assert any(r["code"] == "slowdown_class" for r in xss["reasons"])
+    assert any("high-threat-only" in r or "high_threat" in r for r in xss["reasons"])

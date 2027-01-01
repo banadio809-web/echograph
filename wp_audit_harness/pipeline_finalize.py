@@ -36,7 +36,6 @@ def _write_json(path: Path, payload: Any) -> None:
 
 
 def _pipeline_config_hash(config: PipelineConfig) -> str:
-    import os
 
     excluded = {
         "out_dir", "plugin_zip", "plugin_dir", "registry_url", "skip_if_seen",
@@ -332,7 +331,6 @@ def _finalize_summary(summary: PipelineSummary, out_dir: Path) -> None:
     # Quick-wins S8.7: wire dashboard_export into finalize (best-effort;
     # never breaks the pipeline) and print a review-reason histogram.
     try:
-        from collections import Counter as _Counter
 
         from .dashboard_export import export_dashboard as _export_dashboard
 

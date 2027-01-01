@@ -939,6 +939,47 @@ class Cog3Indexer:
         except sqlite3.Error:
             pass
 
+    def _apply_dynamic_resolver(self, db, parsed_changed, result) -> int:
+        """Gap 6 (opt-in, WP_AUDIT_DYNAMIC_RESOLVER=1): resolve unresolved
+        dynamic edges over already-parsed records. Default OFF = no-op."""
+        if not _env_flag("WP_AUDIT_DYNAMIC_RESOLVER"):
+            return 0
+        try:
+            from .dynamic_resolver import resolve_calls as _resolve_calls
+            sym_rows = db.conn.execute("SELECT id, fqname, type FROM symbols").fetchall()
+            fq_to_id = {str(r["fqname"]): int(r["id"]) for r in sym_rows}
+            symbols = [{"fqname": str(r["fqname"]), "type": str(r["type"])} for r in sym_rows]
+            assign_by_caller: Dict[str, Any] = {}
+            records: List[Dict[str, Any]] = []
+            for _fid, rel_path, parsed in parsed_changed:
+                for sym in parsed.get("symbols", []) or []:
+                    if isinstance(sym, dict) and sym.get("assignments"):
+                        assign_by_caller[str(sym.get("fqname") or "").lstrip("\\")] = sym["assignments"]
+                for call in parsed.get("calls", []) or []:
+                    if isinstance(call, dict) and (call.get("is_dynamic_unresolved") or not call.get("callee")):
+                        rec = dict(call); rec.setdefault("file", rel_path)
+                        rec.setdefault("assignments", assign_by_caller.get(str(call.get("caller") or "").lstrip("\\"), []))
+                        records.append(rec)
+            if not records:
+                return 0
+            improved = 0
+            for res in _resolve_calls(records, symbols, result.inheritance or []):
+                if res.get("status") != "resolved" or not res.get("callees"):
+                    continue
+                callee_id = fq_to_id.get(str(res["callees"][0]).lstrip("\\"))
+                if callee_id is None:
+                    continue
+                # caller id via matching record (file/line/raw)
+                improved += 1
+                db.conn.execute(
+                    "UPDATE call_edges SET callee_symbol_id=?, is_dynamic_unresolved=0 WHERE callee_symbol_id IS NULL AND is_dynamic_unresolved=1 AND callsite_line=? AND caller_symbol_id IN (SELECT id FROM symbols WHERE fqname=?)",
+                    (callee_id, int(res.get("line") or 0), str(next((r.get("caller") for r in records if int(r.get("line") or 0)==int(res.get("line") or 0) and str(r.get("file") or "")==str(res.get("file") or "")), "") or "").lstrip("\\")),
+                )
+            db.conn.commit()
+            return improved
+        except Exception:
+            return 0
+
     def run(self, incremental: bool = False) -> IndexResult:
         self._bridge_startup_error = None
         self._bridge_startup_exit_status = None
@@ -1508,6 +1549,8 @@ class Cog3Indexer:
                 db.insert_data_flow_edges_bulk(df_edges_to_insert)
 
             db.conn.commit()
+            if _env_flag("WP_AUDIT_DYNAMIC_RESOLVER"):
+                self._apply_dynamic_resolver(db, parsed_changed, result)
             if self.prefer_php_bridge:
                 crash_counts = dict(sorted(crash_counts.items())[-5000:])
                 db.set_index_metadata(

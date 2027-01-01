@@ -362,7 +362,6 @@ def replay_state_minimized(
 def main(argv: list[str] | None = None) -> int:
     """Standalone CLI, same flags as replay --state."""
     import argparse
-    import sys
     from .runner import select_hypothesis
     parser = argparse.ArgumentParser(prog="echograph-state-replay")
     parser.add_argument("hypotheses")

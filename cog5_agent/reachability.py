@@ -197,7 +197,17 @@ def _iter_lines(slice_result: dict[str, Any]) -> list[tuple[str, int, str, str]]
 
 
 _CAP_RE = re.compile(r"current_user_can\s*\(\s*(['\"])((?:(?!\1).)+)\1")
+_CAP_CONST_RE = re.compile(r"current_user_can\s*\(\s*(?:self::|static::|[A-Z][A-Za-z0-9_]*::)([A-Z][A-Z0-9_]*)\s*\)")
+_CONST_DEF_RE5 = re.compile(r"(?:const\s+|define\s*\(\s*['\"])([A-Z][A-Z0-9_]*)\s*(?:=[^;]*?|[^,)]*?,\s*)['\"]([^'\"]+)['\"]")
 _CAP_DYNAMIC_RE = re.compile(r"current_user_can\s*\(\s*\$")
+
+
+def _resolve_slice_consts(lines: list[tuple[str, int, str, str]]) -> dict[str, str]:
+    out: dict[str, str] = {}
+    for _role, _f, _n, code in lines:
+        for m in _CONST_DEF_RE5.finditer(code):
+            out.setdefault(m.group(1).upper(), m.group(2))
+    return out
 _NONCE_RE = re.compile(r"\b(check_ajax_referer|check_admin_referer|wp_verify_nonce)\s*\(")
 _LOGGED_IN_RE = re.compile(r"\bis_user_logged_in\s*\(\s*\)")
 _PERM_CB_RE = re.compile(r"""['"]permission_callback['"]\s*=>\s*(\[[^\]]+\]|array\s*\([^)]*\)|[^,\]]+)""", re.IGNORECASE)
@@ -279,6 +289,16 @@ def _classify_entry(
     for _role, _f, _n, code in lines:
         if re.search(r"add_action\s*\(\s*['\"]init['\"]", code):
             return "init_hook", entry_point or "init", "unauthenticated", []
+    # Direct-file script: bootstraps WP itself (wp-load.php) and reads
+    # superglobals at top level with no hook registration. Reachable by
+    # any web client that can hit the file; gates inside apply normally.
+    for _role, _f, _n, code in lines:
+        if "wp-load.php" in code and re.search(r"\b(require|include)(_once)?\b", code):
+            return "direct_file", entry_point or "direct_file", "unauthenticated", []
+    # $this-targeted hook registration (add_action($var, [$this,'m']))
+    for _role, _f, _n, code in lines:
+        if re.search(r"add_action\s*\(\s*\$[A-Za-z_]\w*", code):
+            return "dynamic_hook", entry_point or "dynamic_hook", "unauthenticated", []
 
     # Auth context from upstream stages is a hint, not proof of the gate stack.
     auth = str(path_summary.get("auth_context", "")).strip().lower()
@@ -457,8 +477,17 @@ def trace_reachability(
                     f"capability check at {file_rel}:{lno} is after the sink line; not a gate"
                 )
             continue
+        const_caps = _resolve_slice_consts(lines)
+        resolved_caps: list[str] = []
+        for cm in _CAP_CONST_RE.finditer(code):
+            lit = const_caps.get(cm.group(1).upper())
+            if lit:
+                resolved_caps.append(lit)
+            else:
+                unknowns.append(f"unresolved capability constant '{cm.group(1)}' at {file_rel}:{lno}; minimum role unproven")
         for m in _CAP_RE.finditer(code):
-            cap = m.group(2)
+            resolved_caps.append(m.group(2))
+        for cap in resolved_caps:
             if cap in CAP_MIN_ROLE:
                 role = CAP_MIN_ROLE[cap]
                 saw_cap_gate = True

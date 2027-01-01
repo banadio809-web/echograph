@@ -59,3 +59,11 @@ control-panel/tests-fixture/out2/
 experimental/echograph-lab/data/
 runtime_lab/echograph/data/
 
+
+# Item 10 safety: local EchoSpider lab tree (WP installs, accounts.json
+# credentials, ~330 MB). Never commit -- git add . must not sweep this in.
+echospider_lab/
+
+# Regenerable Go scanner outputs (tools/echograph-go)
+tools/echograph-go/go-summary-*.json
+tools/echograph-go/*.exe

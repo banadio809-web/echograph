@@ -19,7 +19,7 @@ class TestOpengrepScope(unittest.TestCase):
 
         return (
             mock.patch.object(opengrep_runner.shutil, "which", return_value="opengrep"),
-            mock.patch.object(opengrep_runner.subprocess, "run", side_effect=run),
+            mock.patch.object(opengrep_runner, "run_with_tree_timeout", side_effect=run),
         )
 
     def test_incremental_opengrep_receives_only_changed_workspace_files(self) -> None:

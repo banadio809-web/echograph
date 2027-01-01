@@ -40,7 +40,8 @@
         "coverage.updated",
         "exploration.completed",
         "role.discovered",
-        "egress.blocked"
+        "egress.blocked",
+        "probe.oracle_hit"
       ]
     },
     "plugin_slug": {

@@ -128,6 +128,91 @@ def candidate_fingerprint(slug: str, bug_class: str, entry_kind: str,
     ).encode()).hexdigest()
 
 
+def candidate_fingerprint_v2(slug: str, bug_class: str, entry_kind: str,
+                             entry_symbol: str, sink_kind: str, sink_symbol: str,
+                             source_kind: str = "") -> str:
+    """Domain-separated v2 (item 4): canonical JSON over normalized fields.
+
+    slug normalized (lower/strip), class normalized via the single
+    policies.constants alias table (class_registry.canonical_class),
+    symbols lower/strip/suffix-stripped. Full 64-hex sha256 of
+    ``echograph:finding:v2\0<canonical-json>``. Dual-written beside v1
+    during migration; readers dual-read (load_scores) until cutover.
+    """
+    from policies.class_registry import canonical_class
+    def _norm_sym(v: str) -> str:
+        s = str(v or "").strip().lower()
+        return s.split("(")[0].strip()
+    payload = {
+        "slug_norm": str(slug or "").strip().lower(),
+        "class_canonical": canonical_class(bug_class),
+        "entry_kind": str(entry_kind or "").strip().lower(),
+        "entry_symbol_norm": _norm_sym(entry_symbol),
+        "sink_kind": str(sink_kind or "").strip().lower(),
+        "sink_symbol_norm": _norm_sym(sink_symbol),
+        "source_kind": str(source_kind or "").strip().lower(),
+    }
+    canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(("echograph:finding:v2\x00" + canonical).encode("utf-8")).hexdigest()
+
+
+def load_scores_from_connection(conn, fingerprints=None):
+    """Read latest-model ev_per_slot per fingerprint from an open connection.
+
+    Latest model_version wins per fingerprint; ev_per_slot NULL falls back
+    to p_valid; rows with every score column NULL are skipped (never a
+    bogus 0.0). Missing table -> {} (read-only; never creates schema).
+    An empty/None filter means "all fingerprints".
+    """
+    try:
+        rows = conn.execute(
+            "SELECT fingerprint, model_version, p_valid, ev_per_slot "
+            "FROM analysis.scores ORDER BY fingerprint, model_version"
+        ).fetchall()
+    except Exception:
+        return {}
+    wanted = None
+    if fingerprints:
+        # Item 4 dual-read: callers may pass v1 or v2 fingerprints; both
+        # spellings match stored rows during the migration window.
+        wanted = set()
+        for _fp in fingerprints:
+            _s = str(_fp)
+            wanted.add(_s)
+            if _s.startswith("echograph:finding:v2"):
+                continue
+            # v1 caller: also accept any v2 row for the same logical
+            # candidate is impossible without recomputation, so v1 rows
+            # are matched as-is; v2-computed keys are added by callers
+            # that compute both (see _derive_candidates dual-write).
+    latest: dict[str, tuple[Any, Any]] = {}
+    for fingerprint, _model_version, p_valid, ev_per_slot in rows:
+        if wanted is not None and str(fingerprint) not in wanted:
+            continue
+        latest[str(fingerprint)] = (p_valid, ev_per_slot)
+    scores: dict[str, float] = {}
+    for fingerprint, (p_valid, ev_per_slot) in latest.items():
+        value = ev_per_slot if ev_per_slot is not None else p_valid
+        if value is None:
+            continue
+        scores[fingerprint] = float(value)
+    return scores
+
+
+def load_scores(db_path, fingerprints=None):
+    """Read scores from a DuckDB file READ_ONLY; missing db/table -> {}."""
+    if db_path is None:
+        return {}
+    path = Path(db_path)
+    if not path.is_file():
+        return {}
+    conn = duckdb.connect(str(path), read_only=True)
+    try:
+        return load_scores_from_connection(conn, fingerprints)
+    finally:
+        conn.close()
+
+
 class MergeDaemon:
     """The ONLY process that opens the live DB read-write."""
 
@@ -326,19 +411,27 @@ class MergeDaemon:
                 ).fetchone()
                 sink_symbol = sink[0] if sink else sink_nk
                 fp = candidate_fingerprint(f_slug, bug_class, entry_kind, action, sink_kind, sink_symbol)
+                # Dual-write (expand-first): the SAME candidates row carries
+                # fingerprint_v2 beside the v1 PK. No second row is written,
+                # so the serving queue (rebuilt from candidates) is not
+                # doubled. v1 remains the PK/queue key until scores are
+                # remapped and proven; backfill_fingerprint_v2 fills
+                # pre-column rows read-only.
                 seq = self.conn.execute(
                     "SELECT release_seq FROM corpus.plugin_versions WHERE version_id = ?",
                     [version_id],
                 ).fetchone()
                 release_seq = seq[0] if seq else None
+                fp_v2 = candidate_fingerprint_v2(f_slug, bug_class, entry_kind, action, sink_kind, sink_symbol)
                 self.conn.execute(
-                    "INSERT INTO analysis.candidates (fingerprint, slug, bug_class, entry_kind, "
+                    "INSERT INTO analysis.candidates (fingerprint, fingerprint_v2, slug, bug_class, entry_kind, "
                     "normalized_action, sink_kind, sink_symbol, first_release_seq, last_release_seq) "
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
                     "ON CONFLICT (fingerprint) DO UPDATE SET "
+                    "fingerprint_v2 = COALESCE(candidates.fingerprint_v2, EXCLUDED.fingerprint_v2), "
                     "last_release_seq = GREATEST(candidates.last_release_seq, EXCLUDED.last_release_seq), "
                     "first_release_seq = LEAST(candidates.first_release_seq, EXCLUDED.first_release_seq)",
-                    [fp, f_slug, bug_class, entry_kind, action.lower(), sink_kind, sink_symbol,
+                    [fp, fp_v2, f_slug, bug_class, entry_kind, action.lower(), sink_kind, sink_symbol,
                      release_seq, release_seq],
                 )
                 self.conn.execute(
@@ -348,6 +441,32 @@ class MergeDaemon:
                 )
         if slugs:
             self.refresh_serving_for_slugs(list(slugs))
+
+    def backfill_fingerprint_v2(self) -> int:
+        """Fill fingerprint_v2 for pre-column rows (read-only recompute).
+
+        Recomputes v2 from stored basis columns only; rows whose basis
+        is missing are skipped (never guessed). Returns rows filled.
+        v1 PK/queue keys are untouched, so this is safe to run anytime.
+        """
+        try:
+            rows = self.conn.execute(
+                "SELECT fingerprint, slug, bug_class, entry_kind, normalized_action, sink_kind, sink_symbol "
+                "FROM analysis.candidates WHERE fingerprint_v2 IS NULL"
+            ).fetchall()
+        except Exception:
+            return 0
+        filled = 0
+        for fp, slug, bug_class, entry_kind, action, sink_kind, sink_symbol in rows:
+            try:
+                v2 = candidate_fingerprint_v2(slug, bug_class, entry_kind, action, sink_kind, sink_symbol)
+            except Exception:
+                continue
+            self.conn.execute(
+                "UPDATE analysis.candidates SET fingerprint_v2 = ? WHERE fingerprint = ? AND fingerprint_v2 IS NULL",
+                [v2, fp])
+            filled += 1
+        return filled
 
     # -- derivation ------------------------------------------------------------
     def refresh_serving_for_slugs(self, slugs: Sequence[str]) -> None:

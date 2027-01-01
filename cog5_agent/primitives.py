@@ -409,6 +409,47 @@ class Cog5Primitives:
         ctor_range = self._find_class_guard_range(entry_lines, entry_line)
         if ctor_range is not None:
             _add_segment("class_guard", entry_file, ctor_range[0], ctor_range[1])
+        # Capability constant definitions (const CAP = '...') so reachability
+        # can resolve current_user_can(Class::CAP) to its literal.
+        _const_re = re.compile(r"\bconst\s+([A-Z][A-Z0-9_]*)\s*=\s*['\"][^'\"]+['\"]")
+        for _ci, _cline in enumerate(entry_lines, start=1):
+            if _const_re.search(_cline):
+                _add_segment("class_guard", entry_file, _ci, _ci)
+        # Same for the sink file when it differs from the entry file.
+        if sink_file != entry_file:
+            try:
+                _sink_lines = self._read_lines(sink_file)
+            except Exception:
+                _sink_lines = []
+            for _ci, _cline in enumerate(_sink_lines, start=1):
+                if _const_re.search(_cline):
+                    _add_segment("class_guard", sink_file, _ci, _ci)
+        # Capability constants are often defined on the main plugin class
+        # in a root-level file (e.g. const OPT_COMMON_CAPABILITY in
+        # sns-count-cache.php) while the guarded sink sits in includes/.
+        # Add const-def lines from root-level PHP files (cached per
+        # instance) so reachability can resolve Class::CAP references.
+        _root_consts = getattr(self, "_root_const_defs", None)
+        if _root_consts is None:
+            _root_consts = []
+            try:
+                for _p in sorted(self.workspace_dir.glob("*.php"))[:25]:
+                    _rel = _p.relative_to(self.workspace_dir).as_posix()
+                    if _rel in (entry_file, sink_file):
+                        continue
+                    try:
+                        _lines = self._read_lines(_rel)
+                    except Exception:
+                        continue
+                    for _ci, _cline in enumerate(_lines, start=1):
+                        if _const_re.search(_cline):
+                            _root_consts.append((_rel, _ci))
+            except Exception:
+                _root_consts = []
+            self._root_const_defs = _root_consts  # type: ignore[attr-defined]
+        for _rel, _ci in _root_consts:
+            if _rel not in (entry_file, sink_file):
+                _add_segment("class_guard", _rel, _ci, _ci)
 
         # Entry callback window (clamped to enclosing method to exclude unrelated sibling methods)
         entry_start, entry_end = entry_line - context_lines, entry_line + context_lines

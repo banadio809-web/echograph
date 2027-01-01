@@ -20,6 +20,18 @@ from .builtin_scanner import ELIGIBILITY_ALIASES
 
 _ECHOGRAPH_CLASS = "arbitrary_options_update"
 
+# EchoGraph classes now traced beyond options (general sink rule).
+_ECHOGRAPH_CLASSES = frozenset({
+    "arbitrary_options_update", "arbitrary_file_upload",
+    "arbitrary_file_read", "arbitrary_file_delete", "rce",
+    "auth_bypass_admin", "privesc_admin",
+})
+
+
+def _candidate_class(cand):
+    hint = str((cand or {}).get("vuln_class_hint") or "").strip()
+    return hint if hint in _ECHOGRAPH_CLASSES else _ECHOGRAPH_CLASS
+
 
 def _eligible(class_id, eligible_set):
     if not eligible_set:
@@ -39,7 +51,7 @@ def _parse_site(site):
     return canonicalize_path(text), 1
 
 
-def _sink_call_snippet(sink, literals, option_name):
+def _sink_call_snippet(sink, literals, option_name, cand=None):
     """Reconstruct the sink call so Cog 4 gates see the real option-name expr.
 
     G2 (arbitrary options update) inspects arg0 of update_option(...) in the
@@ -48,6 +60,16 @@ def _sink_call_snippet(sink, literals, option_name):
     LITERAL_OPTION_NAME kill that the builtin scanner already applies.
     """
     target = str(sink.get("target") or "update_option")
+    if cand is not None and _candidate_class(cand) != _ECHOGRAPH_CLASS:
+        # General sink: reconstruct decisive-arg call from literals.
+        decisive = str(literals.get("name_expr") or "").strip()
+        other = str(literals.get("value_expr") or "").strip()
+        arg_idx = sink.get("arg")
+        if decisive:
+            if arg_idx == 1 and other:
+                return "{}({}, {})".format(target, other, decisive)
+            return "{}({})".format(target, decisive)
+        return target
     name_expr = str(literals.get("name_expr") or "").strip()
     if not name_expr:
         return str(option_name or target)
@@ -79,7 +101,7 @@ def echograph_candidate_to_path(cand, scoped):
     entry = cand.get("entrypoint") if isinstance(cand.get("entrypoint"), dict) else {}
     hooks = "{}:{}".format(entry.get("kind") or "", entry.get("id") or "")
     option_name = literals.get("option_name") or ""
-    snippet = _sink_call_snippet(sink, literals, option_name)
+    snippet = _sink_call_snippet(sink, literals, option_name, cand)
     metadata = {
         "authority": "candidate_only",
         "engine": "echograph",
@@ -99,7 +121,7 @@ def echograph_candidate_to_path(cand, scoped):
     ).hexdigest()
     return CandidatePath(
         id="echograph-" + str(cand.get("candidate_id") or sig[:16]),
-        class_id=_ECHOGRAPH_CLASS,
+        class_id=_candidate_class(cand),
         engine="echograph",
         canonical_file=canonical_file,
         line=line,
@@ -116,10 +138,10 @@ def echograph_candidate_to_path(cand, scoped):
 def run_echograph(workspace, slug="", version="", installs=None,
                   eligible_classes=None, rel_files=None, out_dir=None,
                   lab_base_url=None, lab_events_path=None,
-                  lab_ledger_path=None, php_texts=None):
+                  lab_ledger_path=None, php_texts=None, lab_transport=None):
     warnings = []
     summary = {"status": "ok", "candidates": 0}
-    if not _eligible(_ECHOGRAPH_CLASS, eligible_classes):
+    if eligible_classes and not any(_eligible(c, eligible_classes) for c in _ECHOGRAPH_CLASSES):
         summary["status"] = "skipped_ineligible_class"
         summary["verdict_counts"] = {}
         summary["category_counts"] = {}
@@ -182,6 +204,8 @@ def run_echograph(workspace, slug="", version="", installs=None,
         # anonymous-reachable variant is never lost to the authenticated one.
         by_site = {}
         for cand in candidates:
+            if eligible_classes and not _eligible(_candidate_class(cand), eligible_classes):
+                continue
             try:
                 scoped = scope_record(cand, {slug: installs} if installs is not None else None)
             except Exception:
@@ -293,6 +317,7 @@ def run_echograph(workspace, slug="", version="", installs=None,
                 for _hd in {id(v): v for v in hyp_by_candidate.values()}.values():
                     try:
                         _res = run_differential(_hd, lab_base_url, lab_events_path,
+                                                transport=lab_transport,
                                                 ledger_path=lab_ledger_path)
                         diff_by_hyp[_hd["hypothesis_id"]] = _res
                     except Exception as exc:  # noqa: BLE001

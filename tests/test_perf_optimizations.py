@@ -84,7 +84,7 @@ class TestPerfOptimizations(unittest.TestCase):
 
             with (
                 patch("cog4_gates.engines.psalm_runner.shutil.which", return_value="/usr/local/bin/psalm"),
-                patch("cog4_gates.engines.psalm_runner.subprocess.run", side_effect=fake_run),
+                patch("cog4_gates.engines.psalm_runner.run_with_tree_timeout", side_effect=fake_run),
                 patch.dict("os.environ", {"PSALM_CACHE_DIR": str(cache_dir), "PSALM_THREADS": "4"}),
             ):
                 cands, warns = run_psalm(ws, tool_version="Psalm 7.0.0")

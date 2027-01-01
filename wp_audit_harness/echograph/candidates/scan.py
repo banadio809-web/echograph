@@ -12,7 +12,6 @@ import json
 import re
 import zipfile
 from pathlib import Path
-from typing import Any
 
 from ..events import StageTimer
 from ..models import normalize_plugin_slug
@@ -25,6 +24,10 @@ from .guards import _dedupe_guards, _guard_helper_guards, guards_before
 from .proofs import _class_descendants, _property_class_from_functions
 from .taint import INPUT_RE, REST_SOURCE_RE, SOURCE_RE, _source_of, compute_taint
 from policies.constants import OPTION_SINKS
+try:
+    from .rules import GENERAL_SINK_RULES as _GENERAL_SINKS
+except Exception:  # noqa: BLE001
+    _GENERAL_SINKS = {}
 from .filters import (
     _class_hierarchy, _filter_registrations, _normalize_callback_ref,
     _property_class_hints,
@@ -203,7 +206,7 @@ def _helper_findings(handler: dict,
     for match in pattern.finditer(body):
         prefix = match.group(1) or ""
         name = match.group(2)
-        if name in OPTION_SINKS or name not in functions:
+        if name in OPTION_SINKS or name in _GENERAL_SINKS or name not in functions:
             continue
         paren = match.end() - 1
         end = match_delim(body, paren, "(", ")")
@@ -276,10 +279,10 @@ def _helper_findings(handler: dict,
 
 def _candidate(slug, version, installs, entry, handler,
                finding) -> dict:
+    _is_option = finding["sink_target"] in OPTION_SINKS
     sink = {"target": finding["sink_target"],
             "site": finding["site"],
-            "context_hint": "option_name"
-            if finding["sink_arg"] == 0 else "option_value"}
+            "context_hint": ("option_name" if finding["sink_arg"] == 0 else "option_value") if _is_option else "sink_arg"}
     if finding["sink_arg"] is not None:
         sink["arg"] = finding["sink_arg"]
     literals = {}
@@ -295,6 +298,7 @@ def _candidate(slug, version, installs, entry, handler,
         if guard["kind"] == "nonce":
             literals["nonce_action"] = guard["detail"]
     key = "|".join([slug, entry["id"], finding["site"],
+                    finding.get("vuln_class_hint", "arbitrary_options_update"),
                     str(finding["sink_arg"])])
     candidate = {
         "candidate_id": "cand-" + hashlib.sha256(
@@ -303,7 +307,7 @@ def _candidate(slug, version, installs, entry, handler,
         "plugin_slug": slug,
         "plugin_version": version,
         "actor": entry["actor"],
-        "vuln_class_hint": "arbitrary_options_update",
+        "vuln_class_hint": finding.get("vuln_class_hint", "arbitrary_options_update"),
         "entrypoint": {
             "kind": entry["kind"], "id": entry["id"],
             "callback": handler["name"],
@@ -341,7 +345,7 @@ def _candidate(slug, version, installs, entry, handler,
         candidate["entrypoint"]["permission_unresolved"] = True
         candidate["static_confidence"] = round(
             candidate["static_confidence"] * 0.8, 3)
-    if finding["option_name"]:
+    if finding.get("option_name"):
         candidate["storage_container"] = \
             "option:" + finding["option_name"]
     return candidate

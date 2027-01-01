@@ -1,0 +1,5 @@
+{
+  "expect": "candidate",
+  "reason_contains": "sql",
+  "module": "semantic_dedupe"
+}

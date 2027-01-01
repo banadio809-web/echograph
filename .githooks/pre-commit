@@ -1,0 +1,9 @@
+#!/bin/sh
+# Item 7: fast local gate before commit (ruff + compileall on changed .py only; full pytest runs in CI).
+# Install: git config core.hooksPath .githooks
+set -e
+FILES=$( { git diff --cached --name-only --diff-filter=ACM; git diff --name-only --diff-filter=ACM; } | grep '\.py$' || true )
+if [ -n "$FILES" ]; then
+  echo "$FILES" | xargs python -m ruff check
+fi
+python -m compileall -q cog1_intake cog2_eligibility cog3_graph cog4_gates cog5_agent cog6_export cog7_seven wp_audit_harness policies

@@ -1,0 +1,5 @@
+{
+  "expect": "unresolved",
+  "reason_contains": "edit_post",
+  "module": "meta_caps"
+}

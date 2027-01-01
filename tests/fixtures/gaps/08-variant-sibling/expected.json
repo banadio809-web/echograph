@@ -1,0 +1,5 @@
+{
+  "expect": "clean",
+  "reason_contains": "manage_options",
+  "module": "variant_miner"
+}

@@ -2,6 +2,7 @@ import sys, tempfile, unittest
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).parents[1]))
 from cog6_export.scope_engine import *
+from cog6_export.scope_engine.gate import confirmation_priority, scope_hint
 from cog6_export.scope_routing import _as_evaluation
 from datetime import date as _date
 from cog6_export.scope_engine.gate import _bundle as _gate_bundle
@@ -64,6 +65,12 @@ class Cases(unittest.TestCase):
         f=F("stored_xss",actor="subscriber",xss_auto_execute=True); p=P()
         _d=evaluate_scope(f,p,Researcher(wordfence_pending=10),policy_bundle=_BUNDLE); wf=_as_evaluation(_d,'wordfence'); ps=_as_evaluation(_d,'patchstack')
         self.assertEqual(route(wf,ps,p,f,Policy(wordfence_pending=10)).route_to,"patchstack")
+    def test_hint_union_deprecated_projection(self):
+        # scope_hint/confirmation_priority are a deprecated projection
+        # with no production callers; the single verdict is evaluate_scope.
+        # This asserts only that the projection stays fail-closed on
+        # unknown installs (no scope claimed, explicit unknown_fields).
+        h=scope_hint("reflected_xss","unauthenticated",None); self.assertEqual(h,{"wordfence":False,"patchstack":False,"union":False,"unknown_fields":["installs"]})
     def test_hint_union(self):
         h=scope_hint("reflected_xss","unauthenticated",5000); self.assertEqual(h,{"wordfence":False,"patchstack":True,"union":True,"unknown_fields":[]})
         self.assertGreater(confirmation_priority(.5,h),confirmation_priority(.5,scope_hint("open_redirect","unauthenticated",5000)))

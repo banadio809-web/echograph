@@ -10,7 +10,6 @@ textutil are direct imports. No behaviour change.
 from __future__ import annotations
 
 import re
-from typing import Any
 
 from .guards import _else_block, _guard_dominates, _if_blocks, _implies_false, _implies_true
 from .taint import _assignments, _strip_outer_parens

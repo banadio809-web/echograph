@@ -10,33 +10,9 @@ from pathlib import Path
 from ..gates import REQUEST_INPUT_RE, canonicalize_path
 from ..models import CandidatePath
 
-ELIGIBILITY_ALIASES: dict[str, frozenset[str]] = {
-    "sql_injection": frozenset({"sql_injection", "sqli", "sql"}),
-    "xss": frozenset({"xss", "stored_xss", "reflected_xss", "dom_xss"}),
-    "local_file_inclusion": frozenset({"local_file_inclusion", "lfi", "path_traversal"}),
-    "arbitrary_options_update": frozenset(
-        {"arbitrary_options_update", "arbitrary_option_update", "options_update"}
-    ),
-    "arbitrary_file_upload": frozenset(
-        {"arbitrary_file_upload", "file_upload", "upload"}
-    ),
-    "arbitrary_file_read": frozenset(
-        {"arbitrary_file_read", "arbitrary_php_file_read", "file_read"}
-    ),
-    "arbitrary_file_deletion": frozenset(
-        {"arbitrary_file_deletion", "arbitrary_php_file_deletion", "file_delete"}
-    ),
-    "auth_bypass": frozenset({"auth_bypass", "authentication_bypass"}),
-    "privilege_escalation": frozenset(
-        {"priv_esc", "privilege_escalation", "privilege_escalation_admin"}
-    ),
-    "broken_access_control": frozenset(
-        {"broken_access_control", "privilege_escalation", "missing_auth"}
-    ),
-    "info_disclosure": frozenset({"info_disclosure", "information_disclosure"}),
-    "exec": frozenset({"exec", "command_injection", "cmdi", "rce"}),
-    "unserialize": frozenset({"unserialize", "object_injection", "deserialization"}),
-}
+# Single-sourced in policies.class_registry (item 4); re-exported here
+# so existing importers (cpg/psalm/opengrep/echograph runners) keep working.
+from policies.class_registry import ELIGIBILITY_ALIASES  # noqa: E402,F401
 
 _SINK_PATTERNS: dict[str, re.Pattern[str]] = {
     "sql_injection": re.compile(
@@ -191,6 +167,37 @@ def _context(
     return "\n".join(lines[start:end])
 
 
+def _enclosing_function_start(lines: list[str], line: int) -> int | None:
+    idx = line - 1
+    while idx >= 0:
+        if re.search(r"\bfunction\s+(?:&\s*)?[A-Za-z_]\w*\s*\(", lines[idx]):
+            break
+        idx -= 1
+    if idx < 0:
+        return None
+    depth = 0
+    seen = False
+    for j in range(idx, len(lines)):
+        depth += lines[j].count("{") - lines[j].count("}")
+        if "{" in lines[j]:
+            seen = True
+        if seen and depth <= 0:
+            return idx + 1 if idx + 1 <= line <= j + 1 else None
+    return None
+
+
+def _wide_context(source: str, line: int, *, lines: list[str] | None = None, radius: int = 12) -> tuple[str, int]:
+    if lines is None:
+        lines = source.splitlines()
+    fn_start = _enclosing_function_start(lines, line)
+    start = max(0, line - radius - 1)
+    if fn_start is not None:
+        start = min(start, fn_start - 1)
+    start = max(start, (line - 1) - 220)
+    end = min(len(lines), line + radius)
+    return "\n".join(lines[start:end]), start + 1
+
+
 def _candidate_id(class_id: str, rel_file: str, line: int, snippet: str) -> str:
     value = "\0".join((class_id, rel_file, str(line), " ".join(snippet.split())))
     return hashlib.sha256(value.encode("utf-8", errors="replace")).hexdigest()[:24]
@@ -221,6 +228,7 @@ def _make_candidate(
     *,
     source_node: str | None = None,
     intermediates: list[str] | None = None,
+    context_start_line: int | None = None,
 ) -> CandidatePath:
     return CandidatePath(
         id=_candidate_id(class_id, rel_file, line, snippet),
@@ -233,7 +241,7 @@ def _make_candidate(
         sink_node=snippet,
         snippet=snippet,
         context=context,
-        metadata={"context_start_line": max(1, line - 12)},
+        metadata={"context_start_line": int(context_start_line) if context_start_line else max(1, line - 12)},
     )
 
 
@@ -267,7 +275,7 @@ def _scan_file(
         snippet, line = _statement(source, offset, line_starts=line_starts)
         if not snippet:
             return
-        context = _context(source, line, lines=source_lines)
+        context, ctx_start = _wide_context(source, line, lines=source_lines)
         candidates.append(
             _make_candidate(
                 class_id,
@@ -277,6 +285,7 @@ def _scan_file(
                 context,
                 source_node=source_node,
                 intermediates=intermediates,
+                context_start_line=ctx_start,
             )
         )
 
@@ -291,7 +300,7 @@ def _scan_file(
         tail = snippet[match.end() - match.start():].strip()
         if not re.search(r"\$|\b(?:get_|apply_filters|sprintf|wp_kses|esc_\w+)\w*\s*\(", tail, re.IGNORECASE):
             continue
-        context = _context(source, line, lines=source_lines)
+        context, _ctx_start = _wide_context(source, line, lines=source_lines)
         add("xss", match.start(), source_node=_source_for(snippet, context))
 
     for match in _INCLUDE_RE.finditer(masked):
@@ -355,7 +364,7 @@ def _scan_file(
                 re.IGNORECASE,
             ):
                 continue
-            context = _context(source, line, lines=source_lines)
+            context, ctx_start = _wide_context(source, line, lines=source_lines)
             if _eligible("xss", eligible_classes):
                 candidates.append(
                     _make_candidate(
@@ -368,6 +377,7 @@ def _scan_file(
                             f"stored:{stored_source.group(0)}" if stored_source else "unknown"
                         ),
                         intermediates=["return_sprintf"],
+                        context_start_line=ctx_start,
                     )
                 )
 

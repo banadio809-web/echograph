@@ -170,8 +170,10 @@ class TestCog6OnlineUrlCacheAndParallel(unittest.TestCase):
         distinct = set(urls)
         self.assertEqual(len(urls), len(distinct), f"duplicate HTTP calls: {urls}")
         osv = {u for u in urls if "osv.dev" in u}; gh = {u for u in urls if "github" in u}; wf = {u for u in urls if "wordfence" in u}
-        self.assertEqual((len(osv), len(gh), len(wf)), (3, 3, 1), urls)
-        self.assertEqual(len(urls), 7)  # 10 findings would have cost 20 OSV+GitHub calls uncached
+        # fixtures=[] supplied => Wordfence makes zero HTTP calls (explicit
+        # fixtures win over live fetch; Cog6 supplied-fixtures contract).
+        self.assertEqual((len(osv), len(gh), len(wf)), (3, 3, 0), urls)
+        self.assertEqual(len(urls), 6)  # 10 findings would have cost 20 OSV+GitHub calls uncached
         self.assertTrue(all(r.verdict.value == "DEDUPE_CLEAR" for r in results))
         # Ordering/statuses preserved
         self.assertEqual(list(results[0].connector_statuses.keys()), ["wordfence_feed", "osv_unversioned", "github_issues_prs"])

@@ -204,8 +204,16 @@ INTERNAL_OPTION_RE = re.compile(
 
 
 def canonicalize_path(path: str) -> str:
-    """Normalize OS path separators and collapse redundant segments."""
-    cleaned = path.replace("\\", "/").lstrip("./")
+    """Normalize OS path separators; strip only a leading './'.
+
+    ``lstrip('./')`` would silently eat meaningful ``../`` prefixes
+    (and leading slashes), turning out-of-workspace paths into
+    plausible-looking in-workspace ones -- the root cause of shredded
+    Psalm SARIF paths. ``..`` segments are preserved verbatim.
+    """
+    cleaned = path.replace("\\", "/")
+    if cleaned.startswith("./"):
+        cleaned = cleaned[2:]
     parts = [p for p in PurePosixPath(cleaned).parts if p not in ("", ".")]
     return "/".join(parts)
 
@@ -458,10 +466,34 @@ def _condition_dominates_sink(
     return False
 
 
+_CONST_CAP_RE = re.compile(
+    r"current_user_can\s*\(\s*(?:self::|static::|[A-Z][A-Za-z0-9_]*::)([A-Z][A-Z0-9_]*)\b", re.IGNORECASE
+)
+_CONST_DEF_RE = re.compile(
+    r"(?:const\s+|define\s*\(\s*['\"])([A-Z][A-Z0-9_]*)\s*(?:=[^;]*?|[^,)]*?,\s*)['\"]([^'\"]+)['\"]")
+
+
+def _resolve_const_caps(text: str) -> dict[str, str]:
+    """Map CAP_CONSTANT name -> literal value from const/define in ``text``."""
+    out: dict[str, str] = {}
+    for m in _CONST_DEF_RE.finditer(text or ""):
+        out.setdefault(m.group(1).upper(), m.group(2))
+    return out
+
+
 def _capability_condition(condition: str) -> tuple[bool, bool]:
     capability = HIGH_CAP_RE.search(condition)
     if capability is None:
-        return False, False
+        const_m = _CONST_CAP_RE.search(condition)
+        if const_m is None:
+            return False, False
+        # Resolve the class constant to its literal capability via the
+        # candidate's own context (handled by _condition_dominates_sink
+        # wrapping); here we only know the constant name.
+        lit = _resolve_const_caps(condition).get(const_m.group(1).upper())
+        if not lit or not HIGH_CAP_RE.search(f"current_user_can('{lit}')"):
+            return False, False
+        capability = HIGH_CAP_RE.search(f"current_user_can('{lit}')")
     normalized = re.sub(r"\s+", "", condition)
     while normalized.startswith("(") and normalized.endswith(")"):
         closing = _matching_delimiter(normalized, 0, "(", ")")
@@ -605,6 +637,54 @@ def _allowlist_condition(candidate: CandidatePath, condition: str) -> tuple[bool
     return True, negated
 
 
+def _resolved_high_cap_match(text: str):
+    """Find a high-cap literal proven via a Class::CONST definition in text.
+
+    Returns a match-like object whose group(1) is the resolved literal, or
+    None. Used by G2/G3/G8 so ``current_user_can(Class::CAP)`` with
+    ``const CAP = 'manage_options'`` (same file) is treated exactly like
+    the literal form.
+    """
+    consts = _resolve_const_caps(text)
+    if not consts:
+        return None
+    for m in _CONST_CAP_RE.finditer(text or ""):
+        lit = consts.get(m.group(1).upper())
+        if lit:
+            hm = HIGH_CAP_RE.search(f"current_user_can('{lit}')")
+            if hm:
+                return hm
+    return None
+
+
+def _capability_condition_with_text(condition: str, text: str) -> tuple[bool, bool]:
+    """Like _capability_condition but resolves Class::CONST caps in text."""
+    capability = HIGH_CAP_RE.search(condition)
+    if capability is not None:
+        return _capability_condition(condition)
+    const_m = _CONST_CAP_RE.search(condition)
+    if const_m is None:
+        return False, False
+    lit = _resolve_const_caps(text).get(const_m.group(1).upper())
+    if not lit:
+        return False, False
+    lit_search = HIGH_CAP_RE.search(f"current_user_can('{lit}')")
+    if lit_search is None:
+        return False, False
+    normalized = re.sub(r"\s+", "", condition)
+    while normalized.startswith("(") and normalized.endswith(")"):
+        closing = _matching_delimiter(normalized, 0, "(", ")")
+        if closing != len(normalized) - 1:
+            break
+        normalized = normalized[1:-1]
+    negated = normalized.startswith("!")
+    expression = normalized[1:] if negated else normalized
+    # Require the whole condition to be the single cap call (possibly negated)
+    if not re.fullmatch(r"current_user_can\s*\(.*\)", expression, re.IGNORECASE | re.DOTALL):
+        return False, False
+    return True, negated
+
+
 def _capability_guard_dominates(candidate: CandidatePath) -> bool:
     # Quick-wins S8.5: prefer a guard_prover proof when one is attached
     # (evidence_wiring attaches guard_proofs); fall back to the text check.
@@ -614,7 +694,8 @@ def _capability_guard_dominates(candidate: CandidatePath) -> bool:
             return True
         if proof.get("verdict") == "no_dominating_guard":
             return False
-    return _condition_dominates_sink(candidate, _capability_condition)
+    text0, _ = _candidate_source_text(candidate)
+    return _condition_dominates_sink(candidate, lambda c: _capability_condition_with_text(c, text0))
 
 
 _TAINT_PROOF_PROVENANCE = frozenset({"cog4_taint_map"})
@@ -729,17 +810,31 @@ def _guard_prover_kill(candidate: CandidatePath) -> bool:
     reasoning; consuming gates require capability kind here.)
     """
     proof = candidate.metadata.get("guard_proof")
-    if not (
+    if (
         isinstance(proof, dict)
         and proof.get("verdict") == "dominating_guard"
         and proof.get("decision") == "kill"
         and proof.get("dominating_guards")
     ):
+        if any(
+            isinstance(g, dict) and g.get("kind") == "capability"
+            for g in proof.get("dominating_guards") or []
+        ):
+            return True
+    # Gap 7 (flag-on only): SSA boolean-var narrowing attached by pipeline
+    # only when WP_AUDIT_GUARD_NARROWING=1. Require explicit provenance.
+    try:
+        import os as _os
+        if _os.environ.get("WP_AUDIT_GUARD_NARROWING", "").strip().lower() in {"1", "true", "yes", "on"}:
+            gn = candidate.metadata.get("guard_narrowing")
+            if isinstance(gn, dict):
+                return any(
+                    isinstance(g, dict) and g.get("kind") == "capability" and g.get("provenance") == "guard_narrowing_ssa"
+                    for g in gn.get("dominating") or []
+                )
+    except Exception:  # noqa: BLE001
         return False
-    return any(
-        isinstance(g, dict) and g.get("kind") == "capability"
-        for g in proof.get("dominating_guards") or []
-    )
+    return False
 
 
 def _attacker_role_guard_proven(candidate: CandidatePath, capability: str) -> bool:
@@ -1063,7 +1158,7 @@ def gate_g2_arbitrary_options_enhanced(candidate: CandidatePath) -> GateDecision
         )
 
     # Dominating high capability check (nonce alone is intentionally ignored)
-    cap_match = HIGH_CAP_RE.search(text)
+    cap_match = HIGH_CAP_RE.search(text) or _resolved_high_cap_match(text)
     if (
         cap_match
         and _capability_guard_dominates(candidate)
@@ -1284,7 +1379,7 @@ def gate_g3_reachability(candidate: CandidatePath) -> GateDecision:
         )
 
     # Dominating high-cap check (nonces intentionally excluded!)
-    cap_match = HIGH_CAP_RE.search(text)
+    cap_match = HIGH_CAP_RE.search(text) or _resolved_high_cap_match(text)
     if (
         cap_match
         and _capability_guard_dominates(candidate)
@@ -1993,7 +2088,7 @@ def gate_g8_unserialize_exec(candidate: CandidatePath) -> GateDecision:
 
     # Stored values can be attacker-written elsewhere; require the graph to
     # prove the complete writer/reader relation before using storage as safety evidence.
-    cap_match = HIGH_CAP_RE.search(text)
+    cap_match = HIGH_CAP_RE.search(text) or _resolved_high_cap_match(text)
     if (
         re.search(r"\bunserialize\s*\(", snippet, re.IGNORECASE)
         and re.search(r"\b(?:get_option|get_post_meta|get_user_meta|\$wpdb->get_var)\s*\(", text, re.IGNORECASE)

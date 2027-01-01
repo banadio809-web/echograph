@@ -137,11 +137,17 @@ def annotate_state_flow(candidate, workspace, source, ctx):
     if index is None:
         return None
     rel = _rel(workspace, candidate)
+    by_file = ctx.get("state_flow_by_file")
+    if by_file is None:
+        # Legacy fallback: index on the fly (single-candidate callers).
+        by_file = {}
+        for flow in index.flows():
+            by_file.setdefault(canonicalize_path(flow.writer.file_path), []).append(flow)
+            by_file.setdefault(canonicalize_path(flow.reader.file_path), []).append(flow)
+        ctx["state_flow_by_file"] = by_file
     records = []
-    for flow in index.flows():
+    for flow in by_file.get(canonicalize_path(rel), []):
         w, r = flow.writer, flow.reader
-        if canonicalize_path(w.file_path) != canonicalize_path(rel) and canonicalize_path(r.file_path) != canonicalize_path(rel):
-            continue
         if w.line == candidate.line or r.line == candidate.line or abs(w.line - candidate.line) <= 24 or abs(r.line - candidate.line) <= 24:
             records.append(flow.to_dict())
     return _bounded(records) if records else None
@@ -151,7 +157,18 @@ def annotate_log_rules(candidate, workspace, source, ctx):
     from .log_rules import scan_source_log_rules
     if not source:
         return None
-    findings = [f for f in scan_source_log_rules(source) if abs(f.line - candidate.line) <= 12]
+    # Cache per-file: scanning whole source per candidate in the same
+    # file is quadratic (funnel-builder: 2k candidates over 1.1k files).
+    cache = ctx.get("log_rules_cache")
+    if cache is None:
+        cache = {}
+        ctx["log_rules_cache"] = cache
+    key = candidate.canonical_file
+    all_findings = cache.get(key)
+    if all_findings is None:
+        all_findings = scan_source_log_rules(source)
+        cache[key] = all_findings
+    findings = [f for f in all_findings if abs(f.line - candidate.line) <= 12]
     if not findings:
         return None
     return _bounded([f.to_dict() for f in findings])
@@ -215,10 +232,19 @@ def _prepare_ctx(workspace, warnings):
             ctx[name] = []
     try:
         from .state_flow import index_workspace_state_flow
-        ctx["state_flow_index"] = index_workspace_state_flow(workspace)
+        _sf_index = index_workspace_state_flow(workspace)
+        ctx["state_flow_index"] = _sf_index
+        # Index flows by canonical file once: annotating per candidate
+        # must not rescan every flow in the workspace (quadratic).
+        _by_file: dict[str, list] = {}
+        for _flow in _sf_index.flows() if _sf_index is not None else []:
+            _by_file.setdefault(canonicalize_path(_flow.writer.file_path), []).append(_flow)
+            _by_file.setdefault(canonicalize_path(_flow.reader.file_path), []).append(_flow)
+        ctx["state_flow_by_file"] = _by_file
     except Exception as exc:
         warnings.append(f"detector annotator 'state_flow' workspace precompute failed: {type(exc).__name__}: {exc}")
         ctx["state_flow_index"] = None
+        ctx["state_flow_by_file"] = {}
     return ctx
 
 

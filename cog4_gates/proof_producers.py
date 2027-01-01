@@ -31,12 +31,16 @@ _ROLE_CAPS: dict[str, frozenset[str]] = {
     "contributor": frozenset({"read", "edit_posts", "delete_posts", "level_1", "level_0"}),
     "author": frozenset({"read", "edit_posts", "publish_posts", "delete_posts", "upload_files", "level_2", "level_1", "level_0"}),
     "editor": frozenset({"read", "edit_posts", "publish_posts", "delete_posts", "upload_files", "publish_pages", "edit_pages", "moderate_comments", "level_3", "level_2", "level_1", "level_0"}),
+    "shop_manager": frozenset({"read", "level_1", "level_0"}),
+    "administrator": frozenset({"read", "level_10", "level_9", "level_8", "level_7", "level_6", "level_5", "level_4", "level_3", "level_2", "level_1", "level_0"}),
+    "admin": frozenset({"read", "level_10", "level_9", "level_8", "level_7", "level_6", "level_5", "level_4", "level_3", "level_2", "level_1", "level_0"}),
 }
 _ADMIN_CAPS = frozenset({
     "manage_options", "install_plugins", "activate_plugins", "deactivate_plugins",
     "delete_plugins", "update_core", "update_plugins", "update_themes",
     "edit_users", "promote_users", "remove_users", "create_users",
     "edit_theme_options", "switch_themes", "edit_files", "manage_network_options",
+    "manage_woocommerce", "edit_others_posts", "delete_others_posts", "unfiltered_html", "administrator", "manage_network",
     "promote_user", "remove_user", "delete_user", "edit_user",
 })
 
@@ -54,12 +58,12 @@ def _roles(candidate: Any) -> set[str]:
 
 
 def produce_attacker_role_evidence(candidate: Any) -> dict[str, Any] | None:
-    from .gates import HIGH_CAP_RE, _capability_guard_dominates
+    from .gates import HIGH_CAP_RE, _capability_guard_dominates, _resolved_high_cap_match
     roles = _roles(candidate)
     if not roles or any(r not in _ROLE_CAPS for r in roles):
         return None
     text = "\n".join(filter(None, [candidate.context, candidate.snippet]))
-    cap_match = HIGH_CAP_RE.search(text)
+    cap_match = HIGH_CAP_RE.search(text) or _resolved_high_cap_match(text)
     if not cap_match:
         return None
     cap = cap_match.group(1).lower()

@@ -87,6 +87,11 @@ def scan(text):
 class TestTriage(unittest.TestCase):
     def test_import_survivor_shape(self):
         cands = scan(IMPORT)
+        # General-sinks pass also emits the file_get_contents
+        # candidate feeding json_decode; the update_option survivor
+        # is the one under test here.
+        cands = [c for c in cands
+                 if c["sink"]["target"] == "update_option"]
         self.assertEqual(len(cands), 1)
         self.assertEqual(cands[0]["name_control"]["kind"],
                          "full")

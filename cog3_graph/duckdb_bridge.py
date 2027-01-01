@@ -33,8 +33,11 @@ from typing import Any, Iterator, Optional
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_DUCKDB = REPO_ROOT / "duckdb" / "echo_graph.duckdb"
+# Item 10: the local EchoSpider lab tree is gitignored and deletable;
+# point WP_AUDIT_ECHOSPIDER_LAB at it when present, else default path.
+_LAB_ROOT = Path(__import__("os").environ.get("WP_AUDIT_ECHOSPIDER_LAB") or REPO_ROOT / "echospider_lab")
 DEFAULT_LAB_DB = (
-    REPO_ROOT / "echospider_lab" / "wordpress" / "wp-content" / "database" / ".ht.sqlite"
+    _LAB_ROOT / "wordpress" / "wp-content" / "database" / ".ht.sqlite"
 )
 
 STORE_KINDS = {

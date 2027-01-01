@@ -103,7 +103,7 @@ class TestRegistryAndFixes(unittest.TestCase):
             ws = Path(tmp)
             fake_proc = mock.Mock(stdout="[]", stderr="", returncode=0)
             with mock.patch.object(psalm_runner.shutil, "which", return_value="/usr/local/bin/psalm"), \
-                 mock.patch.object(psalm_runner.subprocess, "run", return_value=fake_proc) as run_mock:
+                 mock.patch.object(psalm_runner, "run_with_tree_timeout", return_value=fake_proc) as run_mock:
                 cands, warns = psalm_runner.run_psalm(ws, tool_version="Psalm 7.0.0")
             self.assertEqual(cands, [])
             self.assertEqual(warns, [])

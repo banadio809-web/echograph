@@ -101,6 +101,8 @@ def run_batch(
     baseline_url: str | None = None,
     state_snapshot: Callable[[], dict[str, Any]] | None = None,
     state_restore: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
+    state_observe: Callable[[str], dict[str, Any]] | None = None,
+    state_provider: Any = None,
 ) -> dict[str, Any]:
     out_dir.mkdir(parents=True, exist_ok=True)
     daemon_path = resolve_daemon(daemon_path)
@@ -176,6 +178,8 @@ def run_batch(
                 baseline_url=baseline_url,
                 state_snapshot=state_snapshot,
                 state_restore=state_restore,
+                state_observe=state_observe,
+                state_provider=state_provider,
                 plugin_slug=slug,
                 plugin_version=version,
                 out_dir=plugin_out,

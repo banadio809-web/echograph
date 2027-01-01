@@ -83,7 +83,7 @@ register_rest_route('ns/v1', '/x', ['callback' => __NAMESPACE__ . '\\handler']);
 
             with (
                 mock.patch.object(opengrep_runner.shutil, "which", return_value="opengrep"),
-                mock.patch.object(opengrep_runner.subprocess, "run", side_effect=run),
+                mock.patch.object(opengrep_runner, "run_with_tree_timeout", side_effect=run),
             ):
                 opengrep_runner.run_opengrep(ws, enable_interfile=True)
             self.assertIn("--enable-interfile", seen[0])

@@ -23,7 +23,6 @@ from urllib.error import HTTPError
 from urllib.request import HTTPRedirectHandler
 from urllib.parse import urlparse
 
-from .events import load_events
 from .provenance import ProvenanceLedger
 from .recipes import validate_request_path, validate_request_recipe
 from .safety import ResourceCaps, SafetyError, SafetyGovernor

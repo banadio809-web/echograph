@@ -160,6 +160,9 @@ def evaluate_scope(finding, plugin, researcher=None, policy_bundle=None, evidenc
     if plugin.tested_version_is_latest is False:
         wr("fail", "not latest version"); pr("fail", "not latest stable version")
     if plugin.tested_version_is_latest is None: pr("unknown", "tested_version_is_latest missing")
+    if finding.custom_role_admin_granted:
+        wr("fail", "requires administrator-granted lower-role access")
+        pr("fail", "requires administrator-granted permission")
     if finding.known_duplicate == "yes":
         wr("fail", "known duplicate"); pr("fail", "known duplicate: disclosure-only, no XP/bounty")
     if finding.submitted_elsewhere:
@@ -336,7 +339,9 @@ def evaluate_scope(finding, plugin, researcher=None, policy_bundle=None, evidenc
         elif mvdp and finding.ac_h_realistic is None: pr("unknown", "ac_h_realistic missing")
         else: pr("fail", "AC:H excluded outside mVDP")
     if finding.identifier_guessable is False: pr("fail", "non-guessable identifier required")
-    if finding.default_config is False and not mvdp: pr("fail", "non-default configuration excluded outside mVDP")
+    if finding.default_config is False:
+        if mvdp: pr("pass", "non-default configuration, mVDP")
+        else: pr("fail", "requires non-default admin configuration")
     if plugin.patchstack_mvdp == "unknown": ps_reasons.append("WARN: patchstack_mvdp unknown; check enrollment")
     if finding.demonstrated_impact is None: reasons.append("DEMONSTRATED_IMPACT_UNKNOWN: REVIEW")
     if finding.working_exploit is None: reasons.append("WORKING_EXPLOIT_UNKNOWN: REVIEW")
@@ -371,8 +376,12 @@ def evaluate_scope(finding, plugin, researcher=None, policy_bundle=None, evidenc
 
 
 def scope_hint(vuln_class, actor, active_installs, wordfence_tier="standard"):
-    """Candidate-stage only (folded from deleted hints.py, S1). Unknown
-    installs -> no scope claimed, explicit unknown_fields; never zero."""
+    """DEPRECATED projection (no production callers; kept for tests only).
+
+    The single verdict is evaluate_scope(); this folds the deleted
+    hints.py thresholds for candidate-stage ranking only and must not
+    be treated as an eligibility decision. Unknown installs -> no
+    scope claimed, explicit unknown_fields; never zero."""
     low_actor = actor in {"unauthenticated", "subscriber", "customer"}
     if active_installs is None:
         return {"wordfence": False, "patchstack": False, "union": False, "unknown_fields": ["installs"]}
@@ -390,4 +399,4 @@ def confirmation_priority(static_confidence, hint):
     return static_confidence + (2.0 if hint["wordfence"] and hint["patchstack"] else 1.0 if hint["union"] else 0.0)
 
 
-__all__ = ["evaluate_scope", "ScopeDecision", "scope_hint", "confirmation_priority", "WORDFENCE_TIERS", "TIERS", "RULES_VERSION", "REVIEW", "PARK", "CLEAR"]
+__all__ = ["evaluate_scope", "ScopeDecision", "WORDFENCE_TIERS", "TIERS", "RULES_VERSION", "REVIEW", "PARK", "CLEAR"]  # scope_hint/confirmation_priority intentionally not exported (deprecated)

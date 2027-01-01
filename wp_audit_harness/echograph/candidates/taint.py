@@ -10,12 +10,10 @@ of the scan. No behaviour change.
 from __future__ import annotations
 
 import re
-from typing import Any
 
 from .textutil import (
     _split_top, match_delim, split_args, string_literal,
 )
-from policies.constants import CANDIDATES_SANITIZERS as SANITIZERS
 
 SOURCE_RE = re.compile(
     r"\$_(POST|GET|REQUEST|COOKIE|FILES)\s*"

@@ -9,7 +9,6 @@ splitter still in _core is late-bound. No behaviour change.
 from __future__ import annotations
 
 import re
-from typing import Any
 
 from .filters import _class_ancestors
 from .proofs import (
@@ -19,7 +18,7 @@ from .proofs import (
 from .guards import _dedupe_guards, _guard_dominates, _if_blocks
 from .proofs import _atom_variants, _body_guard_guarantee, _die_short_circuit
 from .taint import _assignments
-from .textutil import _split_top, match_delim, split_args, string_literal
+from .textutil import _split_top, string_literal
 
 
 def _reg_split_bool(expr, op):

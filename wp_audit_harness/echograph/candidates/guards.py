@@ -10,7 +10,6 @@ behaviour is identical. No behaviour change.
 from __future__ import annotations
 
 import re
-from typing import Any
 
 from .textutil import match_delim, split_args, string_literal
 from .taint import _strip_outer_parens

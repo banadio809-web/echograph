@@ -55,6 +55,8 @@ class EchoSpiderConfig:
     discover_roles: bool = True
     state_snapshot: Callable[[], dict[str, Any]] | None = None
     state_restore: Callable[[dict[str, Any]], dict[str, Any]] | None = None
+    state_observe: Callable[[str], dict[str, Any]] | None = None
+    state_provider: Any = None
     wp_root: Path | None = None
     plugin_zip: Path | None = None
     findings_path: Path | None = None
@@ -245,7 +247,10 @@ def match_quality(candidate: Mapping[str, Any], label: Mapping[str, Any]) -> flo
 
 
 def candidate_matches_label(candidate: Mapping[str, Any], label: Mapping[str, Any]) -> bool:
-    return match_quality(candidate, label) > 0
+    # Exact-only join predicate: the 0.3 substring tier is recorded by
+    # join_labels_with_static as a weak_match but must never count as a
+    # match (save vs save_all_settings false joins).
+    return match_quality(candidate, label) >= 0.6
 
 
 _ROLE_SCORE = {
@@ -836,8 +841,36 @@ def run_echospider_pipeline(config: EchoSpiderConfig) -> EchoSpiderResult:
         return EchoSpiderResult(summary=summary, artifacts=artifacts)
 
     if config.interact:
-        return blocked_result(
-            "interactive form canaries require a per-attempt reset provider; mode is disabled")
+        # Gap 8: allow only with a verified per-attempt reset provider.
+        # Provider (if any) can supply the callbacks; otherwise use config callbacks.
+        _prov = getattr(config, "state_provider", None)
+        _snap_cb = config.state_snapshot
+        _rest_cb = config.state_restore
+        if _snap_cb is None and _prov is not None:
+            _snap_cb = getattr(_prov, "snapshot_state", None)
+        if _rest_cb is None and _prov is not None:
+            _rest_cb = getattr(_prov, "restore_state", None)
+        _obs_cb = getattr(config, "state_observe", None)
+        if _obs_cb is None and _prov is not None:
+            _obs_cb = getattr(_prov, "observe_state", None)
+        if not callable(_snap_cb) or not callable(_rest_cb) or not callable(_obs_cb):
+            return blocked_result(
+                "interactive form canaries require a per-attempt reset provider; "
+                "no verified state_snapshot/state_restore/state_observe provider supplied")
+        # Probe round-trip must verify before allowing interact.
+        try:
+            from wp_audit_harness.echograph.wp_state_provider import verify_round_trip as _vrt
+            _probe = _vrt(_snap_cb, _rest_cb)
+        except Exception as _exc:
+            return blocked_result(f"interact reset probe failed: {type(_exc).__name__}: {_exc}")
+        if not _probe.get("verified"):
+            return blocked_result(
+                "interactive form canaries require a verified per-attempt reset provider; "
+                + str(_probe.get("reason") or "probe snapshot/restore did not verify"))
+        config.state_snapshot = _snap_cb
+        config.state_restore = _rest_cb
+        summary["interact_probe"] = _probe
+        isolation_required = True
     if isolation_required and (not callable(config.state_snapshot)
                                or not callable(config.state_restore)):
         return blocked_result(

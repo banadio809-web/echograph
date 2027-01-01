@@ -12,9 +12,14 @@ from . import priors
 from .models import normalize_plugin_slug, plugin_identity
 from .scope import scope_record
 from .store import LifecycleStore, connect
+from .advisory_feed import (
+    ingest_advisory_feed, poll_feed)
+from .semantic_dedupe import (
+    apply_human_merge, propose_semantic_links)
 
 DUPLICATE_HOLD_TYPES = {
-    "advisory", "patched_changelog", "submitted", "rejected"}
+    "advisory", "patched_changelog", "submitted", "rejected",
+    "merged_into"}
 
 
 def _read_json(path: str | Path | None, default: Any) -> Any:
@@ -238,6 +243,10 @@ def build_review_groups(store: LifecycleStore,
             for link in links if link[1] in roots and link[2] in roots]
         root_ids = sorted(roots)
         proposed = any(link["status"] == "proposed" for link in group_links)
+        merged = any(link["status"] == "accepted"
+                     and (link["evidence"].get("merged") is True
+                          or link["evidence"].get("canonical_root_cause_id"))
+                     for link in group_links)
         group_key = "|".join(root_ids)
         group_id = "RG-" + hashlib.sha256(
             group_key.encode("utf-8")).hexdigest()[:24]
@@ -253,7 +262,7 @@ def build_review_groups(store: LifecycleStore,
             "state": ("needs_link_review" if proposed else
                       "linked" if len(roots) > 1 else "same_root_cause"),
             "review_required": proposed,
-            "merged": False,
+            "merged": merged,
             "report_selection": [
                 {"plugin_id": member["plugin_id"],
                  "root_cause_id": member["root_cause_id"],
@@ -492,7 +501,8 @@ def _parser() -> argparse.ArgumentParser:
         "list", "ingest-signals", "match-catalog", "propose-groups",
         "group", "assign",
         "snooze", "reject", "promote", "select-plugin", "review-link",
-        "ingest-variants", "review-variant"))
+        "ingest-variants", "review-variant", "feed-poll",
+        "propose-semantic", "merge-link", "report-lifecycle", "validate-packet"))
     parser.add_argument("--db", required=True)
     parser.add_argument("--file")
     parser.add_argument("--root-cause")
@@ -513,6 +523,14 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--installs")
     parser.add_argument("--policy-version")
     parser.add_argument("--limit", type=int)
+    parser.add_argument("--source", action="append", default=[],
+                        help="feed source name (wordfence/patchstack/wpsec/osv); repeatable")
+    parser.add_argument("--threshold", type=float, default=0.6)
+    parser.add_argument("--min-similarity", type=float, default=0.0)
+    parser.add_argument("--report-key")
+    parser.add_argument("--event")
+    parser.add_argument("--program", choices=("wordfence", "patchstack"), default="wordfence")
+    parser.add_argument("--result", choices=("fixed", "still_vuln"))
     return parser
 
 
@@ -598,6 +616,104 @@ def main(argv: list[str] | None = None) -> int:
                 args.variant_id, args.selection, args.reason, args.actor)
             print(json.dumps({"variant_id": args.variant_id, "status": status,
                               "proof_promoted": False}))
+        elif args.command == "feed-poll":
+            if not args.file:
+                raise ValueError(
+                    "feed-poll requires --file (feed.jsonl, a JSON file path, "
+                    "or one or more URLs)")
+            targets = [part.strip() for part in str(args.file).split(",")
+                       if part.strip()]
+            file_targets = [x for x in targets
+                            if not x.lower().startswith(("http://", "https://"))]
+            url_targets = [x for x in targets
+                           if x.lower().startswith(("http://", "https://"))]
+            sources = []
+            for target in file_targets:
+                path = Path(target)
+                if not path.exists():
+                    raise ValueError("feed file not found: %s" % target)
+                text = path.read_text(encoding="utf-8")
+                stripped = text.strip()
+                if not stripped:
+                    records = []
+                elif stripped.startswith("[") or stripped.startswith("{"):
+                    data = json.loads(stripped)
+                    records = data if isinstance(data, list) else [data]
+                else:
+                    records = [json.loads(line) for line in
+                               stripped.splitlines() if line.strip()]
+                normalised = []
+                for record in records:
+                    from .advisory_feed import NORMALIZERS
+                    if isinstance(record, dict) and "external_id" in record \
+                            and "source" in record:
+                        normalised.append(record)
+                    elif isinstance(record, dict):
+                        fmt = (args.source[0] if args.source
+                               else record.get("source") or "")
+                        fn = NORMALIZERS.get(str(fmt).lower())
+                        if fn is None:
+                            raise ValueError(
+                                "feed record needs --source or a source field "
+                                "(wordfence/patchstack/wpsec/osv)")
+                        normalised.append(fn(record))
+                    else:
+                        raise ValueError("feed record must be an object")
+                result = ingest_advisory_feed(
+                    store, normalised, min_similarity=args.min_similarity)
+                sources.append({"source": target, "status": "ok",
+                                "ingested": result["ingested"],
+                                "signals_created": result["signals_created"],
+                                "error": None})
+            if url_targets:
+                url_sources = [{"url": u,
+                                "source": args.source[0] if args.source else None}
+                               for u in url_targets]
+                summary = poll_feed(store, url_sources)
+                sources.extend(summary["sources"])
+                ingested_total = (sum(s.get("ingested", 0) for s in sources)
+                                  if file_targets else summary["ingested"])
+                signals_total = (sum(s.get("signals_created", 0) for s in sources)
+                                 if file_targets else summary["signals_created"])
+            else:
+                ingested_total = sum(s.get("ingested", 0) for s in sources)
+                signals_total = sum(s.get("signals_created", 0) for s in sources)
+            print(json.dumps({"sources": sources,
+                              "ingested": ingested_total,
+                              "signals_created": signals_total,
+                              "ok": all(s.get("status") == "ok" for s in sources)}))
+        elif args.command == "validate-packet":
+            if not args.file:
+                raise ValueError("validate-packet requires --file")
+            from cog6_export.report_lifecycle import validate_packet_completeness
+            _packet = json.loads(Path(args.file).read_text(encoding="utf-8"))
+            _verdict = validate_packet_completeness(_packet, args.program)
+            print(json.dumps(_verdict))
+            if not _verdict["complete"]:
+                return 2
+        elif args.command == "report-lifecycle":
+            if not args.root_cause or not args.report_key or not args.event:
+                raise ValueError("report-lifecycle requires --root-cause, --report-key, and --event")
+            from cog6_export.report_lifecycle import InvalidTransition, record_lifecycle_event
+            _payload = {}
+            if args.result:
+                _payload["result"] = args.result
+            try:
+                _res = record_lifecycle_event(store, args.root_cause, args.report_key, args.event, actor=args.actor, payload=_payload)
+            except InvalidTransition as _exc:
+                print(json.dumps({"error": str(_exc), "ok": False}))
+                return 2
+            print(json.dumps({"ok": True, **_res}))
+        elif args.command == "propose-semantic":
+            print(json.dumps({"proposed_links": propose_semantic_links(
+                store, threshold=args.threshold)}))
+        elif args.command == "merge-link":
+            if not args.link_id or not args.reason:
+                raise ValueError(
+                    "merge-link requires --link-id, --actor, and --reason")
+            result = apply_human_merge(
+                store, args.link_id, args.actor, args.reason)
+            print(json.dumps(result))
         else:
             if not args.root_cause or not args.reason:
                 raise ValueError(

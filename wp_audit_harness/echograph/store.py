@@ -391,7 +391,7 @@ class LifecycleStore:
                                 evidence: dict[str, Any] | None = None,
                                 status: str = "unreviewed") -> str:
         allowed = {"advisory", "patched_changelog", "submitted", "rejected",
-                   "shared_component", "clone"}
+                   "shared_component", "clone", "merged_into"}
         if signal_type not in allowed:
             raise ValueError("unsupported duplicate signal type")
         if not isinstance(external_ref, str) or not external_ref.strip():
@@ -445,27 +445,41 @@ class LifecycleStore:
         return link_id
 
     def review_root_cause_link(self, link_id: str, status: str,
-                               reason: str, actor: str) -> None:
+                               reason: str, actor: str, merged: bool = False,
+                               merge_evidence: dict[str, Any] | None = None) -> None:
         if status not in {"accepted", "rejected"}:
             raise ValueError("root-cause link review must accept or reject")
         if not reason.strip() or not actor.strip():
             raise ValueError("root-cause link review requires a reason and actor")
         row = self.conn.execute(
-            "SELECT left_root_cause_id, right_root_cause_id, status "
+            "SELECT left_root_cause_id, right_root_cause_id, status, evidence_json "
             "FROM eg_root_cause_link WHERE link_id = ?", (link_id,)
         ).fetchone()
         if not row:
             raise ValueError("unknown root-cause link")
-        if row[2] == status:
+        if row[2] == status and not merged:
             return
         now = _now()
+        existing_evidence = {}
+        try:
+            existing_evidence = json.loads(row[3]) if len(row) > 3 and row[3] else {}
+        except (TypeError, ValueError):
+            existing_evidence = {}
+        if not isinstance(existing_evidence, dict):
+            existing_evidence = {}
         payload = {"link_id": link_id,
                    "related_root_cause_id": row[1],
                    "status": status,
-                   "merged": False}
+                   "merged": bool(merged),
+                   **(dict(merge_evidence) if merge_evidence else {})}
+        if status != "accepted":
+            payload["merged"] = False
+        merged_evidence = {**existing_evidence, **payload,
+                           "review_required": False}
         self.conn.execute(
-            "UPDATE eg_root_cause_link SET status = ? WHERE link_id = ?",
-            (status, link_id))
+            "UPDATE eg_root_cause_link SET status = ?, evidence_json = ? "
+            "WHERE link_id = ?",
+            (status, _json(merged_evidence), link_id))
         action_id = "RA-" + uuid.uuid4().hex
         self.conn.execute(
             "INSERT INTO eg_review_action(action_id, root_cause_id, action, "
@@ -720,6 +734,23 @@ class LifecycleStore:
             "WHERE occurrence_id = ?", (occurrence_id,)).fetchone()
         return row[0] if row else None
 
+    def record_version_range(self, slug: str, introduced: str | None = None, fixed_in: str | None = None, source_ref: str | None = None) -> str:
+        slug_norm = normalize_plugin_slug(slug)
+        plugin_id = plugin_identity(slug_norm)
+        range_id = "VR-" + hashlib.sha256(f"{plugin_id}|{introduced or ''}|{fixed_in or ''}".encode()).hexdigest()[:24]
+        now = _now()
+        self.conn.execute("INSERT INTO eg_plugin(plugin_id, normalized_slug, display_slug, created_at, updated_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(plugin_id) DO NOTHING", (plugin_id, slug_norm, slug, now, now))
+        self.conn.execute("INSERT INTO eg_version_range(range_id, plugin_id, normalized_slug, introduced, fixed_in, source_ref, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(plugin_id, introduced, fixed_in) DO UPDATE SET source_ref=excluded.source_ref, updated_at=excluded.updated_at", (range_id, plugin_id, slug_norm, introduced, fixed_in, source_ref, now, now))
+        self.conn.commit()
+        return range_id
+
+    def range_for_slug(self, slug: str) -> list[dict[str, Any]]:
+        try:
+            slug_norm = normalize_plugin_slug(slug)
+        except Exception:
+            slug_norm = slug
+        rows = self.conn.execute("SELECT range_id, plugin_id, normalized_slug, introduced, fixed_in, source_ref, created_at, updated_at FROM eg_version_range WHERE normalized_slug=? ORDER BY introduced, fixed_in", (slug_norm,)).fetchall()
+        return [dict(r) for r in rows]
     def pending_work_count(self) -> int:
         return self.conn.execute(
             "SELECT COUNT(*) FROM eg_work_item WHERE status = 'queued'"

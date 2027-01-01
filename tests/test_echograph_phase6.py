@@ -160,7 +160,7 @@ class TestStoredDifferential(unittest.TestCase):
 class TestAgentEchoExcerpt(unittest.TestCase):
     def test_agent_echo_excerpt_contract(self):
         agent = (Path(__file__).resolve().parents[1]
-                 / "runtime_lab" / "echograph" / "agent.php")
+                 / "experimental" / "echograph-lab" / "agent.php")
         text = agent.read_text(encoding="utf-8")
         self.assertIn("function eg_agent_echo_excerpt", text)
         self.assertIn("eg_agent_echo_excerpt($buffer)", text)

@@ -1,0 +1,5 @@
+{
+  "expect": "candidate",
+  "reason_contains": "key",
+  "module": "taint_map"
+}

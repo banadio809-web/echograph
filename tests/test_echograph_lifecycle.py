@@ -55,7 +55,8 @@ class TestLifecycleStore(unittest.TestCase):
         conn = sqlite3.connect(":memory:")
         self.assertEqual(apply_migrations(conn), [
             "001_eg_tables.sql", "002_lifecycle_store.sql",
-            "003_review_queue.sql", "004_variant_leads.sql"])
+            "003_review_queue.sql", "004_variant_leads.sql",
+            "005_work_lease.sql"])
         self.assertEqual(apply_migrations(conn), [])
         store = LifecycleStore(conn)
         self.assertIn("eg_candidate_occurrence", store.tables())
@@ -69,8 +70,9 @@ class TestLifecycleStore(unittest.TestCase):
         conn.commit()
         self.assertEqual(apply_migrations(conn), [
             "001_eg_tables.sql", "002_lifecycle_store.sql",
-            "003_review_queue.sql", "004_variant_leads.sql"])
-        self.assertEqual(len(LifecycleStore(conn).tables()), 28)
+            "003_review_queue.sql", "004_variant_leads.sql",
+            "005_work_lease.sql"])
+        self.assertEqual(len(LifecycleStore(conn).tables()), 29)
 
     def test_source_change_stales_occurrence_and_queues_once(self):
         conn = sqlite3.connect(":memory:")

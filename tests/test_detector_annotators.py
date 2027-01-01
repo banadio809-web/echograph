@@ -26,7 +26,7 @@ function probe_handler() {
     $url = $_POST['url'];
     wp_remote_get($url);
     $body = file_get_contents($_GET['p']);
-    $wpdb->query("SELECT * FROM wp_posts WHERE ID = " . intval($_GET['id']));
+    $wpdb->query("SELECT * FROM wp_posts WHERE ID = " . $_GET['id']);
     $data = $_POST;
     foreach ($data as $k => $v) { update_option($k, $v); }
     wp_update_user($_POST);

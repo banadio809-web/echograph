@@ -22,6 +22,10 @@ EVENT_TYPES = frozenset({
     "surface.unlocked", "handler.unreachable", "canary.reflected", "canary.executed",
     "obligation.proposed", "coverage.updated", "exploration.completed",
     "role.discovered", "egress.blocked",
+    # Deep-probe oracle hits (authenticated route-specific probing; see
+    # cog7_seven/deep_probe.py). Distinct from canary.* so baseline-diff
+    # labeling never conflates a real oracle hit with a canary reflection.
+    "probe.oracle_hit",
 })
 STANDARD_ROLES = frozenset({
     "anonymous", "subscriber", "contributor", "author", "editor",
@@ -373,6 +377,46 @@ def label_events(events: Iterable[Mapping[str, Any]],
                     labels.append(seal(record))
             elif ajax_action in nopriv_actions and role == "anonymous":
                 continue
+            elif ajax_action not in priv_actions and ajax_action not in nopriv_actions:
+                # No surface.registered evidence: fall back to entrypoint
+                # kind recorded on the action event itself. http_probe
+                # records handler="wp_ajax_<action>" (priv) for observed
+                # forms; a nopriv marker there means public. Only label
+                # when the handler proves priv (never guess from data).
+                _handler = str(action.get("provenance", {}).get("handler") or "") if isinstance(action.get("provenance"), dict) else ""
+                _is_priv = _handler.startswith("wp_ajax_") and "nopriv" not in _handler
+                if _is_priv and role != "anonymous":
+                    label_kind = "subscriber_visible_nonce_on_admin_action"
+                    state_url = str(data.get("state_url") or "")
+                    same_page2 = [
+                        n for n in role_nonces
+                        if str((n.get("data") or {}).get("value") or "")
+                        and str((n.get("data") or {}).get("page_url") or "") == state_url
+                    ]
+                    strong2 = [n for n in same_page2 if _nonce_matches(n)]
+                    matching2 = strong2 or same_page2
+                    if matching2:
+                        record = {
+                            "schema_version": "1.0.0",
+                            "record_type": "echospider_label",
+                            "label": label_kind,
+                            "plugin_slug": plugin_slug or str(action.get("plugin_slug") or ""),
+                            "plugin_version": str(action.get("plugin_version") or ""),
+                            "role": role,
+                            "handler": f"wp_ajax_{ajax_action}",
+                            "ajax_action": ajax_action,
+                            "nonce_fields": nonce_fields,
+                            "state_url": data.get("state_url", ""),
+                            "signal_level": "candidate",
+                            "confidence": 0.85 if strong2 else 0.5,
+                            "baseline_attribution": attribution or "unresolved",
+                            "match_strength": "field_and_page" if strong2 else "page_only",
+                            "evidence_event_ids": sorted({
+                                str(action.get("event_id") or ""),
+                                *[str(n.get("event_id") or "") for n in matching2[:3]],
+                            }),
+                        }
+                        labels.append(seal(record))
 
     # Deduplicate deterministic labels by (label, role, ajax_action).
     seen: set[tuple[str, str, str]] = set()

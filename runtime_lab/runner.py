@@ -68,6 +68,12 @@ def _validate_plugin_file(plugin_root: Path, plugin_file: str) -> Path:
 
 
 def _run_command(command: list[str], *, env: dict[str, str], timeout: int) -> subprocess.CompletedProcess[str]:
+    # Shared allowlist anchor (execution-door consolidation): the only
+    # trusted argv[0] this Class-P door may invoke is the locally
+    # resolved docker binary. Anything else is refused before spawn;
+    # docker is never added to the Class-T ExecutionRunner allowlist.
+    if not command or Path(command[0]).name.lower() not in ("docker", "docker.exe"):
+        raise ValueError("runtime_lab commands must anchor on the docker binary")
     return subprocess.run(
         command,
         capture_output=True,

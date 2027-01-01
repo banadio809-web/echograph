@@ -7,10 +7,9 @@ resolution through filters/constants. No behaviour change.
 from __future__ import annotations
 
 import re
-from typing import Any
 
 from .filters import (
-    _class_ancestors, _filter_callback_literals,
+    _filter_callback_literals,
     _matching_filters,
 )
 from .proofs import _parse_call_expr, _strip_casts

@@ -11,7 +11,7 @@ kept unchanged. The single Cog2->scope alias table lives in
 policies/constants.py:COG2_TO_SCOPE_ALIASES.
 """
 from .models import Evaluation, Finding, Plugin, Reason, Researcher, finalize, now_iso
-from .gate import CLEAR, PARK, REVIEW, TIERS, ScopeDecision, confirmation_priority, evaluate_scope, scope_hint
+from .gate import CLEAR, PARK, REVIEW, TIERS, ScopeDecision, evaluate_scope
 from .router import Policy, RouteDecision, route
 from .ledger import Ledger, fingerprint
 from .taxonomy import classify
@@ -20,7 +20,7 @@ from .wordfence_submission import WordfenceSubmission, build_wordfence_submissio
 
 __all__ = [
     "Evaluation", "Finding", "Plugin", "Reason", "Researcher", "finalize", "now_iso",
-    "evaluate_scope", "ScopeDecision", "scope_hint", "confirmation_priority",
+    "evaluate_scope", "ScopeDecision",
     "TIERS", "CLEAR", "REVIEW", "PARK",
     "Policy", "RouteDecision", "route",
     "Ledger", "fingerprint",

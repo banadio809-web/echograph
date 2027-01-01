@@ -11,7 +11,6 @@ still in _core are late-bound. No behaviour change.
 from __future__ import annotations
 
 import re
-from typing import Any
 
 from .filters import (
     _class_ancestors, _normalize_callback_ref, _patterns_can_match,

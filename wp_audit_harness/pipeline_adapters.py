@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import logging
 import re
 import shutil
 import sqlite3
@@ -24,7 +23,7 @@ STAGES = ("cog1", "cog2", "cog3", "cog4", "cog5", "cog6")
 STAGE_ORDER = STAGES
 
 
-from .pipeline_config import _log, _utc_now_iso
+from .pipeline_config import _log, _utc_now_iso  # noqa: E402 (pipeline_config loads logging config first)
 
 
 _VULN_TO_CWE = {
@@ -505,6 +504,21 @@ def bridge_cog4_open_paths_to_cog5_db(
             )
             hook_text = str(hook or "")
             auth_context = "unauthenticated" if "nopriv" in hook_text.lower() else "subscriber"
+            # Cog4 may have resolved wrapper-traced attack_roles into
+            # metadata; prefer the strongest authenticated evidence.
+            try:
+                _pre_md = json.loads(metadata_json or "{}")
+            except (json.JSONDecodeError, TypeError):
+                _pre_md = {}
+            _ar = _pre_md.get("attack_roles") if isinstance(_pre_md, dict) else None
+            if isinstance(_ar, list) and _ar:
+                _arl = [str(x).lower() for x in _ar if str(x).strip()]
+                if "unauthenticated" in _arl:
+                    auth_context = "unauthenticated"
+                elif "subscriber" in _arl or "customer" in _arl:
+                    auth_context = "subscriber"
+                elif "contributor" in _arl:
+                    auth_context = "contributor"
             entry_point = str(source_node or hook_text or "entry")
             sink_symbol = str(sink_node or raw_class or "sink")
             inter_nodes = str(intermediates or "[]")
@@ -557,7 +571,27 @@ def bridge_cog4_open_paths_to_cog5_db(
                     and int(ent["start_line"]) <= line_num <= int(ent["end_line"] or line_num)
                 )
                 named = bool(callback) and callback.split("::")[-1] in entry_point
-                if contains or named:
+                # Wrapper tracing: the registered callback may be a thin
+                # wrapper that calls the real handler containing the sink
+                # (e.g. wp_ajax_delete_gateway -> delete_gateway() ->
+                # Paymob_Delete_Gateway::delete_gateway()). Cog4 attach
+                # already resolved roles via reverse callers; here we match
+                # when the entry callback's fqname appears in the
+                # candidate's graph facts / source context, or when the
+                # candidate metadata carries the wrapper-resolved roles.
+                wrapper_hit = False
+                if not contains and not named and callback:
+                    short_cb = callback.split("::")[-1]
+                    meta_ctx = ""
+                    try:
+                        _md = json.loads(metadata_json or "{}")
+                        if isinstance(_md, dict):
+                            meta_ctx = str(_md.get("context", "") or "")
+                    except (json.JSONDecodeError, TypeError):
+                        meta_ctx = ""
+                    if short_cb and ("function " + short_cb) in meta_ctx:
+                        wrapper_hit = True
+                if contains or named or wrapper_hit:
                     annotations["hook"] = str(ent.get("hook_name") or hook_text)
                     annotations["entry_kind"] = str(ent.get("hook_type") or "")
                     if ent.get("permission_callback"):
@@ -698,23 +732,21 @@ def adapt_eligibility_for_cog6(
     *,
     as_of: str | None = None,
 ) -> dict[str, Any]:
-    """Adapt Cog 2 eligibility_decision.json keys to Cog 6 EligibilityDecision format."""
+    """Pure key-rename: Cog 2 decision dict -> Cog 6 EligibilityDecision.
+
+    The program/exclusion mapping below is the *only* judgement left
+    here (decision -> programs). The canonical eligibility verdict at
+    packaging time is cog6 gate.evaluate_scope (see cog6_export/__main__.py
+    gate-first packaging); this dict is the legacy fallback + Cog5
+    adapter input only.
+    """
     decision = str(decision_payload.get("decision", "PARK"))
-    if decision == "AUDIT":
-        eligible_programs = ["wordfence", "patchstack"]
-        in_scope_flag = True
-    elif decision == "ROUTE_WORDFENCE":
-        eligible_programs = ["wordfence"]
-        in_scope_flag = True
-    elif decision == "ROUTE_PATCHSTACK":
-        eligible_programs = ["patchstack"]
-        in_scope_flag = True
-    elif decision == "REVIEW":
-        eligible_programs = []
-        in_scope_flag = False
-    else:
-        eligible_programs = []
-        in_scope_flag = False
+    _PROG_MAP = {
+        "AUDIT": (["wordfence", "patchstack"], True),
+        "ROUTE_WORDFENCE": (["wordfence"], True),
+        "ROUTE_PATCHSTACK": (["patchstack"], True),
+    }
+    eligible_programs, in_scope_flag = _PROG_MAP.get(decision, ([], False))
 
     reasons = decision_payload.get("reasons", [])
     exclusion_reason = ""

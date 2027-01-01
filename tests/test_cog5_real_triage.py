@@ -314,6 +314,26 @@ class TestEligibilityMerge(unittest.TestCase):
             vuln_class="options_update", dedupe_status="UNKNOWN")
         self.assertEqual(unknown.disposition, "REVIEW")
 
+    def test_review_decision_is_recognized_not_unrecognized(self) -> None:
+        # Item 2 step 3: Cog2 REVIEW (evidence unknown) is a recognized
+        # no-claim routing state, not an unrecognized decision. The
+        # merge still REVIEWs (no program claimed), with an honest reason.
+        merged = merge_eligibility(
+            eligibility={**ELIG_AUDIT, "decision": "REVIEW"}, reachability=self._reach(),
+            vuln_class="options_update", dedupe_status="CLEAR")
+        self.assertEqual(merged.disposition, "REVIEW")
+        joined = "; ".join(merged.reasons)
+        self.assertNotIn("unrecognized", joined)
+        self.assertIn("no program claimed", joined)
+
+    def test_class_normalization_uses_shared_table(self) -> None:
+        # sql_injection (Cog2 spelling) matches sqli (scope spelling)
+        # via the single policies.constants alias table.
+        merged = merge_eligibility(
+            eligibility=ELIG_AUDIT, reachability=self._reach(),
+            vuln_class="sql_injection", dedupe_status="CLEAR")
+        self.assertEqual(merged.disposition, "SURVIVOR")
+
     def test_class_and_decision_gates(self) -> None:
         wrong_class = merge_eligibility(
             eligibility=ELIG_AUDIT, reachability=self._reach(),

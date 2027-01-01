@@ -78,7 +78,7 @@ class TestPhpstanWitness(unittest.TestCase):
 
             with (
                 mock.patch.object(phpstan_runner.shutil, "which", return_value="phpstan"),
-                mock.patch.object(phpstan_runner.subprocess, "run", side_effect=run),
+                mock.patch.object(phpstan_runner, "run_with_tree_timeout", side_effect=run),
             ):
                 witnesses, warnings = phpstan_runner.run_phpstan(
                     workspace,
@@ -131,19 +131,18 @@ class TestPhpstanWitness(unittest.TestCase):
 
             def run(command, **kwargs):
                 commands.append(command)
-                if command[-1] == "--version":
-                    return subprocess.CompletedProcess(command, 0, "Psalm 7.1.0", "")
                 return subprocess.CompletedProcess(command, 0, "[]", "")
 
             with (
                 mock.patch.object(psalm_runner.shutil, "which", return_value="psalm"),
-                mock.patch.object(psalm_runner.subprocess, "run", side_effect=run),
+                mock.patch.object(psalm_runner, "probe_cli_version", return_value="Psalm 7.1.0"),
+                mock.patch.object(psalm_runner, "run_with_tree_timeout", side_effect=run),
             ):
                 candidates, warnings = psalm_runner.run_psalm(workspace)
             self.assertEqual(candidates, [])
             self.assertEqual(warnings, [])
-            self.assertEqual(len(commands), 2)
-            self.assertIn("--taint-analysis", commands[1])
+            self.assertEqual(len(commands), 1)
+            self.assertIn("--taint-analysis", commands[0])
 
 
 if __name__ == "__main__":

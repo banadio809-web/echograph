@@ -570,6 +570,7 @@ class TestCLIEndToEnd(unittest.TestCase):
                         "missing_control": "wp_verify_nonce + current_user_can",
                         "auth_context": "Subscriber",
                         "cwe_candidate": "CWE-352",
+                        "vulnerability_type": "Reflected XSS",
                         "code_slice": "update_option('cli_demo_opt', $_POST['v']);",
                     }
                 )
@@ -595,6 +596,13 @@ class TestCLIEndToEnd(unittest.TestCase):
                         "wp_target_version": "6.7",
                         "vcs_ref": "v2.0.1",
                         "file_index": ["admin/settings.php"],
+                        # Canonical gate evidence (item 2): packaging is now
+                        # decided by evaluate_scope, not the Cog2 flag.
+                        # Small plugin + reflected XSS 6.1 routes Patchstack only.
+                        "scope_evidence": {
+                            "plugin": {"active_installs": 5000, "last_updated_at": "2026-11-01", "patchstack_mvdp": "no", "tested_version_is_latest": True},
+                            "finding": {"xss_auto_execute": True, "cvss_score": 6.1, "known_duplicate": "no", "working_exploit": True, "demonstrated_impact": True, "default_config": True},
+                        },
                     }
                 ),
                 encoding="utf-8",
@@ -639,8 +647,8 @@ class TestCLIEndToEnd(unittest.TestCase):
             self.assertEqual(proc.returncode, 0, msg=proc.stderr)
             self.assertTrue((out_dir / "findings.sarif").exists())
             self.assertTrue((out_dir / "remediation.jsonl").exists())
-            self.assertTrue((out_dir / "wordfence" / "surv-cli-1.wordfence.json").exists())
-            self.assertTrue((out_dir / "wordfence" / "surv-cli-1.wordfence.md").exists())
+            # Gate+route is exclusive: Patchstack-only routing packages one packet.
+            self.assertFalse((out_dir / "wordfence" / "surv-cli-1.wordfence.json").exists())
             self.assertTrue((out_dir / "patchstack" / "surv-cli-1.patchstack.json").exists())
             self.assertTrue((out_dir / "patchstack" / "surv-cli-1.patchstack.md").exists())
             self.assertTrue(db_path.exists())

@@ -1,0 +1,5 @@
+{
+  "expect": "candidate",
+  "reason_contains": "esc_attr(esc_attr",
+  "module": "template_engine"
+}

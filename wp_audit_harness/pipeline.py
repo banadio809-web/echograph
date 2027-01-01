@@ -13,45 +13,15 @@ Zero exploit generation, zero PoC payloads, zero live-site probing, zero auto-su
 
 from __future__ import annotations
 
-import hashlib
-import time
 import json
-import logging
-import re
-import shutil
-import sqlite3
-from dataclasses import asdict, dataclass, field, replace
-from datetime import datetime, timezone
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
-from types import SimpleNamespace as _SimpleNamespace
 
-from cog1_intake.pipeline import IntakeRequest, run_intake
-from cog2_eligibility.evaluator import evaluate_plugin
-from cog2_eligibility.policy_loader import load_policy_bundle, parse_iso_date
-from cog3_graph.indexer import Cog3Indexer
-from cog4_gates.ledger import RECEIPT_SCHEMA_VERSION as COG4_RECEIPT_SCHEMA_VERSION
-from cog4_gates.ledger import verify_chain as verify_cog4_chain
-from cog4_gates.pipeline import run_cog4_pipeline
-from cog5_agent.contracts import (
-    DEFAULT_PLUGIN_TOKEN_BUDGET,
-    MAX_CONTEXT_LINES,
-    MAX_PLUGIN_TOKEN_BUDGET,
-    TokenBudgetTracker,
-)
-from cog5_agent.db import connect_db, init_db as init_cog5_db, verify_receipt_chain as verify_cog5_chain
-from cog6_export.dedupe import DedupeChecker
-from cog5_agent.pattern_adapter import DeterministicMockAdapter
-from cog5_agent.real_adapter import RealTriageAdapter, normalize_vuln_class
-from cog5_agent.loop import Cog5Loop, write_survivors
-from cog5_agent.primitives import Cog5Primitives
-from cog6_export.__main__ import run_pipeline as run_cog6_pipeline
-from .stage_api import RunEvidence, RunContractError, _bounded_integer_argument, execute_stage_operation, hash_path
 from .storage_ports import StorageContext, resolve_wpharness_home
 from .storage_adr import uuidv7_str
-from .observability import tracer_from_env
-from .pipeline_config import (
+from .pipeline_config import (  # noqa: F401 - re-exported for tests/callers
     MOCK_TRIAGE_WARNING,
     TRIAGE_MODES,
     TRIAGE_MODES_SORTED,
@@ -64,7 +34,7 @@ from .pipeline_config import (
     validate_triage_mode,
     warn_if_mock_triage,
 )
-from .pipeline_adapters import (
+from .pipeline_adapters import (  # noqa: F401 - re-exported for tests/callers
     STAGES,
     STAGE_ORDER,
     _COG4_CLASS_TO_COG5_CLASS,
@@ -85,7 +55,7 @@ from .pipeline_adapters import (
     _dedupe_dupe_candidate_ids,
     bridge_cog4_open_paths_to_cog5_db,
 )
-from .pipeline_cog7_hooks import (
+from .pipeline_cog7_hooks import (  # noqa: F401 - re-exported for tests/callers
     _apply_cog7_dynamic_feedback,
     _handlers_label,
     _record_stage_spans,
@@ -97,7 +67,7 @@ from .pipeline_cog7_hooks import (
     stamp_survivor_provenance,
 )
 from .pipeline_orchestrator import _run_pipeline
-from .pipeline_finalize import (
+from .pipeline_finalize import (  # noqa: F401 - re-exported for tests/callers
     _emit_single_stage_receipt,
     _finalize_registry_for_summary,
     _finalize_summary,
@@ -112,8 +82,8 @@ from .pipeline_finalize import (
     config_launcher,
 )
 
-STAGES = ("cog1", "cog2", "cog3", "cog4", "cog5", "cog6")
-STAGE_ORDER = STAGES
+STAGES = ("cog1", "cog2", "cog3", "cog4", "cog5", "cog6")  # noqa: F811 (canonical local def)
+STAGE_ORDER = STAGES  # noqa: F811
 
 
 

@@ -15,7 +15,7 @@ from wp_audit_harness.echograph.sandbox import (
 from wp_audit_harness.echograph.safety import SafetyError
 
 ROOT = Path(__file__).resolve().parents[1]
-AGENT = ROOT / "runtime_lab" / "echograph" / "agent.php"
+AGENT = ROOT / "experimental" / "echograph-lab" / "agent.php"
 
 
 class TestEvents(unittest.TestCase):

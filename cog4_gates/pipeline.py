@@ -567,18 +567,131 @@ def _attach_graph_facts(
             }
         )
 
+    # Derive attacker roles from Cog3 entry_points: an ajax (priv)
+    # callback is reachable by any authenticated role (lowest is
+    # subscriber); nopriv is unauthenticated. CandidatePath is frozen,
+    # so rebuild with the same field values plus attack_roles.
+    from dataclasses import replace as _dc_replace
+
+    roles_by_hook: dict[str, set[str]] = {}
+    roles_by_callback: dict[str, set[str]] = {}
+    try:
+        conn2 = sqlite3.connect(uri, uri=True)
+        try:
+            _cb_rows = {}
+            try:
+                conn2.row_factory = sqlite3.Row
+                for _r in conn2.execute(
+                    "SELECT ep.hook_name, s.fqname FROM entry_points ep "
+                    "JOIN symbols s ON s.id = ep.callback_symbol_id"
+                ).fetchall():
+                    _cb_rows[str(_r["hook_name"])] = str(_r["fqname"])
+            except sqlite3.Error:
+                _cb_rows = {}
+            for row2 in conn2.execute(
+                "SELECT hook_name, auth_context FROM entry_points"
+            ).fetchall():
+                ctx = str(row2[1] or "")
+                if ctx == "unauthenticated":
+                    roles = {"unauthenticated"}
+                elif ctx in ("authenticated_any", "rest_permission_checked"):
+                    roles = {"subscriber"}
+                elif ctx == "admin_only":
+                    roles = {"administrator"}
+                else:
+                    roles = set()
+                if roles:
+                    _hn = str(row2[0] or "")
+                    roles_by_hook.setdefault(_hn, set()).update(roles)
+                    _cb = _cb_rows.get(_hn)
+                    if _cb:
+                        roles_by_callback.setdefault(_cb, set()).update(roles)
+        finally:
+            conn2.close()
+    except sqlite3.Error:
+        roles_by_hook = {}
+        roles_by_callback = {}
+
+    # Reverse call graph (BFS depth 3): wrapper->handler chains such as
+    # ``function delete_gateway(){ Paymob_Delete_Gateway::delete_gateway(); }``
+    # where the registered callback is a 1-line wrapper around the real
+    # handler containing the sink. ``callees`` maps callee fqname -> caller
+    # fqnames; we walk callees backwards from the enclosing symbol.
+    reverse_calls: dict[str, set[str]] = {}
+    try:
+        conn3 = sqlite3.connect(uri, uri=True)
+        try:
+            conn3.row_factory = sqlite3.Row
+            for _er in conn3.execute(
+                "SELECT cs.fqname AS caller, ce.fqname AS callee FROM call_edges e "
+                "JOIN symbols cs ON cs.id = e.caller_symbol_id "
+                "JOIN symbols ce ON ce.id = e.callee_symbol_id"
+            ).fetchall():
+                reverse_calls.setdefault(str(_er["callee"]), set()).add(str(_er["caller"]))
+        finally:
+            conn3.close()
+    except sqlite3.Error:
+        reverse_calls = {}
+
+    def _roles_via_callers(enclosing_fqname: str) -> set[str]:
+        if not reverse_calls or not roles_by_callback:
+            return set()
+        visited = {enclosing_fqname}
+        frontier = [enclosing_fqname]
+        for _depth in range(3):
+            nxt: list[str] = []
+            for cur in frontier:
+                for caller in reverse_calls.get(cur, ()):
+                    if caller in visited:
+                        continue
+                    visited.add(caller)
+                    if caller in roles_by_callback:
+                        return set(roles_by_callback[caller])
+                    nxt.append(caller)
+            frontier = nxt
+            if not frontier:
+                break
+        return set()
+
     attached = 0
-    for candidate in candidates:
+    for idx, candidate in enumerate(candidates):
         path_facts = facts_by_path.get(canonicalize_path(candidate.canonical_file), [])
-        if not path_facts:
-            continue
         nearby = [
             fact for fact in path_facts
             if fact["line"] <= 0 or abs(fact["line"] - candidate.line) <= 24
-        ][:40]
+        ][:40] if path_facts else []
+        hook_roles: set[str] = set()
+        cand_hook = str(candidate.hook or "")
+        if cand_hook and cand_hook in roles_by_hook:
+            hook_roles = set(roles_by_hook[cand_hook])
+        # Fallback: builtin candidates carry hook="". Match by Cog3
+        # callback symbol name appearing as a function definition in
+        # the candidate context (the handler definition enclosing the
+        # sink). No callback mention -> no roles (fail-closed).
+        if not hook_roles and not cand_hook:
+            ctx_text = candidate.context or ""
+            for cb_name, cb_roles in roles_by_callback.items():
+                if cb_name and ("function " + cb_name) in ctx_text:
+                    hook_roles = set(cb_roles)
+                    break
+        # Wrapper tracing: enclosing symbol -> reverse callers (depth 3)
+        # covers ``wp_ajax_X -> wrapper() -> Real_Handler::method()`` chains
+        # where the sink is inside the callee, not the registered callback.
+        if not hook_roles:
+            ctx_text = candidate.context or ""
+            m_fn = re.search(r"function\s+([A-Za-z_]\w*)\s*\(", ctx_text)
+            class_m = re.search(r"class\s+([A-Za-z_]\w*)", ctx_text)
+            if m_fn:
+                short = m_fn.group(1)
+                enclosing = f"{class_m.group(1)}::{short}" if class_m else short
+                hook_roles = _roles_via_callers(enclosing)
+                if not hook_roles:
+                    hook_roles = _roles_via_callers(short)
         if nearby:
             candidate.metadata["graph_facts"] = nearby
             attached += len(nearby)
+        if hook_roles and not candidate.attack_roles:
+            candidates[idx] = _dc_replace(candidate, attack_roles=sorted(hook_roles))
     return attached, None
 
 
@@ -975,6 +1088,35 @@ def run_cog4_pipeline(
                         )
                 conn.commit()
 
+        # Gap 7: SSA guard narrowing (default OFF). Only when
+        # WP_AUDIT_GUARD_NARROWING=1: attach metadata['guard_narrowing'];
+        # gates consume it only in that same flag-on path (see _guard_prover_kill).
+        try:
+            if os.environ.get("WP_AUDIT_GUARD_NARROWING", "").strip().lower() in {"1", "true", "yes", "on"}:
+                from .guard_narrowing import analyze_guards as _analyze_guards
+                for cand in open_candidates:
+                    _text = cand.context or cand.snippet or ""
+                    if not _text:
+                        continue
+                    _start = cand.metadata.get("context_start_line")
+                    _local = cand.line - _start + 1 if isinstance(_start, int) and _start > 0 else _text.count("\n") + 1
+                    if _local < 1 or _local > _text.count("\n") + 1:
+                        continue
+                    try:
+                        cand.metadata["guard_narrowing"] = _analyze_guards(_text, _local)
+                    except Exception:  # noqa: BLE001 - never break kill path
+                        continue
+                _gn_list = [c for c in open_candidates if "guard_narrowing" in c.metadata]
+                if _gn_list:
+                    for cand in _gn_list:
+                        conn.execute(
+                            "UPDATE candidate_paths SET metadata_json = ? WHERE id = ?",
+                            (json.dumps(cand.metadata, sort_keys=True, separators=(",", ":")), cand.id),
+                        )
+                    conn.commit()
+        except Exception:  # noqa: BLE001
+            pass
+
         # Proof planes (2026-12-31 correctness fix): produce the six planes
         # G2/G3/G4/G5/G8/G9 consume before gates run. Sink-bound and
         # fail-closed; see proof_producers.py.
@@ -1187,6 +1329,19 @@ def run_cog4_pipeline(
                         )
                 conn.commit()
 
+        # Gap5: template analysis attached (evidence only, never a verdict)
+        try:
+            if os.environ.get("WP_AUDIT_TEMPLATE_ENGINE","").strip().lower() in {"1","true","yes","on"}:
+                from .template_engine import analyze_mixed_template as _amt
+                for cand in open_candidates:
+                    try:
+                        _src = (cand.context or cand.snippet or "")
+                        if "." in _src and "$" in _src:
+                            cand.metadata["template_analysis"] = _amt(cand.id, _src)
+                    except Exception:
+                        continue
+        except Exception:
+            pass
         for cand in open_candidates:
             decision = evaluate_all_gates(cand, wordfence_decjan_mode=wordfence_decjan_mode)
             if not decision.killed:

@@ -3,7 +3,7 @@
     {
       "active_installs": 50000,
       "actor": "anonymous",
-      "candidate_id": "cand-995b34770191a7ce",
+      "candidate_id": "cand-88c93cca421e2f6f",
       "entrypoint": {
         "callback": "save_anything",
         "callback_state": "resolved",
@@ -57,7 +57,7 @@
     {
       "active_installs": 50000,
       "actor": "subscriber",
-      "candidate_id": "cand-6e8071f30544de09",
+      "candidate_id": "cand-749ef295bcd95029",
       "entrypoint": {
         "callback": "guarded_save",
         "callback_state": "resolved",
@@ -113,7 +113,7 @@
     {
       "active_installs": 50000,
       "actor": "anonymous",
-      "candidate_id": "cand-441e7f543e247828",
+      "candidate_id": "cand-8570f1cac0f74503",
       "entrypoint": {
         "callback": "rest_save",
         "callback_state": "resolved",

@@ -20,9 +20,68 @@ from xml.sax.saxutils import escape
 from ..gates import canonicalize_path
 from ..models import CandidatePath
 from .builtin_scanner import ELIGIBILITY_ALIASES
+from .opengrep_runner import run_with_tree_timeout
 from .version_probe import probe_cli_version
 
 PSALM_REQUIRED_MAJOR = 7
+
+# Psalm issue types that carry no taint signal: missing WP stubs make
+# undefined-symbol noise dominate SARIF runs (e.g. license-manager:
+# 1,726 UndefinedFunction of 2,150 results). Single-sourced so the
+# JSON and SARIF parsers can never drift apart again.
+_PSALM_NOISE_TYPES = frozenset({
+    "UndefinedFunction", "UndefinedClass", "UndefinedConstant",
+    "UndefinedGlobalVariable", "UndefinedDocblockClass",
+    "MixedAssignment", "MixedInferredReturnType", "MixedReturnStatement",
+    "MissingParamType", "MissingReturnType", "UnusedVariable",
+    "UnusedParam", "InvalidReturnStatement",
+})
+
+
+def _relativize_to_workspace(raw: str, workspace: Path | None, *, base_dir: Path | None = None) -> str:
+    """Express ``raw`` relative to ``workspace`` when possible.
+
+    Psalm SARIF emits artifact URIs relative to the report file's
+    location (e.g. ``../../AppData/.../workspaces/<ws>/x.php``), so a
+    bare ``Path(uri).relative_to(workspace)`` always fails; absolutize
+    against the report dir (or CWD) first, then relativize. Paths that
+    still escape the workspace are returned absolutized (never
+    shredded) so gates/Cog5 fail loudly instead of citing ghosts.
+    """
+    if not raw or workspace is None:
+        return raw
+    p = Path(raw)
+    if not p.is_absolute():
+        # Psalm makes URIs relative to CWD, not the report file: the
+        # report lives at <out>/cog4/analyzer_reports/ while Psalm's
+        # CWD is the repo root, so ../../<abs-path-without-drive>
+        # resolves correctly against CWD but not against report_dir.
+        # Try CWD first, then base_dir; take whichever lands inside
+        # the workspace (fall back to the CWD resolution verbatim).
+        candidates = [Path.cwd() / p, (base_dir or Path.cwd()) / p]
+        chosen = None
+        wsr = Path(workspace).resolve()
+        for cand in candidates:
+            try:
+                cr = cand.resolve()
+            except OSError:
+                continue
+            try:
+                cr.relative_to(wsr)
+                chosen = cr
+                break
+            except ValueError:
+                continue
+        p = chosen if chosen is not None else candidates[0]
+    try:
+        p = p.resolve()
+    except OSError:
+        pass
+    try:
+        return p.relative_to(Path(workspace).resolve()).as_posix()
+    except ValueError:
+        return p.as_posix()
+
 
 
 def _php_command(binary: str, args: list[str]) -> list[str]:
@@ -149,10 +208,9 @@ def parse_psalm_json(
 ) -> list[CandidatePath]:
     """Parse Psalm `--output-format=json` taint entries into CandidatePath objects."""
     candidates: list[CandidatePath] = []
-    _noise = {"UndefinedFunction", "UndefinedClass", "UndefinedConstant", "MixedAssignment", "MixedInferredReturnType", "MixedReturnStatement", "MissingParamType", "MissingReturnType", "UnusedVariable", "UnusedParam", "InvalidReturnStatement"}
     for item in payload:
         psalm_type = str(item.get("type", ""))
-        if psalm_type in _noise:
+        if psalm_type in _PSALM_NOISE_TYPES:
             continue
         message = str(item.get("message", ""))
         class_id = _map_class_id(psalm_type, message)
@@ -160,11 +218,7 @@ def parse_psalm_json(
             continue
 
         raw_file = str(item.get("file_name") or item.get("file_path") or "")
-        if workspace and raw_file:
-            try:
-                raw_file = str(Path(raw_file).relative_to(workspace))
-            except ValueError:
-                pass
+        raw_file = _relativize_to_workspace(raw_file, workspace)
         canon_file = canonicalize_path(raw_file)
         line = int(item.get("line_from") or item.get("line") or 0)
         snippet = str(item.get("snippet") or "")
@@ -206,12 +260,21 @@ def parse_psalm_sarif(
     *,
     eligible_classes: set[str] | None = None,
     workspace: Path | None = None,
+    report_dir: Path | None = None,
 ) -> list[CandidatePath]:
-    """Parse Psalm SARIF 2.1.0 taint output into CandidatePath objects."""
+    """Parse Psalm SARIF 2.1.0 taint output into CandidatePath objects.
+
+    ``report_dir`` is the directory the SARIF report was written to;
+    Psalm URIs are relative to it, so it is required to absolutize
+    them before relativizing to the workspace. Noise types are
+    filtered exactly like the JSON path (``_PSALM_NOISE_TYPES``).
+    """
     candidates: list[CandidatePath] = []
     for run in sarif.get("runs", []) or []:
         for result in run.get("results", []) or []:
             rule_id = str(result.get("ruleId") or "")
+            if rule_id in _PSALM_NOISE_TYPES:
+                continue
             message = str((result.get("message") or {}).get("text") or "")
             class_id = _map_class_id(rule_id, message)
             if eligible_classes and not (ELIGIBILITY_ALIASES.get(class_id, frozenset({class_id})) & eligible_classes):
@@ -220,11 +283,7 @@ def parse_psalm_sarif(
             locs = result.get("locations") or []
             phys = (locs[0].get("physicalLocation") or {}) if locs else {}
             uri = str((phys.get("artifactLocation") or {}).get("uri") or "")
-            if workspace and uri:
-                try:
-                    uri = str(Path(uri).relative_to(workspace))
-                except ValueError:
-                    pass
+            uri = _relativize_to_workspace(uri, workspace, base_dir=report_dir)
             canon_file = canonicalize_path(uri)
             region = phys.get("region") or {}
             line = int(region.get("startLine") or 0)
@@ -353,7 +412,8 @@ def run_psalm(
         if isinstance(data, list):
             return (parse_psalm_json(data, eligible_classes=eligible_classes, workspace=workspace), warnings)
         if isinstance(data, dict) and "runs" in data:
-            return (parse_psalm_sarif(data, eligible_classes=eligible_classes, workspace=workspace), warnings)
+            repo = raw_sarif_path.parent if raw_sarif_path is not None else None
+            return (parse_psalm_sarif(data, eligible_classes=eligible_classes, workspace=workspace, report_dir=repo), warnings)
         warnings.append("Unexpected Psalm output structure.")
         return ([], warnings)
     except (subprocess.TimeoutExpired, json.JSONDecodeError, OSError) as exc:

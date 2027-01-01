@@ -88,12 +88,13 @@ class TestStore(unittest.TestCase):
         self.assertEqual(applied, ["001_eg_tables.sql",
                                    "002_lifecycle_store.sql",
                                    "003_review_queue.sql",
-                                   "004_variant_leads.sql"])
+                                   "004_variant_leads.sql",
+                                   "005_work_lease.sql"])
         tables = eg_tables(conn)
         self.assertIn("eg_hypothesis", tables)
         self.assertIn("eg_witness", tables)
         self.assertIn("eg_candidate_occurrence", tables)
-        self.assertEqual(len(tables), 28)
+        self.assertEqual(len(tables), 29)
 
 
 class TestSchemasAndPolicies(unittest.TestCase):

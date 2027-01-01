@@ -47,6 +47,10 @@ CREATE TABLE IF NOT EXISTS meta.migrations (
     version BIGINT PRIMARY KEY, name VARCHAR NOT NULL, applied_at TIMESTAMP NOT NULL DEFAULT current_timestamp
 );
 INSERT INTO meta.migrations VALUES (1, 'local_first_core', current_timestamp) ON CONFLICT DO NOTHING;
+-- v2 (expand): nullable fingerprint_v2 dual-populated beside the v1 PK;
+-- v1 remains the PK/queue key until scores are remapped and proven.
+-- (ALTER for existing DBs lives at the end of this file, after the table.)
+INSERT INTO meta.migrations VALUES (2, 'fingerprint_v2_dual_write', current_timestamp) ON CONFLICT DO NOTHING;
 
 -- ── corpus (rebuildable from intake + artifacts) ────────────────────────
 CREATE TABLE IF NOT EXISTS corpus.plugins (
@@ -116,7 +120,8 @@ CREATE TABLE IF NOT EXISTS analysis.candidates (
     sink_kind VARCHAR NOT NULL, sink_symbol VARCHAR NOT NULL,
     first_release_seq BIGINT, last_release_seq BIGINT,
     current_state VARCHAR NOT NULL DEFAULT 'open', scope_state VARCHAR,
-    duplicate_of VARCHAR, created_at TIMESTAMP NOT NULL DEFAULT current_timestamp
+    duplicate_of VARCHAR, fingerprint_v2 VARCHAR,
+    created_at TIMESTAMP NOT NULL DEFAULT current_timestamp
 );
 CREATE TABLE IF NOT EXISTS analysis.candidate_versions (
     fingerprint VARCHAR NOT NULL, version_id BIGINT NOT NULL, state VARCHAR NOT NULL,  -- present|fixed|regressed
@@ -181,6 +186,11 @@ CREATE TABLE IF NOT EXISTS serving.candidate_queue (
     ev_per_slot DOUBLE, model_version VARCHAR, queue_state VARCHAR NOT NULL DEFAULT 'open',
     derived_at TIMESTAMP NOT NULL DEFAULT current_timestamp
 );
+-- Expand-first for pre-existing DBs created before the fingerprint_v2
+-- column existed (CREATE TABLE IF NOT EXISTS above already carries it
+-- for fresh DBs): idempotent add + backfill marker. v1 stays the PK.
+ALTER TABLE analysis.candidates ADD COLUMN IF NOT EXISTS fingerprint_v2 VARCHAR;
+
 CREATE TABLE IF NOT EXISTS serving.plugin_current (
     slug VARCHAR PRIMARY KEY, current_version_id BIGINT, release_seq BIGINT,
     latest_installs BIGINT, installs_observed_at TIMESTAMP, derived_at TIMESTAMP NOT NULL DEFAULT current_timestamp

@@ -11,6 +11,10 @@ S4: echospider_pipeline.run_echospider_pipeline is the single pipeline runner
 cog7_seven.resolver for daemon/container/Docker resolution). http_probe,
 candidate_pipeline and batch remain importable standalones with no pipeline
 reachability.
+
+Item 6: rendered_crawl.py (orphaned Playwright crawler) deleted --
+http_probe is the one Python crawler; the Go daemon (tools/echospider)
+is the browser crawler. Do not add a third.
 """
 from __future__ import annotations
 

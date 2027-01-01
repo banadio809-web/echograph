@@ -133,24 +133,44 @@ def _write_config(wp_dir: Path, constants: dict[str, str]) -> None:
         WP_CONFIG_TEMPLATE.format(extra_constants=extra), encoding="utf-8")
 
 
+def _probe_server(port: int) -> bool:
+    # TCP-connect-only probe: startup just needs "listening". An HTTP
+    # probe is unreliable here — the first /wp-login.php render can take
+    # >2s on a slow/AV-scanned machine, so recv timed out forever even
+    # though the server was up. Closing immediately frees the
+    # single-threaded PHP server for the real requests (180s timeouts).
+    import socket as _sock
+    try:
+        with _sock.create_connection(("127.0.0.1", port), timeout=2):
+            return True
+    except OSError:
+        return False
+
+
 def _start_server(wp_dir: Path, port: int) -> subprocess.Popen:
     php = shutil.which("php") or "php"
+    err_path = Path(tempfile.gettempdir()) / f"echospider-gate-lab-{port}.err.log"
+    err_fh = open(err_path, "wb")
     proc = subprocess.Popen(
         [php, "-d", "display_errors=0", "-S", f"127.0.0.1:{port}", "-t", str(wp_dir)],
-        cwd=str(wp_dir), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        cwd=str(wp_dir), stdout=subprocess.DEVNULL, stderr=err_fh,
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
     )
     deadline = time.time() + 30
+    last_err = ""
     while time.time() < deadline:
-        try:
-            _request(port, "GET", "/wp-login.php")
+        if _probe_server(port):
             return proc
-        except OSError:
-            if proc.poll() is not None:
-                break
-            time.sleep(0.3)
+        if proc.poll() is not None:
+            break
+        time.sleep(0.3)
+    err_fh.flush()
+    try:
+        last_err = err_path.read_text(encoding="utf-8", errors="replace")[-2000:]
+    except OSError:
+        last_err = ""
     proc.kill()
-    raise RuntimeError("lab server did not start")
+    raise RuntimeError(f"lab server did not start (php stderr tail): {last_err!r}")
 
 
 def _request(port: int, method: str, path: str, headers: dict | None = None,
@@ -159,7 +179,7 @@ def _request(port: int, method: str, path: str, headers: dict | None = None,
     req = urllib.request.Request(url, data=data, method=method,
                                  headers=headers or {})
     try:
-        with urllib.request.urlopen(req, timeout=15) as resp:
+        with urllib.request.urlopen(req, timeout=180) as resp:
             return resp.status, dict(resp.headers), resp.read().decode("utf-8", "replace")
     except urllib.error.HTTPError as exc:
         return exc.code, dict(exc.headers), exc.read().decode("utf-8", "replace")
@@ -178,7 +198,7 @@ def _login_cookie(port: int, user: str, password: str) -> str:
                  "Cookie": "wordpress_test_cookie=WP+Cookie+check"})
     body = ""
     try:
-        with opener.open(req, timeout=15) as resp:
+        with opener.open(req, timeout=180) as resp:
             status = resp.status
             body = resp.read().decode("utf-8", "replace")
     except urllib.error.HTTPError as exc:

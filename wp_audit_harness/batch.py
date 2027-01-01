@@ -265,11 +265,6 @@ def run_batch(config: BatchConfig) -> BatchResult:
         _clear_dd()
     except Exception:
         pass
-    try:
-        from cog6_export.scope_engine.json_policy import clear_scope_policy_cache as _clear_sp
-        _clear_sp()
-    except Exception:
-        pass
     # Report §2.1/§5: fail fast before plugin 1 on missing requested engines;
     # per-plugin failures below are recorded and the queue continues (never 0/N silent).
     from .pipeline import missing_requested_engines as _mre

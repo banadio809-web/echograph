@@ -171,22 +171,40 @@ def run_pipeline(
                     )
 
             breaker_warnings: dict[str, list[str]] = {}
+            # Canonical gate decides packaging (evaluate_scope_routing =
+            # evaluate_scope + router.route). The Cog2 eligibility flag is
+            # only a legacy fallback when the gate is unavailable; a hold/
+            # none routing or locked program never gets a packet.
             scope_routing = None
-            if result.verdict == DedupeVerdict.CLEAR and eligibility.in_scope_flag:
+            _gate_programs: list[str] = []
+            if result.verdict == DedupeVerdict.CLEAR:
                 scope_routing = evaluate_scope_routing(
                     finding, manifest, eligibility,
                     wordfence_tier=wordfence_tier,
                     wordfence_pending=wordfence_pending,
                     ledger_path=scope_ledger_path,
                 )
-            if (scaffold_lab_packs and result.verdict == DedupeVerdict.CLEAR
-                    and eligibility.in_scope_flag):
+                if scope_routing and scope_routing.get("status") == "evaluated":
+                    _route_to = str((scope_routing.get("decision") or {}).get("route_to", ""))
+                    _blocked = set(scope_routing.get("blocked_programs", []) or [])
+                    for _prog in ("wordfence", "patchstack"):
+                        _st = str((scope_routing.get(_prog) or {}).get("status", ""))
+                        if _st == "eligible" and _prog not in _blocked:
+                            if _route_to in ("", _prog):
+                                _gate_programs.append(_prog)
+                    # Exclusivity: when routed to one program, package only
+                    # that one even if the other is also eligible.
+                    if _route_to in ("wordfence", "patchstack") and _route_to in _gate_programs:
+                        _gate_programs = [_route_to]
+                elif eligibility.in_scope_flag:
+                    _gate_programs = list(eligibility.eligible_programs)
+            if scaffold_lab_packs and result.verdict == DedupeVerdict.CLEAR and _gate_programs:
                 lab_packs.append(scaffold_lab_pack(
                     out_path, finding, manifest,
-                    programs=eligibility.eligible_programs,
+                    programs=tuple(_gate_programs),
                 ).to_dict())
-            if result.verdict == DedupeVerdict.CLEAR and eligibility.in_scope_flag:
-                for prog in eligibility.eligible_programs:
+            if result.verdict == DedupeVerdict.CLEAR and _gate_programs:
+                for prog in _gate_programs:
                     status = db.check_circuit_breaker(prog)
                     if status.blocked:
                         breaker_warnings[prog] = list(status.reasons)

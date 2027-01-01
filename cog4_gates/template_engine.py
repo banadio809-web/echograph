@@ -332,6 +332,150 @@ def analyze_template_mixed_context(
 
 # ── CLI ──────────────────────────────────────────────────────────────────
 
+
+# -- Gap 5: real mixed-template tokenizer / analyzer -------------------
+
+def split_top_level_concat(expr):
+    """Split on top-level '.' respecting quotes, parens/brackets, escapes."""
+    s=str(expr or ""); out=[]; depth=0; quote=None; esc=False; start=0; i=0
+    while i < len(s):
+        ch=s[i]
+        if esc:
+            esc=False; i+=1; continue
+        if ch=="\\":
+            esc=True; i+=1; continue
+        if quote:
+            if ch==quote: quote=None
+            i+=1; continue
+        if ch in ("'",'"'):
+            quote=ch; i+=1; continue
+        if ch in "([{":
+            depth+=1
+        elif ch in ")]}":
+            depth=max(0,depth-1)
+        elif ch=="." and depth==0:
+            out.append(s[start:i]); start=i+1
+        i+=1
+    out.append(s[start:])
+    return [x.strip() for x in out if x.strip()!=""]
+
+def _interpolations(segment):
+    """Yield $var and {$var...} holes inside a (double-quoted) segment/expr."""
+    holes=[]
+    for m in re.finditer(r"\{\$(.*?)\}", segment):
+        holes.append(m.group(0))
+    # simple $var not already inside {$...}
+    spans=[m.span() for m in re.finditer(r"\{\$(.*?)\}", segment)]
+    for m in re.finditer(r"\$[A-Za-z_][A-Za-z0-9_]*(?:\[[^\]]*\])?", segment):
+        if any(a<=m.start()<b for a,b in spans): continue
+        holes.append(m.group(0))
+    return holes
+
+def _escaper_stack(segment):
+    """Nested call names wrapping the innermost variable, outermost first."""
+    # find outermost known escaper call positions
+    names=[]
+    for m in re.finditer(r"\b([A-Za-z_][A-Za-z0-9_]*)\s*\(", segment):
+        names.append(m.group(1))
+    # keep order of appearance for escapers; filter to ESCAPE_MAP or esc_*/sanitize_*/wp_kses*
+    return [n for n in names if n in ESCAPE_MAP or n.startswith(("esc_","sanitize_","wp_kses"))]
+
+def _is_tainted_expr(segment):
+    if "$_" in segment: return True
+    if re.search(r"\$[A-Za-z_]", segment): return True
+    return False
+
+def _context_for_offset(html, offset):
+    try:
+        from cog4_gates.taint_lattice import lex_html_contexts, context_at
+        return context_at(html, max(0,offset))
+    except Exception:
+        return "html_body"
+
+def analyze_template(template_text=None, segments=None, **kw):
+    """Alias entry: analyze_template(template_text, segments=None)."""
+    return analyze_mixed_template(kw.get("candidate_id","cand-template"), template_text if template_text is not None else kw.get("expression_source",""), None, segments=segments)
+
+def analyze_mixed_template(candidate_id, expression_source, html_context=None, segments=None):
+    expr=str(expression_source or "")
+    # literal HTML for context classification: explicit html_context, else
+    # string-literal contents from the expression, else segments arg.
+    literal_html=""
+    if html_context: literal_html=str(html_context)
+    parts = list(segments) if segments is not None else split_top_level_concat(expr)
+    # strip leading echo/print for segment text fidelity
+    segs=[]; findings=[]
+    # build literal html by concatenating quoted literal contents in order
+    lit_pieces=[]
+    for part in parts:
+        for m in re.finditer(r"'(?:[^'\\]|\\.)*'|\"(?:[^\"\\]|\\.)*\"", str(part)):
+            lit_pieces.append(m.group(0)[1:-1])
+    if not literal_html:
+        literal_html="".join(lit_pieces)
+    # offset cursor into literal_html
+    cursor=0
+    for part in parts:
+        part_text=str(part)
+        # literal holes via interpolation
+        holes=_interpolations(part_text)
+        is_string_literal = bool(re.match(r"^\s*['\"]", part_text)) and not re.search(r"\b(esc_|sanitize_|wp_kses)", part_text)
+        if holes and is_string_literal:
+            for hole in holes:
+                esc_stack=[]
+                # context at cursor position in literal html if present
+                ctx = _context_for_offset(literal_html, cursor) if literal_html else "html_body"
+                seg={"text":hole,"kind":"hole","context":ctx,"escapers":esc_stack,"tainted":True}
+                segs.append(seg)
+                findings.append({"kind":"unescaped","segment":seg})
+                idx=literal_html.find(hole.strip("$").strip("{}"), cursor)
+                if idx>=0: cursor=idx
+            # also emit literal segment
+            segs.append({"text":part_text,"kind":"literal","context":_context_for_offset(literal_html,cursor) if literal_html else "html_body","escapers":[],"tainted":False})
+            continue
+        esc_stack=_escaper_stack(part_text)
+        tainted=_is_tainted_expr(part_text)
+        kind="hole" if tainted else "literal"
+        # html context: if literal_html present, find this segment's literal neighbours
+        ctx="html_body"
+        if literal_html:
+            ctx=_context_for_offset(literal_html, cursor)
+        elif html_context:
+            ctx=_context_for_offset(str(html_context),0)
+        else:
+            # no literal HTML: infer from escapers? default html_body for holes
+            ctx="html_body"
+        seg={"text":part_text,"kind":kind,"context":ctx,"escapers":esc_stack,"tainted":tainted}
+        segs.append(seg)
+        if tainted:
+            # literal text length advances cursor if this part was literal-ish
+            if not esc_stack:
+                findings.append({"kind":"unescaped","segment":seg})
+            else:
+                # double escape: >=2 escapers (nested)
+                if len(esc_stack)>=2:
+                    findings.append({"kind":"double_escape","segment":seg,"escapers":esc_stack})
+                # context mismatch: escapers present but none protects ctx
+                # normalize ctx aliases to ESCAPE_MAP vocabulary
+                ctx_norm={"html_attr":"html_attr","attr_value":"html_attr","tag":"html_attr","uri_attr":"uri_attr","js_context":"js_context","js_attr":"js_context","css_context":"css_context","html_body":"html_body"}.get(ctx,ctx)
+                protects=set()
+                for e in esc_stack: protects|=set(ESCAPE_MAP.get(e,frozenset()))
+                if ctx_norm not in protects and protects:
+                    findings.append({"kind":"context_mismatch","segment":seg,"escapers":esc_stack,"context":ctx})
+                elif len(esc_stack)>=2 and not findings:
+                    pass
+            # also double-escape detection via existing helper for this segment
+        # advance cursor by literal content of this part
+        for m in re.finditer(r"'(?:[^'\\]|\\.)*'|\"(?:[^\"\\]|\\.)*\"", part_text):
+            lit=m.group(0)[1:-1]
+            idx=literal_html.find(lit, cursor)
+            if idx>=0: cursor=idx+len(lit)
+    # dedupe/merge findings per segment+kind but keep double_escape even with mismatch
+    body={"schema_version":SCHEMA_VERSION,"record_type":"mixed_template_analysis","candidate_id":candidate_id,"expression_source":expr,"segments":segs,"findings":findings}
+    body["receipt"]=_sha256(json.dumps(body,sort_keys=True,separators=(",",":")))
+    return {"segments":segs,"findings":findings,"receipt":body["receipt"],"candidate_id":candidate_id,"expression_source":expr,"schema_version":SCHEMA_VERSION,"record_type":"mixed_template_analysis"}
+
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--candidate-id", default="cand-test")

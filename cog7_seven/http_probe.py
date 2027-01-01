@@ -262,8 +262,22 @@ def _login(session: requests.Session, base_url: str, username: str, password: st
                 _GOVERNOR.check_target(absol)
                 if urlparse(absol).hostname != urlparse(base_url).hostname:
                     return False
-                session.get(absol, timeout=15)
-        return resp.status_code < 400 and "wordpress_logged_in" in ";".join(session.cookies.keys())
+                # Follow is best-effort only: the logged-in cookie is
+                # already set by the POST. WP landing pages redirect
+                # again with query strings (e.g. profile.php ->
+                # ?updated=true) which the sandbox governor rejects in
+                # the redirect hook; that must not fail a good login.
+                try:
+                    session.get(absol, timeout=15, allow_redirects=False)
+                except Exception:
+                    pass
+        # WP names the auth cookie wordpress_logged_in_<md5(siteurl)>,
+        # so an exact-name check fails every real login. A non-redirect
+        # <400 is not enough either (login form re-renders with 200 on
+        # bad creds): require the logged-in cookie by prefix.
+        cookie_names = ";".join(session.cookies.keys())
+        return resp.status_code < 400 and "wordpress_logged_in" in cookie_names and any(
+            n.startswith("wordpress_logged_in") for n in session.cookies.keys())
     except (requests.RequestException, SafetyError, ValueError):
         return False
 
@@ -369,6 +383,11 @@ def probe_plugin(
     base_url: str,
     accounts: Mapping[str, Mapping[str, str]],
     pages: Sequence[str] = ("/",),
+    *,
+    deep: bool = False,
+    plugin_dir: str | Path | None = None,
+    uploads_root: str | Path | None = None,
+    include_race: bool = False,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
     base_url = validate_local_target(base_url)
     login_failed_roles: list[str] = []
@@ -472,6 +491,43 @@ def probe_plugin(
         events.append(_event(slug, version, role, "exploration.completed", {
             "role": role, "states": len(seen_urls), "methods": "http_probe",
         }, handler=""))
+
+    if deep:
+        # Authenticated, route-specific probing: real handler parameters
+        # (deep_probe consumes contracts extracted from the plugin source
+        # or, when no dir is given, synthesized from the static findings).
+        # Events merge into the same stream and go through the same
+        # login-failure filter below, so unauthenticated observations can
+        # never be labeled as a logged-in role.
+        try:
+            from .deep_probe import probe_contracts
+            from .route_contracts import extract_contracts
+            if plugin_dir is not None:
+                contracts = extract_contracts(plugin_dir)
+            else:
+                contracts = []
+                for cand in candidates:
+                    entry = cand.get("entrypoint") or {}
+                    cid = str(entry.get("id") or "")
+                    kind = str(entry.get("kind") or "")
+                    if kind == "rest" or cid.startswith("rest:"):
+                        contracts.append({"entry_kind": "rest", "action": cid.replace("rest:", "").lstrip("/"),
+                                          "handler": cid, "reads": [], "sinks": []})
+                    elif kind == "ajax" or cid.startswith("wp_ajax"):
+                        contracts.append({"entry_kind": "ajax", "action": cid.replace("wp_ajax_nopriv_", "").replace("wp_ajax_", ""),
+                                          "handler": cid, "reads": [], "sinks": []})
+            deep_events, deep_cov = probe_contracts(
+                slug, version, contracts, base_url, accounts,
+                pages=tuple(pages) + tuple(front_pages),
+                include_race=include_race, uploads_root=uploads_root,
+            )
+            events.extend(deep_events)
+            events.append(_event(slug, version, "anonymous", "coverage.updated",
+                                 {"deep_probe": deep_cov}, handler=""))
+        except Exception as exc:  # noqa: BLE001
+            events.append(_event(slug, version, "anonymous", "handler.unreachable",
+                                 {"reason": f"deep_probe_error:{type(exc).__name__}:{exc}"},
+                                 handler=""))
     # Defense-in-depth: never label observations gathered under a failed login.
     events = [e for e in events if e.get("role") not in login_failed_roles or e.get("event_type") == "role.login_failed"]
     labels = label_events([e for e in events if e.get("event_type") != "role.login_failed"], plugin_slug=slug)
@@ -627,6 +683,9 @@ def run_fast_batch(
     container: str | None = None,
     limit: int = 0,
     pages: Sequence[str] = ("/", "/wp-admin/profile.php"),
+    *,
+    deep: bool = False,
+    include_race: bool = False,
 ) -> dict[str, Any]:
     base_url = validate_local_target(base_url)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -712,9 +771,62 @@ def run_fast_batch(
                 status = "activation_failed"
                 errors += 1
             else:
-                events, labels, joined, obligations = probe_plugin(
-                    slug, version, group, base_url, accounts, pages,
-                )
+                # Extract the plugin dir from the activated zip for
+                # route contracts (deep mode). The daemon extracts into
+                # the container, not here; extract a read-only copy to a
+                # temp staging dir for static analysis only.
+                staged_dir = None
+                if deep:
+                    import tempfile
+                    staged_dir = Path(tempfile.mkdtemp(prefix="eg-deep-"))
+                    try:
+                        with zipfile.ZipFile(zip_path) as _zf:
+                            for _member in _zf.infolist():
+                                _target = (staged_dir / _member.filename).resolve()
+                                if not str(_target).startswith(str(staged_dir.resolve())):
+                                    continue  # zip-slip guard (same rule as local_lab._safe_extract)
+                                if _member.is_dir():
+                                    _target.mkdir(parents=True, exist_ok=True)
+                                else:
+                                    _target.parent.mkdir(parents=True, exist_ok=True)
+                                    with _zf.open(_member) as _src, _target.open("wb") as _out:
+                                        import shutil as _sh2
+                                        _sh2.copyfileobj(_src, _out)
+                    except Exception:
+                        staged_dir = None
+                try:
+                    events, labels, joined, obligations = probe_plugin(
+                        slug, version, group, base_url, accounts, pages,
+                        deep=deep, plugin_dir=staged_dir,
+                        include_race=include_race,
+                    )
+                finally:
+                    if staged_dir is not None:
+                        import shutil as _sh
+                        _sh.rmtree(staged_dir, ignore_errors=True)
+                # Per-plugin coverage verdict (never silent-complete).
+                try:
+                    from .coverage_report import build_coverage_report
+                    from .route_contracts import extract_contracts as _ec, plugin_dependencies as _pd
+                    _contracts = _ec(staged_dir) if (deep and staged_dir and staged_dir.is_dir()) else []
+                    _deps = _pd(staged_dir) if (deep and staged_dir and staged_dir.is_dir()) else {}
+                    _probed = sorted({str(e.get("data", {}).get("action") or "")
+                                      for e in events if e.get("event_type") == "endpoint.called"})
+                    _roles_ok = sorted({str(e.get("role") or "") for e in events
+                                        if e.get("event_type") == "exploration.completed"})
+                    _roles_failed = sorted({str(e.get("role") or "") for e in events
+                                            if e.get("event_type") == "role.login_failed"})
+                    _report = build_coverage_report(
+                        slug, version, activation_status=status,
+                        contracts=_contracts, probed_actions=_probed,
+                        roles_ok=_roles_ok, roles_login_failed=_roles_failed,
+                        dependencies=_deps,
+                        oracle_hits=sum(1 for e in events if e.get("event_type") == "probe.oracle_hit"),
+                        requests=sum(1 for e in events if e.get("event_type") == "endpoint.called"),
+                    )
+                    _write_private(plugin_out / "coverage.json", json.dumps(_report, indent=2, sort_keys=True))
+                except Exception:
+                    pass
                 _write_private(plugin_out / "events.jsonl", "\n".join(json.dumps(e, sort_keys=True) for e in events) + "\n")
                 _write_private(plugin_out / "labels.jsonl", "\n".join(json.dumps(l, sort_keys=True) for l in labels) + ("\n" if labels else ""))
                 _write_private(plugin_out / "joined_candidates.jsonl", "\n".join(json.dumps(j, sort_keys=True) for j in joined) + ("\n" if joined else ""))
@@ -803,6 +915,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     p.add_argument("--container", default=None, help="lab container (default: WP_AUDIT_ECHOSPIDER_CONTAINER or resolver default)")
     p.add_argument("--limit", type=int, default=0)
     p.add_argument("--pages", default="/,/wp-admin/profile.php")
+    p.add_argument("--deep", action="store_true", help="authenticated route-specific probing with blind oracles (Subscriber/Customer roles from --accounts)")
+    p.add_argument("--include-race", action="store_true", help="with --deep: add race-burst variant per route")
     args = p.parse_args(argv)
     try:
         validate_base_url(args.base_url)
@@ -819,6 +933,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         container=args.container,
         limit=args.limit,
         pages=tuple(p.strip() for p in args.pages.split(",") if p.strip()),
+        deep=args.deep,
+        include_race=args.include_race,
     )
     print(json.dumps({
         "plugins_total": result.get("plugins_total"),
