@@ -166,7 +166,10 @@ class PipelineConfig:
     latest_version_timeout: int = 15
     # Optional EchoSpider browser exploration streamline. Disabled by default.
     echospider_enable: bool = False
-    # Cog7 dynamic feedback into Cog5 survivors (opt-in; core pipeline ends at Cog6).
+    # Cog7 dynamic feedback into Cog5 survivors (opt-in extension; core
+    # pipeline ends at Cog6 and does NOT act on this flag. External
+    # consumers check this flag and call
+    # cog7_seven.pipeline_integration.apply_cog7_dynamic_feedback directly).
     cog7_dynamic_feedback: bool = False
     echospider_wp_root: Path | None = None
     unified: bool = False

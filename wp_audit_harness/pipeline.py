@@ -56,11 +56,8 @@ from .pipeline_adapters import (  # noqa: F401 - re-exported for tests/callers
     bridge_cog4_open_paths_to_cog5_db,
 )
 from .pipeline_cog7_hooks import (  # noqa: F401 - re-exported for tests/callers
-    _apply_cog7_dynamic_feedback,
     _handlers_label,
     _record_stage_spans,
-    _run_echospider,
-    _run_scanner_bridge,
     engine_binary_status,
     missing_requested_engines,
     split_mock_survivors,

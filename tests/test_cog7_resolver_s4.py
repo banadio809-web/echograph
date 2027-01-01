@@ -79,7 +79,8 @@ class UnavailableSummary(unittest.TestCase):
             self.assertEqual(res.summary.get("status"), "unavailable")
             self.assertTrue((Path(t)/"out"/"summary.json").is_file())
     def test_harness_status_not_requested_and_unavailable(self):
-        from wp_audit_harness.pipeline import PipelineConfig, _run_echospider
+        from wp_audit_harness.pipeline_config import PipelineConfig
+        from cog7_seven.pipeline_integration import run_echospider_integration as _run_echospider
         from types import SimpleNamespace
         import tempfile
         # not_requested
@@ -97,18 +98,18 @@ class UnavailableSummary(unittest.TestCase):
 
 class DynamicFeedback(unittest.TestCase):
     def test_counts_and_promotion(self):
-        from wp_audit_harness.pipeline import _apply_cog7_dynamic_feedback
+        from cog7_seven.pipeline_integration import apply_cog7_dynamic_feedback
         import tempfile
         with tempfile.TemporaryDirectory() as t:
             out=Path(t); d=out/"cog7"/"echospider"; d.mkdir(parents=True)
             (d/"labels.jsonl").write_text(json.dumps({"label":"subscriber_visible","handler":"x"})+"\n", encoding="utf-8")
             recs=[{"path_id":"p1","entry_point":"wp_ajax_x","confidence":0.5}]
-            kept, review, info=_apply_cog7_dynamic_feedback(recs, out)
+            kept, review, info=apply_cog7_dynamic_feedback(recs, out)
             self.assertEqual(info["labels"], 1, info)
             # closure promotion
             (out/"cog7").mkdir(parents=True, exist_ok=True)
             (out/"cog7"/"closure.json").write_text(json.dumps({"verifications":[{"obligation_id":"o1","entrypoint":{"id":"wp_ajax_x"},"verdict":"confirmed","receipt":"r1","matches_obligation":True}]}), encoding="utf-8")
-            kept, review, info=_apply_cog7_dynamic_feedback(recs, out)
+            kept, review, info=apply_cog7_dynamic_feedback(recs, out)
             self.assertEqual(info["promoted"], 1, info)
             self.assertGreaterEqual(float(kept[0].get("confidence",0)), 0.95)
 

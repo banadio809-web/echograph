@@ -204,7 +204,8 @@ def test_scanner_bridge_malformed_findings_are_reported():
 
 
 def test_pipeline_scanner_bridge_writes_artifacts(tmp_path, monkeypatch):
-    from wp_audit_harness.pipeline import PipelineConfig, _run_scanner_bridge
+    from wp_audit_harness.pipeline_config import PipelineConfig
+    from cog7_seven.pipeline_integration import run_scanner_bridge_integration as _run_scanner_bridge
 
     findings = tmp_path / "findings.ndjson"
     findings.write_text(

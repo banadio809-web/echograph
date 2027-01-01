@@ -8,19 +8,26 @@ per-plugin requirement flag so state can never silently leak between plugins.
 Taxonomy note: role and failure names here intentionally mirror the live
 EchoSpider stack so plans, daemon events, and pipeline summaries can be
 joined directly:
-- roles: cog7_seven.echospider.STANDARD_ROLES (anonymous, not
-  "unauthenticated" — that spelling belongs to the static scanner's
-  actor vocabulary in cog7_seven.scanner_bridge and is normalized there);
+- roles: STANDARD_ROLES defined below (anonymous, not "unauthenticated"
+  — that spelling belongs to the static scanner's actor vocabulary in
+  cog7_seven.scanner_bridge and is normalized there);
 - failures: cog7_seven.echospider_pipeline.classify_lab_failure codes.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
 
-from cog7_seven.echospider import STANDARD_ROLES
+# Cog7-separate local copy: core (wp_audit_harness) must not import cog7_seven
+# at module load time. STANDARD_ROLES mirrors cog7_seven.echospider.STANDARD_ROLES
+# and is kept in sync manually; both must contain the same role set.
+STANDARD_ROLES = frozenset({
+    "anonymous", "subscriber", "contributor", "author", "editor",
+    "administrator", "customer", "shop_manager",
+})
 
-# Single source of truth lives in cog7_seven.echospider; Labs plans order
-# anonymous first (cheapest, no account needed), then ascending privilege.
+# Single source of truth lives in this module for core pipeline use;
+# Labs plans order anonymous first (cheapest, no account needed),
+# then ascending privilege.
 ROLE_ORDER = ("anonymous", "subscriber", "customer", "contributor",
               "author", "editor", "shop_manager", "administrator")
 ROLES = tuple(role for role in ROLE_ORDER if role in STANDARD_ROLES)

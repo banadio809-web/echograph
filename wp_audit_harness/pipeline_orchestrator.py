@@ -55,10 +55,7 @@ from .pipeline_adapters import (
     bridge_cog4_open_paths_to_cog5_db,
 )
 from .pipeline_cog7_hooks import (
-    _apply_cog7_dynamic_feedback,
     _handlers_label,
-    _run_echospider,
-    _run_scanner_bridge,
     engine_binary_status,
     missing_requested_engines,
     split_mock_survivors,
@@ -419,15 +416,21 @@ def _run_pipeline(config: PipelineConfig, storage: StorageContext) -> PipelineSu
             return summary
 
     # Optional fast-scanner bridge (Go/PHP utility). Default off.
+    # Cog7/EchoSpider integration is external to core; imported lazily only
+    # when explicitly enabled. Core ends at Cog6.
     if config.scanner_enable:
-        _run_scanner_bridge(config, out_dir, summary)
+        from cog7_seven.pipeline_integration import run_scanner_bridge_integration
+
+        run_scanner_bridge_integration(config, out_dir, summary)
 
     # Optional EchoSpider browser exploration streamline. Default off.
-    # S4: _run_echospider always stamps cog7 status (not_requested|unavailable|ran).
+    # S4: EchoSpider always stamps cog7 status (not_requested|unavailable|ran).
     import os as _os
     _echo_on = config.echospider_enable or _os.environ.get("WP_AUDIT_ECHOSPIDER", "").strip().lower() in {"1","true","yes","on"}
     if _echo_on or not summary.counts.get("cog7"):
-        _run_echospider(
+        from cog7_seven.pipeline_integration import run_echospider_integration
+
+        run_echospider_integration(
             config, out_dir, summary, intake_result.slug, intake_result.version,
             config.plugin_zip,
         )
@@ -1154,20 +1157,9 @@ def _run_pipeline(config: PipelineConfig, storage: StorageContext) -> PipelineSu
             cog5_result.survivor_records = stamp_survivor_provenance(
                 cog5_result.survivor_records, triage_mode=_executed_triage_mode,
                 config_fingerprint=_fp, engine_set=_engine_set)
-            # Item 6: Cog7 dynamic feedback (labels/closure) promotes/demotes
-            # Cog5 survivors before they reach Cog6. Opt-in only; core pipeline ends at Cog6.
-            if getattr(config, "cog7_dynamic_feedback", False):
-                try:
-                    _kept, _demoted_review, _dyn_info = _apply_cog7_dynamic_feedback(cog5_result.survivor_records, out_dir)
-                    cog5_result.survivor_records = _kept
-                    cog5_result.review_records.extend(_demoted_review)
-                    summary.counts["cog7_dynamic_feedback"] = _dyn_info
-                    if _dyn_info.get("labels") or _dyn_info.get("closure_verifications"):
-                        _log.info("Cog7 dynamic feedback: %s", _dyn_info)
-                except Exception as _exc:  # noqa: BLE001 - feedback must not break the pipeline
-                    _log.warning("Cog7 dynamic feedback skipped: %s", _exc)
-            else:
-                summary.counts["cog7_dynamic_feedback"] = "not_requested"
+            # Cog7 dynamic feedback is an external, explicit input applied
+            # after the core pipeline ends at Cog6. Core does not import or
+            # invoke Cog7; see cog7_seven.pipeline_integration.apply_cog7_dynamic_feedback.
             verified_records, mock_records = split_mock_survivors(cog5_result.survivor_records)
             cog5_result.survivor_records = verified_records
             cog5_result.survivors_count = len(verified_records)
