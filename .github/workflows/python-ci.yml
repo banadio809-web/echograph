@@ -10,8 +10,9 @@ permissions:
   contents: read
 
 jobs:
-  test:
+  core:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -67,17 +68,53 @@ jobs:
         run: |
           python -m pip install --no-deps --target "$RUNNER_TEMP/wp-audit-wheel" dist/*.whl
           PYTHONPATH="$RUNNER_TEMP/wp-audit-wheel" python -c "from pathlib import Path; from wp_audit_harness.pipeline import _repo_root; assert (_repo_root() / 'policies' / 'wordfence-slowdown.json').is_file()"
-      # QUICK WIN (autopsy round 2): this step and tests/lab/ +
-      # tests/test_echospider_gate_lab.py must land in ONE commit; committing
-      # the step without the files breaks CI immediately.
-      - name: EchoSpider PHP gate lab (disposable WordPress, runtime gate test)
-        # Real-HTTP gate scenarios against a throwaway WP instance created
-        # under RUNNER_TEMP (deleted by the lab itself). Never a shared dev
-        # instance. php is already on the runner via setup-php above.
+      - name: Run core test suite (Cog1-Cog6 + harness)
         run: |
-          python -m pytest tests/test_echospider_gate_lab.py -q -rs
-      - name: Run maintained test suite
-        # Quick-wins S8.9: phase13/15/151/157/165 re-enabled \u2014 all pass
-        # against current behavior (verified locally, 52 tests). Keep the
-        # full suite as the blocking CI contract.
-        run: python -m pytest -q
+          ulimit -v 2097152 || true
+          python -m pytest tests/core -q
+
+  cog7:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+      - name: Install project and test tools
+        run: python -m pip install --upgrade pip pytest ".[schema]"
+      - name: Run Cog7/EchoSpider test suite
+        run: |
+          ulimit -v 2097152 || true
+          python -m pytest tests/cog7 -q
+
+  lab:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.3"
+          tools: composer:v2
+          coverage: none
+      - name: Install project and test tools
+        run: python -m pip install --upgrade pip pytest ".[schema]"
+      - name: Run lab/runtime test suite
+        # Disposable WP gate lab + runtime-lab tests. Never a shared dev instance.
+        run: |
+          ulimit -v 2097152 || true
+          python -m pytest tests/lab -q -rs
