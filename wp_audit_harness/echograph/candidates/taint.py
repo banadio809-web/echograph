@@ -386,7 +386,6 @@ def classify_name_control(expr: str, body: str,
     expr = _strip_outer_parens(expr or "")
     if depth > 6:
         return {"kind": "unknown", "detail": "depth"}
-    head = body[:sink_offset]
     # Allowlist check on any tainted var in the expression.
     for var in re.findall(r"\$([A-Za-z_][A-Za-z0-9_]*)", expr):
         if var in tainted:

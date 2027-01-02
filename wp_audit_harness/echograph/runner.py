@@ -173,8 +173,11 @@ def run_differential(hypothesis: dict[str, Any], base_url: str,
     if timeout <= 0 or timeout > 60:
         raise SafetyError("request timeout must be between 0 and 60 seconds")
     if transport is None:
-        transport = lambda method, url, params, timeout: default_transport(
-            method, url, params, timeout, caps.max_response_bytes)
+        def transport_with_caps(method, url, params, timeout):
+            return default_transport(
+                method, url, params, timeout, caps.max_response_bytes)
+
+        transport = transport_with_caps
     template = template or derive_template(hypothesis)
     if not isinstance(template, dict):
         raise ValueError("request template must be an object")

@@ -62,11 +62,15 @@ class CallbackServer:
         class Handler(BaseHTTPRequestHandler):
             def do_GET(self):  # noqa: N802
                 outer._record(self.path)
-                self.send_response(200); self.end_headers(); self.wfile.write(b"ok")
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(b"ok")
 
             def do_POST(self):  # noqa: N802
                 outer._record(self.path)
-                self.send_response(200); self.end_headers(); self.wfile.write(b"ok")
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(b"ok")
 
             def log_message(self, *a):  # silence
                 pass
@@ -83,10 +87,12 @@ class CallbackServer:
             self.hits.append({"token": token, "path": path, "at": time.time()})
 
     def __enter__(self):
-        self._thread.start(); return self
+        self._thread.start()
+        return self
 
     def __exit__(self, *exc):
-        self._srv.shutdown(); self._srv.server_close()
+        self._srv.shutdown()
+        self._srv.server_close()
 
     def wait(self, token: str, timeout_s: float = 4.0) -> bool:
         deadline = time.time() + timeout_s
@@ -106,7 +112,7 @@ def _file_payload(spec: Mapping[str, Any]) -> tuple[str, tuple[str, bytes, str]]
         with zipfile.ZipFile(buf, "w") as zf:
             for name, content in (spec.get("__zip__") or {}).items():
                 zf.writestr(name, content)
-        return f"probe-{_sha256(buf.getvalue())[:8]}.zip", (f"probe.zip", buf.getvalue(), "application/zip")
+        return f"probe-{_sha256(buf.getvalue())[:8]}.zip", ("probe.zip", buf.getvalue(), "application/zip")
     name = str(spec.get("__file__") or "probe.txt")
     return name, (name, str(spec.get("content") or "").encode(), str(spec.get("content_type") or "text/plain"))
 
@@ -137,9 +143,12 @@ def _timed_post(session, url, *, data=None, files=None, json_body=None, timeout=
         return resp, time.time() - t0
     except http_probe.requests.RequestException as exc:
         class _R:
-            status_code = 0; text = f""
+            status_code = 0
+            text = ""
             headers: dict = {}
-        r = _R(); r.text = str(exc); return r, time.time() - t0  # type: ignore[return-value]
+        r = _R()
+        r.text = str(exc)
+        return r, time.time() - t0  # type: ignore[return-value]
 
 
 def _roles_for(contract: Mapping[str, Any]) -> list[str]:
@@ -242,7 +251,15 @@ def probe_contracts(slug: str, version: str, contracts: Sequence[Mapping[str, An
             # Exact role account only (no cross-role fallback): a
             # Subscriber session must never be labeled Customer.
             acc = accounts.get(role) or {}
-            if not acc.get("username") or not _login(s, base_url, str(acc.get("username")), str(acc.get("password") or "")):
+            if (
+                not acc.get("username")
+                or not _login(
+                    s,
+                    base_url,
+                    str(acc.get("username")),
+                    str(acc.get("password") or ""),
+                )
+            ):
                 login_failed.add(role)
                 events.append(_event(slug, version, role, "role.login_failed",
                                      {"role": role, "status": "login_failed"}, handler=""))
@@ -318,7 +335,6 @@ def probe_contracts(slug: str, version: str, contracts: Sequence[Mapping[str, An
                     if vkind == "baseline" or not well_formed:
                         oracle = None
                     elif vkind in ("sqli_boolean_true", "sqli_boolean_false"):
-                        other = results.get("sqli_boolean_false" if vkind == "sqli_boolean_true" else "sqli_boolean_true")
                         other_param = (variant.get("param") or "")
                         # Both boolean variants must have been sent, on
                         # well-formed responses, and differ from each other

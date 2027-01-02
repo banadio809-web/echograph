@@ -132,7 +132,7 @@ def test_probe_plugin_emits_label_for_subscriber_nonce(monkeypatch):
     # labels come from real HTTP observations (form/nonce below).
     assert "action.discovered" in kinds
     assert "nonce.observed" in kinds
-    sub_labels = [l for l in labels if l["role"] == "subscriber"]
+    sub_labels = [label for label in labels if label["role"] == "subscriber"]
     assert sub_labels == []  # fail-closed: no logged-in subscriber, no label
     assert any(e["event_type"] == "role.login_failed" for e in events)
 

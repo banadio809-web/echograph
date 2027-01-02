@@ -3,7 +3,6 @@ from __future__ import annotations
 import re
 from datetime import datetime, timezone
 from enum import Enum
-from typing import Any
 
 try:
     from cog6_export.packets import DO_NOT_PASTE_MARKER
@@ -215,7 +214,15 @@ def _validate_wordfence(m, missing, warnings):
         missing.append("ai_disclosure")
     video = _get(m, "video_demonstration.recorded", "video_poc_recorded", "video_recorded")
     waiver = _get(m, "video_waiver", "video_poc_waiver", "waiver")
-    video_ok = video is True or (isinstance(video, str) and _present(video) and video.lower() not in ("false", "no", "none")) or isinstance(video, dict)
+    video_ok = (
+        video is True
+        or (
+            isinstance(video, str)
+            and _present(video)
+            and video.lower() not in ("false", "no", "none")
+        )
+        or isinstance(video, dict)
+    )
     if not (video_ok or _present(waiver)):
         missing.append("video_or_waiver")
 
@@ -372,12 +379,21 @@ def record_lifecycle_event(store, root_cause_id, report_key, event, actor="opera
     if occurrence_id:
         exists = None
         try:
-            exists = store.conn.execute("SELECT 1 FROM eg_candidate_occurrence WHERE occurrence_id = ?", (occurrence_id,)).fetchone()
+            exists = store.conn.execute(
+                "SELECT 1 FROM eg_candidate_occurrence WHERE occurrence_id = ?",
+                (occurrence_id,),
+            ).fetchone()
         except Exception:
             exists = None
         if exists:
             evidence_id = store.record_evidence(
                 occurrence_id, "lifecycle:%s:%s:%s" % (report_key, entry["event"], nxt),
-                {"kind": "report_lifecycle", "state": nxt, "event": entry["event"], "actor": actor, "report_id": report_id})
+                {
+                    "kind": "report_lifecycle",
+                    "state": nxt,
+                    "event": entry["event"],
+                    "actor": actor,
+                    "report_id": report_id,
+                })
     return {"report_id": report_id, "state": nxt, "previous_state": current,
             "event": entry["event"], "actor": actor, "evidence_id": evidence_id, "history": history}

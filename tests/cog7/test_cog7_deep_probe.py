@@ -9,7 +9,6 @@ the coverage verdict (never silent-complete).
 """
 from __future__ import annotations
 
-import json
 
 import pytest
 
@@ -209,7 +208,7 @@ def _fake_factory(lab, fail_login=False):
 
 
 def test_probe_contracts_subscriber_oracle_hits(monkeypatch):
-    from cog7_seven import deep_probe, http_probe
+    from cog7_seven import deep_probe
 
     monkeypatch.setattr(deep_probe, "_sandbox_session", _fake_factory(_LabState()))
     monkeypatch.setattr(deep_probe, "_login", lambda s, b, u, p: True)

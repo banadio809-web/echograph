@@ -14,9 +14,8 @@ obligation's evidence fingerprint. Otherwise it stays candidate_signal or unknow
 from __future__ import annotations
 
 import hashlib
-import json
 from dataclasses import dataclass, field
-from typing import Any, Iterable
+from typing import Any
 
 from .contract import canonical_json, seal
 

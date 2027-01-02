@@ -157,7 +157,7 @@ def analyze_workspace(workspace: Path | str, php_texts: dict[str, str] | None = 
                 if not match:
                     continue
                 if sink == "options_update":
-                    key_expr, value_expr = match.group(1).strip(), match.group(2).strip()
+                    key_expr = match.group(1).strip()
                     domain = _domain_for_expr(key_expr, {**domains, **loop_keys})
                     if domain is None and key_expr in loop_keys:
                         domain = loop_keys[key_expr]

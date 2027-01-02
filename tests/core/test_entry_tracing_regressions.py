@@ -9,7 +9,6 @@ Covers:
 from __future__ import annotations
 
 import unittest
-from pathlib import Path
 
 from cog4_gates.engines.builtin_scanner import _scan_file, _wide_context
 from cog4_gates.gates import (
@@ -59,7 +58,10 @@ class ConstCapGateTest(unittest.TestCase):
         self.assertEqual(_resolve_const_caps(text), {"OPT_COMMON_CAPABILITY": "manage_options"})
 
     def test_resolved_high_cap_match(self):
-        text = "current_user_can(SNS_Count_Cache::OPT_COMMON_CAPABILITY) const OPT_COMMON_CAPABILITY = 'manage_options';"
+        text = (
+            "current_user_can(SNS_Count_Cache::OPT_COMMON_CAPABILITY) "
+            "const OPT_COMMON_CAPABILITY = 'manage_options';"
+        )
         m = _resolved_high_cap_match(text)
         self.assertIsNotNone(m)
         self.assertEqual(m.group(1), "manage_options")

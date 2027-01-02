@@ -5,7 +5,7 @@ from pathlib import Path
 from wp_audit_harness.echograph.models import ACTORS, CLASSES
 
 ROOT = Path(__file__).resolve().parents[2]
-FIXTURES = ROOT / "tests" / "fixtures" / "echograph"
+FIXTURES = ROOT / "tests" / "core" / "fixtures" / "echograph"
 
 
 def load_index():

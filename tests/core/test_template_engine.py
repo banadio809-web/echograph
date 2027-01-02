@@ -4,8 +4,6 @@ from __future__ import annotations
 
 import json
 import os
-import tempfile
-from pathlib import Path
 
 import pytest
 
@@ -29,7 +27,7 @@ class TestArtifactLedger:
         from cog4_gates.artifact_ledger import ArtifactLedger
         ledger = ArtifactLedger(ledger_db)
         r1 = ledger.add_plugin_version("my-plugin", "1.0.0", "abc123")
-        r2 = ledger.add_plugin_version("my-plugin", "1.0.0", "abc123")
+        ledger.add_plugin_version("my-plugin", "1.0.0", "abc123")
         assert r1.slug == "my-plugin"
         hist = ledger.get_version_history("my-plugin")
         assert len(hist) == 1

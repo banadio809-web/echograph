@@ -172,9 +172,12 @@ _GENERAL_SINK_RE = re.compile(
 def general_sink_rule(body, file, text, body_offset, ctx):
     """High-threat sink findings: decisive arg must be tainted."""
     tainted = ctx["tainted"]
-    functions = ctx.get("functions"); symbols = ctx.get("symbols")
-    filter_registry = ctx.get("filter_registry"); hierarchy = ctx.get("hierarchy")
-    class_hint = ctx.get("class_hint"); context = ctx.get("context")
+    functions = ctx.get("functions")
+    symbols = ctx.get("symbols")
+    filter_registry = ctx.get("filter_registry")
+    hierarchy = ctx.get("hierarchy")
+    class_hint = ctx.get("class_hint")
+    context = ctx.get("context")
     findings = []
     for match in _GENERAL_SINK_RE.finditer(body):
         target = match.group(1)

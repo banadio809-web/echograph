@@ -1,5 +1,5 @@
 from dataclasses import dataclass, field, asdict
-from datetime import datetime, timezone, date
+from datetime import datetime, timezone
 from typing import Optional
 
 def now_iso(): return datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace('+00:00','Z')
@@ -69,18 +69,33 @@ class Researcher:
     wordfence_slowdown: bool = False
 @dataclass
 class Reason:
-    rule: str; outcome: str; evidence: str  # pass|fail|unknown|warn
+    rule: str
+    outcome: str
+    evidence: str  # pass|fail|unknown|warn
 @dataclass
 class Evaluation:
-    program: str; status: str; reasons: list = field(default_factory=list)
-    rules_version: str = ""; evaluated_at: str = field(default_factory=now_iso)
-    xp_estimate: Optional[float] = None; zeroday_tier_usd: Optional[float] = None
-    bounty_estimate_usd: Optional[float] = None; disclosure_only: bool = False
+    program: str
+    status: str
+    reasons: list = field(default_factory=list)
+    rules_version: str = ""
+    evaluated_at: str = field(default_factory=now_iso)
+    xp_estimate: Optional[float] = None
+    zeroday_tier_usd: Optional[float] = None
+    bounty_estimate_usd: Optional[float] = None
+    disclosure_only: bool = False
     def to_dict(self): return asdict(self)
     @property
     def missing_evidence(self): return [r.evidence for r in self.reasons if r.outcome=="unknown"]
 def finalize(program,reasons,rules_version,**kw):
     # Evaluator eligibility projection (kept for shim compatibility):
     # derives Evaluation.status from reason outcomes.
-    status="ineligible" if any(r.outcome=="fail" for r in reasons) else ("unknown" if any(r.outcome=="unknown" for r in reasons) else "eligible")
+    status = (
+        "ineligible"
+        if any(r.outcome=="fail" for r in reasons)
+        else (
+            "unknown"
+            if any(r.outcome=="unknown" for r in reasons)
+            else "eligible"
+        )
+    )
     return Evaluation(program,status,reasons,rules_version,**kw)

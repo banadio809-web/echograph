@@ -286,42 +286,92 @@ def _guard_dominated(g):
     return False
 
 
+GUARD_KIND_NONCE = "nonce"
+GUARD_KIND_TOKEN = "token"
+GUARD_KIND_CAPABILITY = "capability"
+
+
+def _is_dominated(g):
+    """Check if a guard is dominating (not non-dominating)."""
+    if isinstance(g, dict):
+        return bool(g.get("dominates", True))
+    if isinstance(g, str):
+        return "(non-dominating)" not in g.lower()
+    return False
+
+
+def _guard_kind(g):
+    """Extract the guard kind from a guard dict or string."""
+    if isinstance(g, dict):
+        return str(g.get("kind") or g.get("type") or "")
+    if isinstance(g, str):
+        return g.split(":", 1)[0].strip().lower()
+    return ""
+
+
 def guard_state(cand):
+    """Determine the guard state for a candidate using early returns."""
     raw_guards = cand.get("guards") or []
     if isinstance(raw_guards, (str, dict)):
         raw_guards = [raw_guards]
     guards = _normalized_guards(cand)
+
+    # Check registration gate first (early return)
     for guard in guards:
         if guard.get("via") in (
                 "registration_gate",
                 "registration_gate_caller") and \
-                guard.get("dominates", True):
+                _is_dominated(guard):
             return "registration_gate"
+
+    # No guards at all -> none
     if not guards and not guard_strings(cand):
         return "none"
-    dominating = [g for g in raw_guards if _guard_dominated(g)]
-    caps = [str(g.get("detail") or g.get("name") or "") for g in dominating
+
+    # Collect dominating capabilities
+    dominating = [g for g in raw_guards if _is_dominated(g)]
+    caps = [str(g.get("detail") or g.get("name") or "")
+            for g in dominating
             if _guard_kind(g) == "capability"]
+
+    # Token guard check (early return)
     if dominating_token_guards(cand):
         return "token_guard"
+
+    # Admin-only nonce (early return)
     if admin_only_nonces(cand):
         return "nonce_admin_only"
+
+    # Unminted nonce (early return)
     if unminted_nonces(cand):
         return "nonce_unminted"
+
+    # Capability dominating (early return)
     if any(cap and not cap.startswith("dynamic:")
            for cap in caps):
         return "capability_dominating"
+
+    # Capability dynamic unresolved (early return)
     if any(cap.startswith("dynamic:") for cap in caps):
         return "capability_dynamic_unresolved"
+
+    # Capability nondominating (early return)
     if any(_guard_kind(g) == "capability"
-           and not _guard_dominated(g) for g in raw_guards):
+           and not _is_dominated(g) for g in raw_guards):
         return "capability_nondominating"
-    if any(_guard_kind(g) == "nonce" for g in dominating):
+
+    # Nonce only (early return)
+    if any(_guard_kind(g) == GUARD_KIND_NONCE for g in dominating):
         return "nonce_only"
-    if any(_guard_kind(g) == "token" for g in dominating):
+
+    # Token guard unproven (early return)
+    if any(_guard_kind(g) == GUARD_KIND_TOKEN for g in dominating):
         return "token_guard_unproven"
+
+    # Default: has guards or return none
     if guards or raw_guards:
         return "other"
+
     return "none"
 
 
@@ -336,42 +386,34 @@ def option_relevance(cand):
     return "neutral"
 
 
+# Lookup table: guard_state -> (score_delta, reason_prefix)
+_GUARD_SCORE_TABLE = {
+    "none": (15, "no guards observed; check for delegated helper guard (+15)"),
+    "nonce_only": (5, "nonce only; check where it is minted (+5)"),
+    "capability_nondominating": (8, "capability check does not dominate sink (+8)"),
+    "capability_dynamic_unresolved": (-5, "dynamic capability unresolved; likely admin (-5)"),
+    "capability_dominating": (-25, "dominating capability check (-25)"),
+    "token_guard": (-25, "dominating token/HMAC guard (-25)"),
+    "nonce_unminted": (-25, "nonce action never minted in plugin; handler unreachable (-25)"),
+    "nonce_admin_only": (-25, "nonce minted only behind above-low "
+                       "capability (-25)"),
+    "token_guard_unproven": (-8, "token comparison observed but "
+                       "fail-closed behavior unproven (-8)"),
+}
+
+
 def frontier_score(cand):
+    """Compute frontier score using a lookup table for guard states."""
     try:
         score = float(cand.get("score") or 0)
     except (TypeError, ValueError):
         score = 0.0
     reasons = []
     state = guard_state(cand)
-    if state == "none":
-        score += 15
-        reasons.append("no guards observed; check for delegated helper guard (+15)")
-    elif state == "nonce_only":
-        score += 5
-        reasons.append("nonce only; check where it is minted (+5)")
-    elif state == "capability_nondominating":
-        score += 8
-        reasons.append("capability check does not dominate sink (+8)")
-    elif state == "capability_dynamic_unresolved":
-        score -= 5
-        reasons.append("dynamic capability unresolved; likely admin (-5)")
-    elif state == "capability_dominating":
-        score -= 25
-        reasons.append("dominating capability check (-25)")
-    elif state == "token_guard":
-        score -= 25
-        reasons.append("dominating token/HMAC guard (-25)")
-    elif state == "nonce_unminted":
-        score -= 25
-        reasons.append("nonce action never minted in plugin; handler unreachable (-25)")
-    elif state == "nonce_admin_only":
-        score -= 25
-        reasons.append("nonce minted only behind above-low "
-                       "capability (-25)")
-    elif state == "token_guard_unproven":
-        score -= 8
-        reasons.append("token comparison observed but "
-                       "fail-closed behavior unproven (-8)")
+    if state in _GUARD_SCORE_TABLE:
+        delta, reason = _GUARD_SCORE_TABLE[state]
+        score += delta
+        reasons.append(reason)
     rel = option_relevance(cand)
     if rel == "sensitive":
         score += 10

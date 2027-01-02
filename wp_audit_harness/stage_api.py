@@ -492,7 +492,6 @@ def execute_cog_stage(stage: str, run_dir: Path, arguments: dict[str, Any]) -> d
         if bool(plugin_dir) == bool(plugin_zip):
             raise RunContractError("Provide exactly one of plugin_dir or plugin_zip for Cog 1.")
     # Bounded-integer arguments validated here so error type stays RunContractError
-    config_kwargs: dict[str, Any] = {}
     from cog5_agent.contracts import DEFAULT_PLUGIN_TOKEN_BUDGET as _DEF_TOK, MAX_CONTEXT_LINES as _MAX_CTX, MAX_PLUGIN_TOKEN_BUDGET as _MAX_TOK
     max_tokens = _bounded_integer_argument(
         arguments, "max_tokens", _DEF_TOK, 1, _MAX_TOK
@@ -549,10 +548,9 @@ def execute_cog_stage(stage: str, run_dir: Path, arguments: dict[str, Any]) -> d
     evidence: list[dict[str, Any]] = []
     if stage == "cog2":
         try:
-            payload = _operation_payload(state, stage, {})
-            reasons = payload.get("coverage", {}).get("decision")
+            _operation_payload(state, stage, {}).get("coverage", {}).get("decision")
         except Exception:
-            reasons = None
+            pass
         try:
             import json as _json
             _dec = _json.loads((run_dir / "cog2" / "eligibility_decision.json").read_text(encoding="utf-8"))
@@ -564,7 +562,7 @@ def execute_cog_stage(stage: str, run_dir: Path, arguments: dict[str, Any]) -> d
             import json as _json
             rq = run_dir / "cog5" / "review_queue.jsonl"
             if rq.is_file():
-                evidence = [json.loads(l) for l in rq.read_text(encoding="utf-8").splitlines() if l.strip()][:50]
+                evidence = [json.loads(line) for line in rq.read_text(encoding="utf-8").splitlines() if line.strip()][:50]
         except Exception:
             evidence = []
     _summary_payload: dict[str, Any] = dict(summary.stages.get(stage, {}) or {})

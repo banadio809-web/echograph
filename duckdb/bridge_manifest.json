@@ -1,0 +1,25 @@
+{
+  "built_at": "2026-12-29T09:35:18.925258+00:00",
+  "duckdb": "C:\\Users\\ACER\\Desktop\\EchoGraph\\duckdb\\echo_graph.duckdb",
+  "health": {
+    "total": 347,
+    "ok": 347,
+    "by_kind": {
+      "control": 50,
+      "graph_shard": 100,
+      "cog3": 51,
+      "cog4": 51,
+      "cog5": 47,
+      "cog6": 47,
+      "wp_lab": 1
+    }
+  },
+  "bridge_rows": {
+    "sources": 347,
+    "entry_points": 804,
+    "candidates": 14766,
+    "findings": 278,
+    "lab_users": 6,
+    "lab_options": 4
+  }
+}

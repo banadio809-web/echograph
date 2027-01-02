@@ -141,7 +141,6 @@ def _blocks(lines: list[str]) -> list[dict[str, Any]]:
         escape = False
         cond_chars: list[str] = []
         brace_line_idx = None
-        brace_pos = None
         condition_end_idx = idx0
         for li in range(idx0, len(lines)):
             seg = lines[li]
@@ -170,12 +169,10 @@ def _blocks(lines: list[str]) -> list[dict[str, Any]]:
                         rest = seg[j + 1:]
                         if "{" in rest:
                             brace_line_idx = li
-                            brace_pos = j + 1 + rest.index("{")
                         else:
                             for k in range(li + 1, min(len(lines), li + 3)):
                                 if "{" in lines[k]:
                                     brace_line_idx = k
-                                    brace_pos = lines[k].index("{")
                                     break
                                 if lines[k].strip():
                                     break

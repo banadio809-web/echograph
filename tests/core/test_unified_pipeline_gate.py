@@ -70,13 +70,25 @@ def test_spider_join_excludes_dupes(tmp_path):
     from cog7_seven.echospider_pipeline import EchoSpiderConfig, run_echospider_pipeline
     db = tmp_path / "gates.db"
     conn = sqlite3.connect(str(db))
-    conn.execute("CREATE TABLE candidate_paths (id TEXT, class_id TEXT, canonical_file TEXT, line INTEGER, source_node TEXT, sink_node TEXT, hook TEXT, metadata_json TEXT, status TEXT)")
+    conn.execute(
+        "CREATE TABLE candidate_paths (id TEXT, class_id TEXT, canonical_file TEXT, "
+        "line INTEGER, source_node TEXT, sink_node TEXT, hook TEXT, metadata_json TEXT, "
+        "status TEXT)"
+    )
     conn.executemany("INSERT INTO candidate_paths VALUES (?,?,?,?,?,?,?,?,?)", [
         ("dup1", "xss", "a.php", 10, "GET x", "echo", "init", "{}", "OPEN"),
         ("keep1", "xss", "b.php", 20, "GET y", "echo", "init", "{}", "OPEN"),
     ])
-    conn.commit(); conn.close()
-    cfg = EchoSpiderConfig(plugin_slug="p", plugin_version="1.0", out_dir=tmp_path / "out", cog4_db_path=db, exclude_candidate_ids=frozenset({"dup1"}), roles=("anonymous",))
+    conn.commit()
+    conn.close()
+    cfg = EchoSpiderConfig(
+        plugin_slug="p",
+        plugin_version="1.0",
+        out_dir=tmp_path / "out",
+        cog4_db_path=db,
+        exclude_candidate_ids=frozenset({"dup1"}),
+        roles=("anonymous",),
+    )
     result = run_echospider_pipeline(cfg)
     assert result.summary.get("excluded_dupe_candidates", 0) == 1
     assert result.summary.get("cog4_candidates") == 1

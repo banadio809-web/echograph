@@ -1,5 +1,4 @@
 import json
-import tempfile
 from pathlib import Path
 
 import cog7_seven.batch as batch
@@ -96,9 +95,15 @@ def test_pipeline_labels_unresolved_at_capped_confidence_without_baseline(
     assert len(calls) == 1
     assert result.summary["status"] == "incomplete_baseline"
     assert result.summary["labels"] >= 1
-    labels = [json.loads(line) for line in Path(result.artifacts["labels"]).read_text(encoding="utf-8").splitlines() if line.strip()]
-    assert labels and all(l.get("baseline_attribution") == "unresolved" for l in labels)
-    assert all(float(l.get("confidence") or 1) <= 0.5 for l in labels)
+    labels = [
+        json.loads(line)
+        for line in Path(result.artifacts["labels"])
+        .read_text(encoding="utf-8")
+        .splitlines()
+        if line.strip()
+    ]
+    assert labels and all(label.get("baseline_attribution") == "unresolved" for label in labels)
+    assert all(float(label.get("confidence") or 1) <= 0.5 for label in labels)
     assert result.summary["baseline_attribution"]["available"] is False
 
 
@@ -398,10 +403,22 @@ def test_load_cog4_open_candidates_from_sqlite(tmp_path):
     import sqlite3 as _sq
     db = tmp_path / "gates.db"
     conn = _sq.connect(str(db))
-    conn.execute("CREATE TABLE candidate_paths (id TEXT, class_id TEXT, canonical_file TEXT, line INTEGER, source_node TEXT, sink_node TEXT, hook TEXT, metadata_json TEXT, status TEXT)")
-    conn.execute("INSERT INTO candidate_paths VALUES ('c1','arbitrary_options_update','includes/admin.php',42,'src','update_option','wp_ajax_nopriv_plugin_save','{}','OPEN')")
-    conn.execute("INSERT INTO candidate_paths VALUES ('c2','xss','a.php',7,'src','echo','wp_ajax_nopriv_x','{}','KILLED')")
-    conn.commit(); conn.close()
+    conn.execute(
+        "CREATE TABLE candidate_paths (id TEXT, class_id TEXT, canonical_file TEXT, "
+        "line INTEGER, source_node TEXT, sink_node TEXT, hook TEXT, metadata_json TEXT, "
+        "status TEXT)"
+    )
+    conn.execute(
+        "INSERT INTO candidate_paths VALUES ('c1','arbitrary_options_update',"
+        "'includes/admin.php',42,'src','update_option','wp_ajax_nopriv_plugin_save',"
+        "'{}','OPEN')"
+    )
+    conn.execute(
+        "INSERT INTO candidate_paths VALUES ('c2','xss','a.php',7,'src','echo',"
+        "'wp_ajax_nopriv_x','{}','KILLED')"
+    )
+    conn.commit()
+    conn.close()
     rows, unknown = pipeline.load_cog4_open_candidates(db)
     assert unknown == []
     assert [r["id"] for r in rows] == ["c1"]

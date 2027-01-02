@@ -653,7 +653,6 @@ def load_test_round_meta(output_root: Path | None = None) -> dict[str, Any]:
     completed = sum(1 for r in runs if r.get("completed"))
     failed = sum(1 for r in runs if not r.get("completed") and r.get("exit_code") not in (None, 0))
     running = sum(1 for r in runs if r.get("exit_code") is None and not r.get("completed"))
-    skipped = sum(1 for r in runs if r.get("skipped") or (not r.get("completed") and r.get("exit_code") is None and failed == 0))
     # Better running estimate: exit_code None and not completed
     running = sum(1 for r in runs if r.get("exit_code") is None and not r.get("completed"))
     return {

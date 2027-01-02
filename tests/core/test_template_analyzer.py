@@ -3,7 +3,9 @@ from cog4_gates.escaping_state import EscapeTracker, EscapeState
 from cog4_gates.taint_map import TaintMap
 
 def test_tokenizer_dots():
-    assert split_top_level_concat("'a.b' . esc_html($x) . foo(1.5, 'x.y') . $z") == ["'a.b'","esc_html($x)","foo(1.5, 'x.y')","$z"]
+    assert split_top_level_concat(
+        "'a.b' . esc_html($x) . foo(1.5, 'x.y') . $z"
+    ) == ["'a.b'","esc_html($x)","foo(1.5, 'x.y')","$z"]
     assert split_top_level_concat('"a.b $v" . $w') == ['"a.b $v"', "$w"]
 
 def test_interpolation_unescaped():
@@ -28,10 +30,12 @@ def test_correct_escaper_no_mismatch():
     assert not any(f["kind"]=="context_mismatch" for f in r["findings"]), r
 
 def test_analyze_template_alias():
-    r=analyze_template("esc_html($x)"); assert "segments" in r
+    r=analyze_template("esc_html($x)")
+    assert "segments" in r
 
 def test_escape_tracker_wp_unslash():
-    tm=TaintMap(); tr=EscapeTracker(tm)
+    tm=TaintMap()
+    tr=EscapeTracker(tm)
     st=tr.track("u.name","wp_unslash($v)",initial=EscapeState.WP_SLASHED)
     assert st==EscapeState.UNSLASHED
     assert [t.to_state for t in tr.transitions_for("u.name")]==[EscapeState.UNSLASHED]

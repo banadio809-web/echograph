@@ -22,7 +22,7 @@ import json
 import shutil
 import tempfile
 from pathlib import Path
-from typing import Iterable, Optional, Sequence
+from typing import Any, Iterable, Optional, Sequence
 
 import duckdb
 

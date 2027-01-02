@@ -38,10 +38,19 @@ def _repo_policies() -> Path:
     return Path(__file__).resolve().parents[1] / "policies"
 
 
-def _emit_plugin_receipt(plugin_out: Path, *, slug: str, version: str, status: str, warnings: list[str], exported_count: int, exported_labels: list[str], started: str) -> str:
+def _emit_plugin_receipt(
+    plugin_out: Path,
+    *,
+    slug: str,
+    version: str,
+    status: str,
+    warnings: list[str],
+    exported_count: int,
+    exported_labels: list[str],
+    started: str,
+) -> str:
     """Milestone 3: canonical not-applicable receipt per cog7 plugin."""
     try:
-        import hashlib
         sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
         from wp_audit_harness.run_receipt import build_not_applicable_receipt as _build
         finished = _now()
@@ -107,8 +116,17 @@ def run_batch(
     out_dir.mkdir(parents=True, exist_ok=True)
     daemon_path = resolve_daemon(daemon_path)
     if daemon_path is None:
-        _bm = {"status": "unavailable", "cog7": "unavailable", "reason": "echospider daemon not found (set WP_AUDIT_ECHOSPIDER_BIN or build tools/echospider/daemon)", "plugins_processed": 0}
-        _write_json_atomic(out_dir / "bookmark.json", _bm); return _bm
+        _bm = {
+            "status": "unavailable",
+            "cog7": "unavailable",
+            "reason": (
+                "echospider daemon not found "
+                "(set WP_AUDIT_ECHOSPIDER_BIN or build tools/echospider/daemon)"
+            ),
+            "plugins_processed": 0,
+        }
+        _write_json_atomic(out_dir / "bookmark.json", _bm)
+        return _bm
     worker_path = resolve_worker(worker_path)
     container = resolve_container(container)
     docker_bin = resolve_docker_bin()
@@ -161,8 +179,14 @@ def run_batch(
             skipped_no_zip += 1
             _rlabels = [str(f.get("label") or f.get("candidate_id") or "") for f in group]
             _emit_plugin_receipt(plugin_out, slug=slug, version=version, status="incomplete",
-                                   warnings=["zip_missing: plugin zip not found; NOT marked processed — will retry when the zip appears"],
-                                   exported_count=len(group), exported_labels=[x for x in _rlabels if x], started=_now())
+                                   warnings=[
+                                       "zip_missing: plugin zip not found; NOT marked processed — "
+                                       "will retry when the zip appears"
+                                   ],
+                                   exported_count=len(group),
+                                   exported_labels=[x for x in _rlabels if x],
+                                   started=_now(),
+            )
             bookmark.update({
                 "updated_at": _now(), "plugins_seen": len(grouped),
                 "plugins_processed": len(processed), "skipped_no_zip": skipped_no_zip,
@@ -332,10 +356,18 @@ def main(argv: Sequence[str] | None = None) -> int:
     p.add_argument("--plugins-dir", required=True)
     p.add_argument("--out", required=True)
     p.add_argument("--accounts", default=None)
-    p.add_argument("--daemon", default=None, help="daemon path (default: WP_AUDIT_ECHOSPIDER_BIN > PATH > bundled build)")
+    p.add_argument(
+        "--daemon",
+        default=None,
+        help="daemon path (default: WP_AUDIT_ECHOSPIDER_BIN > PATH > bundled build)",
+    )
     p.add_argument("--worker", default=None)
     p.add_argument("--base-url", default="http://localhost:8089")
-    p.add_argument("--container", default=None, help="lab container (default: WP_AUDIT_ECHOSPIDER_CONTAINER or resolver default)")
+    p.add_argument(
+        "--container",
+        default=None,
+        help="lab container (default: WP_AUDIT_ECHOSPIDER_CONTAINER or resolver default)",
+    )
     p.add_argument("--roles", default="anonymous,subscriber,administrator")
     p.add_argument("--limit", type=int, default=0)
     p.add_argument("--budget-ms", type=int, default=30000)

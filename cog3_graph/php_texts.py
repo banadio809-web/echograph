@@ -9,7 +9,6 @@ supplied they fall back to their legacy on-disk reads.
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Mapping
 
 
 def load_php_texts(workspace):

@@ -8,7 +8,7 @@ from wp_audit_harness.echograph.compiler import (
     compile_candidates, load_candidates, load_policies, main)
 
 ROOT = Path(__file__).resolve().parents[2]
-FIXTURES = ROOT / "tests" / "fixtures" / "echograph"
+FIXTURES = ROOT / "tests" / "core" / "fixtures" / "echograph"
 
 
 def compile_example():

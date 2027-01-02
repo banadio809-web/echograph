@@ -12,12 +12,12 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from dataclasses import dataclass, field
-from typing import Any, Iterable, Mapping, Sequence
+from dataclasses import dataclass
+from typing import Any, Iterable, Mapping
 
-from .contract import Edge, Node, build_graph, canonical_json, seal, unseal
+from .contract import Edge, Node, build_graph, canonical_json, unseal
 from .lab_receipts import ReceiptVerifier, keyring_from_env
-from .obligations import ObligationSpec, obligation_candidate, obligation_status
+from .obligations import ObligationSpec, obligation_candidate
 
 LAB_SOURCE = "isolated_lab"
 

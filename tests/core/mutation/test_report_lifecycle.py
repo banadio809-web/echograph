@@ -41,13 +41,20 @@ GOOD_PS = {
 class TestTransitions(unittest.TestCase):
     def test_happy_path(self):
         s = "draft"
-        s = transition(s, "mark_ready"); self.assertEqual(s, "ready_for_review")
-        s = transition(s, "submit"); self.assertEqual(s, "submitted")
-        s = transition(s, "program_ack"); self.assertEqual(s, "pending_program")
-        s = transition(s, "accept"); self.assertEqual(s, "accepted")
-        s = transition(s, "patch_detected"); self.assertEqual(s, "patched")
-        s = transition(s, "request_retest"); self.assertEqual(s, "retest_requested")
-        s = transition(s, "retest_result", result="fixed"); self.assertEqual(s, "retested_fixed")
+        s = transition(s, "mark_ready")
+        self.assertEqual(s, "ready_for_review")
+        s = transition(s, "submit")
+        self.assertEqual(s, "submitted")
+        s = transition(s, "program_ack")
+        self.assertEqual(s, "pending_program")
+        s = transition(s, "accept")
+        self.assertEqual(s, "accepted")
+        s = transition(s, "patch_detected")
+        self.assertEqual(s, "patched")
+        s = transition(s, "request_retest")
+        self.assertEqual(s, "retest_requested")
+        s = transition(s, "retest_result", result="fixed")
+        self.assertEqual(s, "retested_fixed")
 
     def test_fail_closed(self):
         with self.assertRaises(InvalidTransition):

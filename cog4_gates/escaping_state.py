@@ -17,8 +17,8 @@ import argparse
 import hashlib
 import json
 import os
-from dataclasses import dataclass, field
-from enum import Enum, auto
+from dataclasses import dataclass
+from enum import Enum
 from typing import Any
 
 SCHEMA_VERSION = "1.0.0"
@@ -230,7 +230,7 @@ def detect_wp_unslash_preservation(
             details = f"After sanitizers, {effective_mask:#x} remains in {variable}"
     else:
         verdict = "unclear"
-        details = f"No wp_unslash call detected; state unclear"
+        details = "No wp_unslash call detected; state unclear"
 
     record = {
         "schema_version": SCHEMA_VERSION,

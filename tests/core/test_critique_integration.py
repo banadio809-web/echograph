@@ -1,12 +1,13 @@
 """Critique integration: decision (§9), prover (§10), lifecycle (§11),
 coverage (§10.3), feedback (§12) — report regressions."""
 from __future__ import annotations
-import tempfile, unittest
+import tempfile
+import unittest
 from pathlib import Path
 
 from wp_audit_harness.echograph.decision import (
     InMemoryKnownIndex, collapse_root_causes, known_check, route_group,
-    ScopeRule, score_group, correlate_components,
+    ScopeRule, score_group,
 )
 from wp_audit_harness.echograph.recipe import (
     extract_recipe, judge, advance_step, oracle_for_class,
@@ -99,8 +100,10 @@ class ProverTests(unittest.TestCase):
 
 class LifecycleTests(unittest.TestCase):
     def test_stable_id_survives_line_drift(self):
-        a = row("a"); b = row("other-id")
-        a["line_start"] = 10; b["line_start"] = 99
+        a = row("a")
+        b = row("other-id")
+        a["line_start"] = 10
+        b["line_start"] = 99
         self.assertEqual(stable_candidate_id(a), stable_candidate_id(b))
 
     def test_fetcher_requeue_only_on_change(self):
@@ -142,8 +145,12 @@ class CoverageFeedbackVariantTests(unittest.TestCase):
     def test_patch_variant_mining(self):
         pat = extract_patch_pattern("update_option(x)", "update_option(x); wp_verify_nonce(n)", slug="demo")
         self.assertIn("nonce", pat.added_guards)
-        f1 = row("a"); f2 = row("b", entry="wp_ajax_other")
-        groups = variant_groups_for_guards([(f1, "update_option(x)"), (f2, "wp_verify_nonce(n); update_option(x)")], pat)
+        f1 = row("a")
+        f2 = row("b", entry="wp_ajax_other")
+        groups = variant_groups_for_guards(
+            [(f1, "update_option(x)"), (f2, "wp_verify_nonce(n); update_option(x)")],
+            pat,
+        )
         self.assertEqual(len(groups), 1)
         self.assertEqual(groups[0]["finding_ids"], ["a"])
 

@@ -16,13 +16,11 @@ Feature flags:
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import os
-import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, Iterable, Iterator
+from typing import Any, Iterable
 
 SCHEMA_VERSION = "1.0.0"
 FEATURE_FLAG = "duckdb_layer"
@@ -255,7 +253,6 @@ def export_all_shards_to_duckdb(
     shard_files = sorted(_glob.glob(shards_glob))
     for shard_file in shard_files:
         shard_id = Path(shard_file).parent.name
-        con2 = duckdb_connection_connection()  # reuse con
         # Re-attach this shard
         con.execute(f"DETACH IF EXISTS shard_{shard_id}")
         con.execute(f"ATTACH '{shard_file}' AS shard_{shard_id} (TYPE sqlite)")

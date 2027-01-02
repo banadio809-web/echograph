@@ -386,12 +386,14 @@ def build_run_receipt(summary: dict[str, Any], manifest: dict[str, Any], out_dir
     seen: set[str] = set()
     for w in list(manifest.get("warnings") or []):
         if str(w) not in seen:
-            seen.add(str(w)); warnings.append(str(w))
+            seen.add(str(w))
+            warnings.append(str(w))
     for name in _STAGE_ORDER:
         rec = manifest_stages.get(name) or {}
         for w in list(rec.get("warnings") or []):
             if str(w) not in seen:
-                seen.add(str(w)); warnings.append(str(w))
+                seen.add(str(w))
+                warnings.append(str(w))
 
     partial: list[str] = []
     for name in _STAGE_ORDER:

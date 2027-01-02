@@ -9,7 +9,16 @@ SIGNIFICANT_DATA={"api_key","password_hash","backup","sql_file","backup_file"}
 IMPACT_TO_CLASS={"arbitrary_option_update":"arbitrary_options_update","arbitrary_options_update":"arbitrary_options_update","significant_settings_change":"arbitrary_settings_change","api_key_read":"broken_access_control","password_hash_read":"broken_access_control","backup_download":"broken_access_control","file_upload":"arbitrary_file_upload","rce":"rce","priv_esc_admin":"privilege_escalation_admin"}
 def classify(guard_failure=None, impact_tags=None, sink_class=None):
     for t in (impact_tags or []):
-        if t in IMPACT_TO_CLASS: return IMPACT_TO_CLASS[t]
+        if t in IMPACT_TO_CLASS:
+            return IMPACT_TO_CLASS[t]
     return sink_class or guard_failure or "unknown"
 def actor_rank(actor):
-    return {"unauthenticated":0,"subscriber":1,"customer":1,"contributor":2,"author":3,"editor":4,"admin":5}.get(actor,99)
+    return {
+        "unauthenticated": 0,
+        "subscriber": 1,
+        "customer": 1,
+        "contributor": 2,
+        "author": 3,
+        "editor": 4,
+        "admin": 5,
+    }.get(actor, 99)

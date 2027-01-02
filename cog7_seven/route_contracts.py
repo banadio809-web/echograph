@@ -19,7 +19,6 @@ downstream via scanner_bridge; this module is the runtime contract.
 
 from __future__ import annotations
 
-import hashlib
 import json
 import re
 import shutil
@@ -334,7 +333,11 @@ def extract_contracts(plugin_dir: str | Path, *, max_files: int = 400,
                             units[short][-1]["reads"].append(r)
             if ast_hooks:
                 covered = {h["entry_kind"] for h in ast_hooks}
-                file_hooks = [h for h in file_hooks if h["entry_kind"] in ("rest",) and "rest" not in covered] + ast_hooks
+                file_hooks = [
+                    h
+                    for h in file_hooks
+                    if h["entry_kind"] in ("rest",) and "rest" not in covered
+                ] + ast_hooks
         engines[rel] = engine
         hooks.extend(file_hooks)
 
@@ -415,7 +418,9 @@ Mapping_ = dict
 
 
 def _with_extra(base: dict[str, Any], extra: dict[str, Any]) -> dict[str, Any]:
-    out = dict(base); out.update(extra); return out
+    out = dict(base)
+    out.update(extra)
+    return out
 
 
 def build_variants(contract: dict[str, Any], token: str, *, max_variants: int = 28,
@@ -437,14 +442,15 @@ def build_variants(contract: dict[str, Any], token: str, *, max_variants: int = 
             variants.append({"kind": kind, "params": params, "param": param})
 
     for read in reads:
-        name = str(read["name"]); ln = name.lower()
+        name = str(read["name"])
+        ln = name.lower()
         if read.get("source") == "FILES":
             # File slots only get upload-shaped variants (below), never
             # string payloads spliced into the filename/content fields.
             push("upload_zip_traversal", _with_extra(base, {name: {"__zip__": {f"../evil-{token}.php": "<?php probe",
                                                                                "probe.txt": "ok"}}}), name)
             push("upload_xxe_xml", _with_extra(base, {name: {"__file__": f"probe-{token}.xml",
-                "content": f'<?xml version="1.0"?><!DOCTYPE r [<!ENTITY xxe SYSTEM "file:///etc/passwd">]><r>&xxe;</r>',
+                "content": '<?xml version="1.0"?><!DOCTYPE r [<!ENTITY xxe SYSTEM "file:///etc/passwd">]><r>&xxe;</r>',
                 "content_type": "text/xml"}}), name)
             push("upload_serialized", _with_extra(base, {name: {"__file__": f"probe-{token}.txt",
                 "content": 'O:8:"stdClass":0:{}', "content_type": "text/plain"}}), name)

@@ -55,21 +55,21 @@ def precision_by(labels: Iterable[TriageLabel]) -> dict[str, Any]:
     version labels are negative controls: firing on them is a false positive
     and is reported separately so a detector cannot hide behind them.
     """
-    rows = [l for l in labels if isinstance(l, TriageLabel)]
+    rows = [label for label in labels if isinstance(label, TriageLabel)]
     def agg(group: list[TriageLabel]) -> dict[str, Any]:
-        tp = sum(1 for l in group if l.triage == "real")
-        fp = sum(1 for l in group if l.triage != "real")
-        neg_ctrl_fp = sum(1 for l in group if l.patched_version_negative and l.triage == "real")
-        mins = sum(l.minutes_spent or 0 for l in group)
-        payout = sum(l.payout_usd or 0 for l in group if l.outcome == "payout")
+        tp = sum(1 for label in group if label.triage == "real")
+        fp = sum(1 for label in group if label.triage != "real")
+        neg_ctrl_fp = sum(1 for label in group if label.patched_version_negative and label.triage == "real")
+        mins = sum(label.minutes_spent or 0 for label in group)
+        payout = sum(label.payout_usd or 0 for label in group if label.outcome == "payout")
         return {"precision": round(tp / (tp + fp), 4) if (tp + fp) else None,
                 "tp": tp, "fp": fp, "patched_negative_fired": neg_ctrl_fp,
                 "usd_per_hour": round(payout / (mins / 60.0), 2) if mins else None}
     out: dict[str, Any] = {"overall": agg(rows)}
     for field_name in ("detector", "vuln_class", "guard_pattern", "entry_type", "privilege"):
         buckets: dict[str, list[TriageLabel]] = defaultdict(list)
-        for l in rows:
-            buckets[getattr(l, field_name) or "unspecified"].append(l)
+        for label in rows:
+            buckets[getattr(label, field_name) or "unspecified"].append(label)
         out[f"by_{field_name}"] = {k: agg(v) for k, v in sorted(buckets.items())}
     return out
 
@@ -77,13 +77,13 @@ def precision_by(labels: Iterable[TriageLabel]) -> dict[str, Any]:
 def calibration(labels: Iterable[TriageLabel], scored: Mapping[str, float]) -> dict[str, Any]:
     """Bucket predicted P(real) vs observed rate (§12.2 calibration)."""
     buckets: dict[str, list[int]] = defaultdict(lambda: [0, 0])
-    for l in labels:
-        p = scored.get(l.candidate_id)
+    for label in labels:
+        p = scored.get(label.candidate_id)
         if p is None:
             continue
         b = f"{int(p * 10) / 10:.1f}"
         buckets[b][1] += 1
-        buckets[b][0] += 1 if l.triage == "real" else 0
+        buckets[b][0] += 1 if label.triage == "real" else 0
     return {b: {"n": n, "observed_real_rate": round(tp / n, 4) if n else None}
             for b, (tp, n) in sorted(buckets.items())}
 

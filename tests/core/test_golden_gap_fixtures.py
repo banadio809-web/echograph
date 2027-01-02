@@ -11,7 +11,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-FIXTURES = ROOT / "tests" / "fixtures" / "gaps"
+FIXTURES = ROOT / "tests" / "core" / "fixtures" / "gaps"
 
 
 def _load(dirname):
@@ -53,7 +53,7 @@ def _verdict_for(dirname, src):
     if module == "guard_narrowing":
         from cog4_gates.guard_narrowing import analyze_guards
         lines = src.splitlines()
-        sink_line = next(i + 1 for i, l in enumerate(lines) if "update_option" in l)
+        sink_line = next(i + 1 for i, line in enumerate(lines) if "update_option" in line)
         res = analyze_guards(src, sink_line)
         dom = res.get("dominating") or []
         ok = any("manage_options" in json.dumps(d) for d in dom)
@@ -69,7 +69,7 @@ def _verdict_for(dirname, src):
         from cog4_gates.guard_narrowing import analyze_guards
         from wp_audit_harness.variant_miner import token_similarity
         lines = src.splitlines()
-        sink_line = next(i + 1 for i, l in enumerate(lines) if "update_option" in l)
+        sink_line = next(i + 1 for i, line in enumerate(lines) if "update_option" in line)
         res = analyze_guards(src, sink_line)
         sim = token_similarity(src, src)
         hay = json.dumps(res) + " similarity=%s source=%s" % (sim, src)

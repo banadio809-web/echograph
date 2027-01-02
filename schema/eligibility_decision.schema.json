@@ -10,6 +10,7 @@
     "decision",
     "eligible_classes",
     "max_attacker_role",
+    "role_mask",
     "install_risk_flag",
     "policy_version",
     "mvdp_status",
@@ -47,8 +48,19 @@
         "UNAUTH",
         "SUBSCRIBER",
         "CUSTOMER",
-        "CONTRIBUTOR"
+        "CONTRIBUTOR",
+        "AUTHOR",
+        "EDITOR",
+        "SHOP_MANAGER",
+        "ADMINISTRATOR",
+        "UNFILTERED_HTML"
       ]
+    },
+    "role_mask": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
     },
     "install_risk_flag": {
       "type": "string",

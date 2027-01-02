@@ -63,7 +63,7 @@ def apply_migrations(conn: sqlite3.Connection) -> list[str]:
             "WHERE migration_id = ?", (path.name,)).fetchone()
         if row is None:
             continue
-        recorded, backfilled = row[0], row[1]
+        recorded = row[0]
         if recorded is None:
             conn.execute(
                 "UPDATE eg_schema_migration SET checksum = ?, checksum_backfilled = 1 "

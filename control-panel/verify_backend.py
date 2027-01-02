@@ -1,7 +1,14 @@
 
 """S10 live check: start the real backend, exercise demo/harness separation,
 degraded round-trip, token auth, and trove endpoint shapes."""
-import json, os, subprocess, sys, tempfile, time, urllib.request, urllib.error
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.request
+import urllib.error
 from pathlib import Path
 
 ROOT = Path.cwd()
@@ -9,13 +16,27 @@ PORT = 18766
 tmp = Path(tempfile.mkdtemp(prefix="eg-verify-"))
 env = dict(os.environ, SCAN_MODE="demo", PORT=str(PORT), TROVE_DIR=str(tmp / "trove"))
 env.pop("ECHOGRAPH_API_TOKEN", None)
-proc = subprocess.Popen([sys.executable, "-m", "uvicorn", "backend.app:app", "--host", "127.0.0.1", "--port", str(PORT)],
-                        cwd=str(ROOT / "control-panel"), env=env,
-                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+proc = subprocess.Popen(
+    [
+        sys.executable,
+        "-m",
+        "uvicorn",
+        "backend.app:app",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        str(PORT),
+    ],
+    cwd=str(ROOT / "control-panel"),
+    env=env,
+    stdout=subprocess.DEVNULL,
+    stderr=subprocess.DEVNULL,
+)
 def call(method, path, body=None, token=None):
     data = json.dumps(body).encode() if body else None
     headers = {"Content-Type": "application/json"}
-    if token: headers["x-token"] = token
+    if token:
+        headers["x-token"] = token
     req = urllib.request.Request(f"http://127.0.0.1:{PORT}{path}", data=data, method=method, headers=headers)
     try:
         with urllib.request.urlopen(req, timeout=10) as r:
@@ -26,20 +47,33 @@ ok = True
 def check(name, cond, extra=""):
     global ok
     print(("PASS" if cond else "FAIL"), name, extra)
-    if not cond: ok = False
+    if not cond:
+        ok = False
 try:
     for _ in range(30):
         try:
-            st, health = call("GET", "/health"); break
+            st, health = call("GET", "/health")
+            break
         except Exception:
             time.sleep(1)
     else:
         raise RuntimeError("backend did not start")
-    check("health mode demo loud", health.get("mode") == "demo" and health.get("source") == "demo", str(health))
+    check(
+        "health mode demo loud",
+        health.get("mode") == "demo" and health.get("source") == "demo",
+        str(health),
+    )
     check("health no repo path", "wp-audit" not in json.dumps(health).lower())
     # demo scan via API (SCAN_MODE=demo -> run_demo)
-    payload = {"target": str(ROOT / "control-panel/tests-fixture/demo-plugin"), "target_type": "plugin-dir",
-               "out_dir": str(tmp / "out"), "mode": "quick", "stop_after": "cog4", "triage_mode": "mock", "offline": True}
+    payload = {
+        "target": str(ROOT / "control-panel/tests-fixture/demo-plugin"),
+        "target_type": "plugin-dir",
+        "out_dir": str(tmp / "out"),
+        "mode": "quick",
+        "stop_after": "cog4",
+        "triage_mode": "mock",
+        "offline": True,
+    }
     st, created = call("POST", "/api/scans", payload)
     check("demo scan created", st == 200 and created.get("source") == "demo", str(created)[:200])
     sid = created.get("id")
@@ -54,7 +88,15 @@ try:
     check("demo absent from default trove", all(r.get("id") != sid for r in trove), f"trove={len(trove)}")
     st, trove_demo = call("GET", "/api/trove?source=demo")
     check("demo present in ?source=demo", any(r.get("id") == sid for r in trove_demo))
-    check("demo index file separate", (tmp / "trove" / "index.demo.jsonl").exists() and sid not in (tmp / "trove" / "index.jsonl").read_text(encoding="utf-8") if (tmp / "trove" / "index.jsonl").exists() else (tmp / "trove" / "index.demo.jsonl").exists())
+    check(
+        "demo index file separate",
+        (
+            (tmp / "trove" / "index.demo.jsonl").exists()
+            and sid not in (tmp / "trove" / "index.jsonl").read_text(encoding="utf-8")
+            if (tmp / "trove" / "index.jsonl").exists()
+            else (tmp / "trove" / "index.demo.jsonl").exists()
+        ),
+    )
     check("trove.db exists", (tmp / "trove" / "trove.db").exists())
     # index.html honesty
     st, _raw = None, None

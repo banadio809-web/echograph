@@ -40,6 +40,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from policies.constants import SERVER_LOW_SOURCES, CLIENT_LOW_SOURCES
+from policies.constants import IDOR_CLASSES
+from policies.constants import NON_AUTH_GATE_FUNCTIONS as NON_AUTH_GATE_FUNCTIONS
+from policies.constants import CPG_ANALYZER_SINK_PATTERNS as _SINK_PATTERNS
+from policies.constants import CPG_ANALYZER_SANITIZERS as _SANITIZERS_BY_CLASS
+
 # ---------------------------------------------------------------------------
 # Sources, Sinks, and Sanitizers (Section 3.3)
 # ---------------------------------------------------------------------------
@@ -49,16 +55,9 @@ from typing import Any
 # - intval()/absint() clear injection taint, never IDOR resource-selection taint.
 # Single policy plane: source/sink/sanitizer patterns live in
 # policies/echograph/pattern_policies.json (schema-validated at load).
-from policies.constants import SERVER_LOW_SOURCES, CLIENT_LOW_SOURCES
-from policies.constants import NON_AUTH_GATE_FUNCTIONS, IDOR_CLASSES
-
 _SUPERGLOBAL_RE = re.compile(
     r"\$(_GET|_POST|_REQUEST|_FILES|_COOKIE|_SERVER)(?:\s*\[\s*['\"]([^'\"]+)['\"]\s*\])?"
 )
-
-from policies.constants import CPG_ANALYZER_SINK_PATTERNS as _SINK_PATTERNS
-
-from policies.constants import CPG_ANALYZER_SANITIZERS as _SANITIZERS_BY_CLASS
 
 
 

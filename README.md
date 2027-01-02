@@ -54,6 +54,14 @@ Set `INSTALL_PHP_WORKER=1` at build time to install the optional Cog 4 PHP worke
 
 ## Optional components
 
+- **Audit workspace GUI:** `control-panel/` now provides a Temodar-inspired
+  sidebar dashboard, real single-plugin and ZIP-folder batch scan builder, live
+  Cog 1–6 stream, persistent history, evidence vault, artifact downloads, and
+  version diffs. Batch runs isolate each ZIP and write `batch_summary.json`.
+  Start it with
+  `python -m uvicorn backend.app:app --host 127.0.0.1 --port 8765` from
+  `control-panel/`; the original panel remains at `/classic`. See
+  `control-panel/README.md` for details.
 - **PHP AST worker:** its pinned parser dependency is installed with the setup commands above, or in the image with `INSTALL_PHP_WORKER=1`; enable per run with `--run-php-worker`. Worker findings are candidates only. If the worker subprocess times out, Cog 4 records its status as `completed_partial` and keeps the raw worker status in `coverage_details.php_worker_analysis` instead of hiding the partial coverage; `failed` runs remain incomplete.
 - **EchoGraph options-update scanner:** offline static detector for unauthenticated or low-privilege `update_option()` paths reached through plugin hooks (for example `wp_ajax_nopriv_*`). Enable with `--run-echograph`; the `full` scan mode enables it by default. Results are written to `cog4/echograph_candidates.jsonl` and `cog4/echograph_summary.json` and enter the normal Cog 4 gates. Repeated entrypoints to the same sink are collapsed within EchoGraph, and a sink site reported by multiple engines is kept once as an `OPEN` primary with the other engines recorded as `MERGED` corroboration in `merged_duplicates` instead of double-counted.
 - **Runtime observation lab:** an explicitly separate, opt-in facility under `runtime_lab/`. It executes selected plugin code in a disposable local Docker environment and is not part of static audits. Follow `runtime_lab/README.md` prerequisites and use only disposable fixtures.

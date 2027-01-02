@@ -149,7 +149,6 @@ def check_fp_budget(
     violations: list[dict[str, Any]] = []
     for rule_id, metrics in result["per_rule"].items():
         fp = metrics["false_positive"]
-        negatives = metrics["true_negative"] + metrics["false_positive"]
         fp_rate = metrics["false_positive_rate"]
         over_count = fp > max_fp_per_rule
         over_rate = (

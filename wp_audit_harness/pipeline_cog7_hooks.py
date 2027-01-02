@@ -8,8 +8,9 @@ external, explicit input.
 """
 from __future__ import annotations
 
-import json
-from pathlib import Path
+import json as json
+import shutil
+from pathlib import Path as Path
 from typing import Any
 
 from .observability import tracer_from_env
@@ -92,8 +93,6 @@ def engine_binary_status(config: PipelineConfig) -> dict[str, Any]:
     Returns {engine: {requested, binary, found}}; opengrep accepts the
     semgrep fallback binary, as the cog4 runner does.
     """
-    import shutil
-
     specs = {
         "psalm": (config.run_psalm, ("psalm", "psalm.phar")),
         "opengrep": (config.run_opengrep, ("opengrep", "semgrep")),

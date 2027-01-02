@@ -14,7 +14,6 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from typing import Any
 
 _TOKEN_RE = re.compile(r"[a-z0-9]+")
 STOP_TOKENS = {"the", "a", "an", "of", "in", "on", "to", "via", "with", "and", "or", "unknown", "none", "na"}

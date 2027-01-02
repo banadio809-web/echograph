@@ -4,9 +4,10 @@
 - `dist/EchoGraph/EchoGraph.exe` — portable native app (double-click; no Python needed)
 - `dist/EchoGraph-Setup-1.0.0.exe` — Inno Setup installer (Start-menu + optional desktop shortcut, uninstaller)
 
-The app starts the local FastAPI backend on `127.0.0.1:8765` and opens the control
-panel in a native Edge WebView2 window, pre-configured to run **real harness scans**
-(`SCAN_MODE=harness`). If WebView2 is unavailable it falls back to your default browser.
+The app starts the local FastAPI backend on `127.0.0.1:8765` and opens the new
+Temodar-style audit workspace in a native Edge WebView2 window, pre-configured to run
+**real harness scans** (`SCAN_MODE=harness`). The original interface remains at
+`/classic`. If WebView2 is unavailable it falls back to your default browser.
 
 ## Build it yourself
 ```powershell

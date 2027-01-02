@@ -26,11 +26,25 @@ import copy
 import hashlib
 import json
 from pathlib import Path
-from typing import Any
 
 import jsonschema
 
-__all__ = ["PolicyLoadError","PolicyValidationError","default_policies_dir","default_schema_dir","load_json_object","load_policy_manifest","validate_against_schema","load_policy","load_echograph_policies","load_all_policies","policy_search_paths","load_schema_cached","validate_document","clear_policy_caches"]
+__all__ = [
+    "PolicyLoadError",
+    "PolicyValidationError",
+    "default_policies_dir",
+    "default_schema_dir",
+    "load_json_object",
+    "load_policy_manifest",
+    "validate_against_schema",
+    "load_policy",
+    "load_echograph_policies",
+    "load_all_policies",
+    "policy_search_paths",
+    "load_schema_cached",
+    "validate_document",
+    "clear_policy_caches",
+]
 
 
 class PolicyLoadError(RuntimeError):
@@ -151,7 +165,13 @@ def validate_against_schema(document, schema, label="document"):
     errs = sorted(validator.iter_errors(document), key=lambda e: list(e.path))
     if errs:
         msgs = [label + ": " + e.message for e in errs]
-        raise PolicyValidationError("Policy validation failed (jsonschema, " + label + "): " + "; ".join(msgs), errors=msgs)
+        raise PolicyValidationError(
+            "Policy validation failed (jsonschema, "
+            + label
+            + "): "
+            + "; ".join(msgs),
+            errors=msgs,
+        )
 
 
 def validate_document(document, schema_path, label="document"):
@@ -244,7 +264,16 @@ def load_policy(name, policies_dir=None, schema_dir=None):
     return document
 
 
-_ECHOGRAPH_FILES = ("sources","sanitizers","sinks","scope_sinks","guard_models","payload_families","pattern_policies","taint_lattice")
+_ECHOGRAPH_FILES = (
+    "sources",
+    "sanitizers",
+    "sinks",
+    "scope_sinks",
+    "guard_models",
+    "payload_families",
+    "pattern_policies",
+    "taint_lattice",
+)
 
 
 def load_echograph_policies(policy_dir=None):

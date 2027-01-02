@@ -20,9 +20,13 @@ class TestLabTransportSeam(unittest.TestCase):
         runner_mod.run_differential = fake_run_differential
         try:
             with tempfile.TemporaryDirectory() as tmp:
-                root = Path(tmp); ws = root / "plugin"; ws.mkdir()
+                root = Path(tmp)
+                ws = root / "plugin"
+                ws.mkdir()
                 (ws / "demo.php").write_text(
-                    "<?php add_action('wp_ajax_nopriv_demo_save','demo_save');function demo_save(){$n=$_POST['o'];update_option($n,$_POST['v']);}\n",
+                    "<?php add_action('wp_ajax_nopriv_demo_save','demo_save');"
+                    "function demo_save(){$n=$_POST['o'];"
+                    "update_option($n,$_POST['v']);}\n",
                     encoding="utf-8")
                 paths, warnings, summary = er.run_echograph(
                     ws, slug="demo-plugin", version="1.0", installs=5000,
@@ -57,7 +61,10 @@ class TestFingerprintV2DualWrite(unittest.TestCase):
                     "SELECT column_name FROM information_schema.columns WHERE table_name='candidates'").fetchall()]
                 self.assertIn("fingerprint_v2", cols)
                 md.conn.execute(
-                    "INSERT INTO analysis.candidates (fingerprint, slug, bug_class, entry_kind, normalized_action, sink_kind, sink_symbol) VALUES ('v1x','demo','sql_injection','ajax','act','sql','wpdb::get_results')")
+                    "INSERT INTO analysis.candidates (fingerprint, slug, bug_class, entry_kind, "
+                    "normalized_action, sink_kind, sink_symbol) VALUES "
+                    "('v1x','demo','sql_injection','ajax','act','sql','wpdb::get_results')"
+                )
                 n = md.backfill_fingerprint_v2()
                 self.assertGreaterEqual(n, 1)
                 got = md.conn.execute("SELECT fingerprint_v2 FROM analysis.candidates").fetchone()[0]

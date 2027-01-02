@@ -12,7 +12,7 @@ from __future__ import annotations
 import hashlib
 import re
 from dataclasses import dataclass, field, asdict
-from typing import Any, Mapping
+from typing import Any, Iterable, Mapping
 
 from .decision import _get
 

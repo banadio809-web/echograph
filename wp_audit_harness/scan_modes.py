@@ -463,6 +463,7 @@ KNOWN_ENV_FLAGS: dict[str, tuple[str, ...]] = {
         "WP_AUDIT_DUCKDB",
         "WP_AUDIT_DUCKDB_PARQUET",
         "WP_AUDIT_MOTHERDUCK",
+        "WP_AUDIT_COLLECTION_SMOKE",
     ),
     "cog5": (
         "WP_AUDIT_CHAIN_SYNTHESIZER",

@@ -81,8 +81,8 @@
 
     <form id="scanForm" class="scan-grid">
       <div class="card">
-        <h3>1 · Target <span class="info-dot" tabindex="0" data-tip="What to audit. Directory = unpacked plugin folder. ZIP = packaged plugin file. Repo path = a checkout with several plugins (batch). The harness never probes live sites — it only reads this local source.">i</span></h3>
-        <div class="seg" id="targetSeg"><button type="button" data-t="plugin-dir" class="active">Plugin directory</button><button type="button" data-t="plugin-zip">Plugin ZIP</button><button type="button" data-t="repo">Repo path</button></div>
+        <h3>1 · Target <span class="info-dot" tabindex="0" data-tip="What to audit. Directory = unpacked plugin folder. ZIP = packaged plugin file. Repo path = a folder of plugin ZIPs (batch; each ZIP runs separately). The harness never probes live sites — it only reads this local source.">i</span></h3>
+        <div class="seg" id="targetSeg"><button type="button" data-t="plugin-dir" class="active">Plugin directory</button><button type="button" data-t="plugin-zip">Plugin ZIP</button><button type="button" data-t="repo">ZIP folder / repo (batch)</button></div>
         <label>Target path <input id="fTarget" value="C:\\path\\to\\plugin" required/></label>
         <label>Output directory <span class="info-dot" tabindex="0" data-tip="Where receipts, findings (JSONL/SARIF) and any packet drafts are written. Use a fresh folder per run — completed graph shards are immutable, so reusing a folder can serve stale evidence.">i</span> <input id="fOut" value=".\\wp_audit_out\\run-001"/></label>
 

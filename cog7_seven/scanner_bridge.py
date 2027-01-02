@@ -16,12 +16,11 @@ import hashlib
 import json
 import re
 import subprocess
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Iterable, Mapping, Sequence
 
 from .contract import canonical_json, seal
-from .obligations import ObligationSpec, obligation_candidate
+from .obligations import ObligationSpec
 from wp_audit_harness.source_evidence import extract_source_evidence
 
 PRIVILEGE_MAP = {
@@ -274,16 +273,16 @@ def _sanitizers_observed(code_slice: str, evidence: Mapping[str, Any]) -> list[s
 
 def _source_profile(labels: list[str], entry_kind: str) -> tuple[str, str]:
     """(source_kind, dominant_type) from ALL taint labels, not just [0]."""
-    lowered = [l.lower() for l in labels]
-    if any(l.startswith("stored:") for l in lowered):
+    lowered = [label.lower() for label in labels]
+    if any(label.startswith("stored:") for label in lowered):
         return "stored", "stored"
-    if any("php://input" in l for l in lowered):
+    if any("php://input" in label for label in lowered):
         return ("rest_param" if entry_kind == "rest" else "php_input"), "php_input"
-    if any(l.startswith("$request->") for l in lowered):
+    if any(label.startswith("$request->") for label in lowered):
         return ("rest_param" if entry_kind == "rest" else "request_object"), "request"
-    if any(l.startswith("shortcode") for l in lowered):
+    if any(label.startswith("shortcode") for label in lowered):
         return "shortcode_attr", "shortcode"
-    if any(l.startswith("$_session") for l in lowered):
+    if any(label.startswith("$_session") for label in lowered):
         return "session", "session"
     if labels:
         return ("rest_param" if entry_kind == "rest" else "superglobal"), labels[0]

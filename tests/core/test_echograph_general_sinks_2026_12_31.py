@@ -43,7 +43,9 @@ class TestRunnerClasses(unittest.TestCase):
     def test_run_echograph_emits_general_classes(self):
         from cog4_gates.engines.echograph_runner import run_echograph
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp); ws = root / "plugin"; ws.mkdir()
+            root = Path(tmp)
+            ws = root / "plugin"
+            ws.mkdir()
             (ws / "demo.php").write_text(
                 "<?php add_action('wp_ajax_nopriv_demo_read','demo_read');"
                 "function demo_read(){ readfile($_GET['f']); }\n",
@@ -61,7 +63,9 @@ class TestRunnerClasses(unittest.TestCase):
     def test_ineligible_general_class_skipped(self):
         from cog4_gates.engines.echograph_runner import run_echograph
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp); ws = root / "plugin"; ws.mkdir()
+            root = Path(tmp)
+            ws = root / "plugin"
+            ws.mkdir()
             (ws / "demo.php").write_text(
                 "<?php add_action('wp_ajax_nopriv_demo_read','demo_read');"
                 "function demo_read(){ readfile($_GET['f']); }\n",

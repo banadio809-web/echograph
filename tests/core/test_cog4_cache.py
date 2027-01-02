@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import hashlib
 import sqlite3
+import os as _os
 
 from cog4_gates import pipeline as cog4_pipeline
 from cog4_gates.models import CandidatePath
@@ -217,7 +218,6 @@ def test_cog3_facts_reach_cog4_candidates_as_non_authoritative_metadata(tmp_path
     assert annotations["semantic_facts"]
     assert all(fact["authority"] == "candidate_only" for fact in annotations["semantic_facts"])
 # ---- S3 tests appended ----
-import os as _os
 
 def _fp(tmp_path, env=None):
     elig = tmp_path / "eligibility.json"
@@ -226,11 +226,24 @@ def _fp(tmp_path, env=None):
     for k in (env or {}):
         _os.environ.pop(k, None)
     try:
-        return cog4_pipeline._fingerprint_components(elig, use_psalm=False, use_opengrep=False, use_phpstan=False, use_php_worker=False, use_builtin=False, use_cpg=False, upstream_fingerprint="x", wordfence_decjan_mode=False, tool_versions={})
+        return cog4_pipeline._fingerprint_components(
+            elig,
+            use_psalm=False,
+            use_opengrep=False,
+            use_phpstan=False,
+            use_php_worker=False,
+            use_builtin=False,
+            use_cpg=False,
+            upstream_fingerprint="x",
+            wordfence_decjan_mode=False,
+            tool_versions={},
+        )
     finally:
         for k, v in saved.items():
-            if v is None: _os.environ.pop(k, None)
-            else: _os.environ[k] = v
+            if v is None:
+                _os.environ.pop(k, None)
+            else:
+                _os.environ[k] = v
 
 def test_s3_fingerprint_enumerates_all_energy_flags(tmp_path, monkeypatch):
     from wp_audit_harness.scan_modes import KNOWN_ENV_FLAGS
@@ -246,7 +259,14 @@ def test_s3_fingerprint_enumerates_all_energy_flags(tmp_path, monkeypatch):
     for flag in KNOWN_ENV_FLAGS["cog3"]:
         assert f"{flag}_enabled" in base, flag
     # default-off opt-ins flip on, default-on opt-outs flip off
-    for flag in ("WP_AUDIT_PRIVILEGE_CROSSING", "WP_AUDIT_SSRF_GATE", "WP_AUDIT_TEMPLATE_ENGINE", "WP_AUDIT_MOTHERDUCK", "WP_AUDIT_HOOK_MEDIATED_SUMMARIES", "WP_AUDIT_ZIP_STREAM_SIEVE_AST_CACHE"):
+    for flag in (
+        "WP_AUDIT_PRIVILEGE_CROSSING",
+        "WP_AUDIT_SSRF_GATE",
+        "WP_AUDIT_TEMPLATE_ENGINE",
+        "WP_AUDIT_MOTHERDUCK",
+        "WP_AUDIT_HOOK_MEDIATED_SUMMARIES",
+        "WP_AUDIT_ZIP_STREAM_SIEVE_AST_CACHE",
+    ):
         monkeypatch.setenv(flag, "1")
         assert _fp(tmp_path)[f"{flag}_enabled"] == "1", flag
     for flag in ("WP_AUDIT_TAINT_MAP_TRIE", "WP_AUDIT_ESCAPING_STATE", "WP_AUDIT_GUARD_DOMINANCE_PROVER"):
@@ -255,11 +275,22 @@ def test_s3_fingerprint_enumerates_all_energy_flags(tmp_path, monkeypatch):
 
 def test_s3_ssrf_summary_stamp_off_by_default(tmp_path, monkeypatch):
     monkeypatch.delenv("WP_AUDIT_SSRF_GATE", raising=False)
-    ws = tmp_path / "p"; ws.mkdir()
+    ws = tmp_path / "p"
+    ws.mkdir()
     (ws / "p.php").write_text("<?php\nwp_remote_get(\x27https://example.com/\x27);\n", encoding="utf-8")
     elig = tmp_path / "eligibility.json"
     elig.write_text(json.dumps({"eligible_classes": ["ssrf"]}), encoding="utf-8")
-    r = cog4_pipeline.run_cog4_pipeline(db_path=tmp_path/"g.db", workspace=ws, eligibility_path=elig, use_psalm=False, use_opengrep=False, use_phpstan=False, use_php_worker=False, use_builtin=False, use_cpg=False)
+    r = cog4_pipeline.run_cog4_pipeline(
+        db_path=tmp_path / "g.db",
+        workspace=ws,
+        eligibility_path=elig,
+        use_psalm=False,
+        use_opengrep=False,
+        use_phpstan=False,
+        use_php_worker=False,
+        use_builtin=False,
+        use_cpg=False,
+    )
     assert r.ssrf_gate == "off(evidence-only)"
     assert r.coverage_details["ssrf_gate"] == "off(evidence-only)"
     monkeypatch.setenv("WP_AUDIT_SSRF_GATE", "1")
@@ -269,7 +300,27 @@ def test_s3_ssrf_summary_stamp_off_by_default(tmp_path, monkeypatch):
 def test_s3_regex_fallback_proof_does_not_kill():
     from cog4_gates.gates import _taint_map_kill_proof, evaluate_all_gates
     from cog4_gates.models import CandidatePath
-    c = CandidatePath(id="c9", class_id="arbitrary_options_update", engine="builtin", canonical_file="p.php", line=1, source_node="x", intermediates=[], sink_node="update_option($k,$v)", metadata={"taint_map_proof": {"candidate_id": "c9", "verdict": "proven_untainted", "provenance": "cog4_taint_map_regex_fallback", "key_taint_mask": 0, "value_taint_mask": 0, "key_vulnerable": False, "value_vulnerable": False}})
+    c = CandidatePath(
+        id="c9",
+        class_id="arbitrary_options_update",
+        engine="builtin",
+        canonical_file="p.php",
+        line=1,
+        source_node="x",
+        intermediates=[],
+        sink_node="update_option($k,$v)",
+        metadata={
+            "taint_map_proof": {
+                "candidate_id": "c9",
+                "verdict": "proven_untainted",
+                "provenance": "cog4_taint_map_regex_fallback",
+                "key_taint_mask": 0,
+                "value_taint_mask": 0,
+                "key_vulnerable": False,
+                "value_vulnerable": False,
+            }
+        },
+    )
     assert _taint_map_kill_proof(c) == {}
     assert evaluate_all_gates(c).killed is False
 

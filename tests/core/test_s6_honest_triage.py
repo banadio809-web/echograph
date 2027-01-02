@@ -32,7 +32,16 @@ def _manifest():
 
 
 def _dedupe():
-    return DedupeResult(finding_id="F-1", verdict=DedupeVerdict.CLEAR, stamp="", re_audit_watch="", matches=(), connector_gaps=(), connector_statuses={}, checked_offline=True)
+    return DedupeResult(
+        finding_id="F-1",
+        verdict=DedupeVerdict.CLEAR,
+        stamp="",
+        re_audit_watch="",
+        matches=(),
+        connector_gaps=(),
+        connector_statuses={},
+        checked_offline=True,
+    )
 
 
 # 1. validation single-source
@@ -148,7 +157,9 @@ def test_s6_loop_stamps_digest_hash_on_result():
 
 # 6. dead surface gone
 def test_s6_dead_surface_absent():
-    import cog5_agent.loop as loop, cog5_agent.primitives as prim, cog5_agent.real_adapter as ra
+    import cog5_agent.loop as loop
+    import cog5_agent.primitives as prim
+    import cog5_agent.real_adapter as ra
     assert not hasattr(ra.RealTriageAdapter, "deep_triage")
     assert not hasattr(prim.Cog5Primitives, "query_data_flow")
     assert not hasattr(loop.Cog5Loop, "contracts_digest_threaded")  # sanity: no shim names needed

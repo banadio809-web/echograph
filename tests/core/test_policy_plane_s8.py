@@ -36,7 +36,7 @@ def _decision(**over):
     base = {
         "schema_version": "1.0.0", "phase": "PHASE_A", "decision": "AUDIT",
         "eligible_classes": ["xss"], "max_attacker_role": "UNAUTH",
-        "install_risk_flag": "NONE", "policy_version": "v1",
+        "role_mask": {}, "install_risk_flag": "NONE", "policy_version": "v1",
         "mvdp_status": "LISTED", "reasons": ["r"],
     }
     base.update(over)

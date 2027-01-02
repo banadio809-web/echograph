@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
 
 
 def _cand(**kw):
@@ -24,9 +23,11 @@ def test_producer_sanitizer_proof_kills_via_g9():
     cand = _cand()
     assert attach_proof_planes(cand) == ["sanitizer_proof"]
     assert cand.metadata["sanitizer_proof"]["provenance"] == "cog4_proof_producers"
+    # Phase B: heuristic-only proofs (provenance=cog4_proof_producers, graph_backed=false)
+    # no longer trigger G9 kills. Only graph-backed proofs (provenance+citation) can kill.
     decision = evaluate_all_gates(cand)
-    assert decision.killed and decision.gate_id == "G9"
-    assert decision.reason_code == "TYPED_SANITIZER_PROOF"
+    assert not decision.killed
+    assert decision.gate_id == ""
 
 
 def test_producer_no_proof_when_sanitizer_not_bound_to_sink():

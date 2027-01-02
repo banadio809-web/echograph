@@ -8,6 +8,7 @@ import re
 from collections.abc import Mapping
 from threading import Lock
 from typing import Any
+from policies.constants import ENHANCED_SANITIZERS_BY_CLASS as ENHANCED_SANITIZERS_BY_CLASS
 
 BLOCKLIST_AS_KILLING = False
 DANGEROUS_KEY_SUFFIXES = frozenset(
@@ -102,8 +103,6 @@ TYPE_EVIDENCE = {
 }
 # Single policy plane: evidence map lives in
 # policies/echograph/pattern_policies.json (schema-validated at load).
-from policies.constants import ENHANCED_SANITIZERS_BY_CLASS
-
 SLASH_STATE_EVIDENCE = {
     "slashed": "request value is slashed by WordPress core",
     "unslashed_once": "plugin removed WordPress slashes once",
@@ -275,7 +274,8 @@ def fingerprint_evidence_summary(candidate: Any) -> dict[str, str]:
     if isinstance(candidate, Mapping):
         get = candidate.get
     else:
-        get = lambda key, default=None: getattr(candidate, key, default)
+        def get(key, default=None):
+            return getattr(candidate, key, default)
     metadata = get("metadata", {}) or {}
     if not isinstance(metadata, Mapping):
         metadata = {}

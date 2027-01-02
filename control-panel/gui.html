@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>EchoGraph · Audit Workspace</title>
+  <link rel="stylesheet" href="gui.css">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='4' fill='%2336d6c3'/%3E%3Ccircle cx='16' cy='16' r='10' fill='none' stroke='%2336d6c3' stroke-width='2'/%3E%3C/svg%3E">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <a class="brand" href="#" data-view="dashboard" aria-label="EchoGraph dashboard">
+        <span class="brand-mark" aria-hidden="true"><i></i></span>
+        <span><strong>EchoGraph</strong><small>AUDIT WORKSPACE</small></span>
+      </a>
+      <div class="nav-label">WORKSPACE</div>
+      <nav class="nav-list" aria-label="Main navigation">
+        <button class="nav-item active" data-view="dashboard"><span class="nav-icon">⌂</span><span>Dashboard</span></button>
+        <button class="nav-item" data-view="new-scan"><span class="nav-icon">＋</span><span>New audit</span></button>
+        <button class="nav-item" data-view="live"><span class="nav-icon">◎</span><span>Live run</span><i id="navLiveDot" class="live-dot hidden"></i></button>
+        <button class="nav-item" data-view="history"><span class="nav-icon">≣</span><span>History</span></button>
+        <button class="nav-item" data-view="vault"><span class="nav-icon">◇</span><span>Vault</span></button>
+        <button class="nav-item" data-view="settings"><span class="nav-icon">⚙</span><span>Settings</span></button>
+      </nav>
+      <div class="sidebar-bottom">
+        <div class="sidebar-pipeline" aria-label="EchoGraph Cog 1 through Cog 6">
+          <span class="sidebar-pipeline-label">COG PIPELINE</span>
+          <div class="pipeline-dots"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+          <small>Intake → Export</small>
+        </div>
+        <a class="classic-link" href="/classic">Classic control panel <span>↗</span></a>
+        <div class="sidebar-connection"><i id="sidebarStatusDot"></i><span id="sidebarConnection">Connecting to EchoGraph…</span></div>
+      </div>
+    </aside>
+
+    <div class="main-shell">
+      <header class="topbar">
+        <div>
+          <div class="eyebrow">DEFENSIVE WORDPRESS AUDIT · COG 1—6</div>
+          <h1 id="pageTitle">Dashboard</h1>
+          <p id="pageSubtitle">Evidence-first source analysis, without the noise.</p>
+        </div>
+        <div class="top-actions">
+          <span id="connectionPill" class="connection-pill"><i></i><span>Checking backend</span></span>
+          <button class="button primary" type="button" data-action="new-scan">New audit</button>
+        </div>
+      </header>
+
+      <main class="content">
+        <section id="view-dashboard" class="view">
+          <div class="hero-card">
+            <div>
+              <div class="eyebrow">OPERATOR OVERVIEW</div>
+              <h2>WordPress source audits,<br><span>evidence first.</span></h2>
+              <p>Run the real EchoGraph Cog 1–6 pipeline against a local plugin directory or ZIP. Review receipts, open paths, and exports—never treat static evidence as automatic proof.</p>
+            </div>
+            <button class="button primary large" type="button" data-action="new-scan">Build an audit <span>→</span></button>
+          </div>
+          <div id="dashboardKpis" class="kpi-grid"></div>
+          <div class="dashboard-grid">
+            <section class="panel">
+              <div class="panel-heading"><div><span class="section-kicker">EXECUTION</span><h3>Cog pipeline</h3></div><span id="dashboardPipelineBadge" class="status-badge neutral">IDLE</span></div>
+              <div id="dashboardPipeline"></div>
+            </section>
+            <section class="panel">
+              <div class="panel-heading"><div><span class="section-kicker">SIGNAL</span><h3>Run health</h3></div></div>
+              <div id="dashboardHealth"></div>
+            </section>
+          </div>
+          <div class="dashboard-grid">
+            <section class="panel">
+              <div class="panel-heading"><div><span class="section-kicker">RECENT</span><h3>Latest audits</h3></div><button class="text-button" type="button" data-view="history">View history →</button></div>
+              <div id="dashboardRecent"></div>
+            </section>
+            <section class="panel">
+              <div class="panel-heading"><div><span class="section-kicker">REVIEW</span><h3>Coverage &amp; caveats</h3></div><span class="status-badge warning">HUMAN REVIEW</span></div>
+              <div id="dashboardCoverage"></div>
+            </section>
+          </div>
+        </section>
+
+        <section id="view-new-scan" class="view hidden">
+          <div class="section-intro">
+            <div><span class="section-kicker">NEW AUDIT</span><h2>Configure an EchoGraph run</h2><p>Choose a local target and the exact pipeline boundaries. The command preview is generated from the same options sent to the backend.</p></div>
+            <span class="status-badge neutral">OFFLINE FIRST</span>
+          </div>
+          <form id="guiScanForm" class="scan-layout">
+            <div class="form-column">
+              <section class="panel">
+                <div class="panel-heading"><div><span class="section-kicker">01</span><h3>Target</h3></div></div>
+                <div class="field-grid">
+                  <label>Source type<select id="guiTargetType"><option value="plugin-dir">Plugin directory</option><option value="plugin-zip">Plugin ZIP</option><option value="zip-folder">ZIP folder / repo (batch)</option></select></label>
+                  <label>Output directory<input id="guiOut" type="text" value="./wp_audit_out/gui-run" required></label>
+                  <label>Max plugins (batch)<input id="guiMaxPlugins" type="number" min="1" max="100" value="50"></label>
+                </div>
+                <label>Plugin directory, ZIP, or ZIP folder path<input id="guiTarget" type="text" placeholder="C:\\path\\to\\plugin, plugin.zip, or a folder of ZIPs" required></label>
+                <p class="help">A plugin directory must contain one extracted plugin. A ZIP folder runs each immediate <code>*.zip</code> as a separate real audit (up to Max plugins). The harness reads local source only; use a fresh output directory for each run.</p>
+              </section>
+
+              <section class="panel">
+                <div class="panel-heading"><div><span class="section-kicker">02</span><h3>Audit profile</h3></div></div>
+                <div class="field-grid">
+                  <label>Scan mode<select id="guiMode">
+                    <option value="">Custom — engine flags apply</option>
+                    <option value="full" selected>Full — all engines, Cog 1–6</option>
+                    <option value="quick">Quick — builtin gates, stop at Cog 4</option>
+                    <option value="decjan">Dec–Jan high-threat window</option>
+                    <option value="rest-api">REST API endpoints</option>
+                    <option value="ajax">AJAX handlers</option>
+                    <option value="shortcode">Shortcodes</option>
+                    <option value="file-ops">File operations</option>
+                    <option value="database">Database / $wpdb</option>
+                    <option value="auth">Authentication &amp; privileges</option>
+                    <option value="xss">Cross-site scripting</option>
+                    <option value="deserialization">Deserialization</option>
+                  </select></label>
+                  <label>Stop after<select id="guiStop"><option value="cog6">Cog 6 — full export</option><option value="cog5">Cog 5 — triage</option><option value="cog4">Cog 4 — gates</option><option value="cog3">Cog 3 — graph</option><option value="cog2">Cog 2 — eligibility</option><option value="cog1">Cog 1 — intake</option></select></label>
+                  <label>Triage mode<select id="guiTriage"><option value="real" selected>Real — fail-closed</option><option value="adapter">Adapter — pattern triage</option><option value="mock">Mock — dry run only</option></select></label>
+                  <label>Token budget<input id="guiMaxTokens" type="number" min="1" max="1000000" value="100000"></label>
+                </div>
+                <p id="guiModeHelp" class="help"></p>
+                <label class="check-row"><input id="guiOffline" type="checkbox" checked><span><strong>Offline mode</strong><small>Do not perform network lookups or probe live sites.</small></span></label>
+              </section>
+
+              <section class="panel">
+                <div class="panel-heading"><div><span class="section-kicker">03</span><h3>Engines</h3></div><span class="status-badge neutral">CUSTOM MODE</span></div>
+                <p class="help">Engine toggles are sent only when <strong>Custom</strong> is selected. A named scan-mode preset controls engine selection in the CLI.</p>
+                <div id="guiEngines" class="engine-grid"></div>
+              </section>
+
+              <details class="panel advanced-panel">
+                <summary><span><span class="section-kicker">ADVANCED</span><strong>Parser &amp; policy options</strong></span><span>＋</span></summary>
+                <div class="advanced-body">
+                  <div class="check-grid">
+                    <label class="check-row"><input id="guiPreferPhpBridge" type="checkbox" checked><span><strong>Prefer PHP bridge</strong><small>Use the canonical PHP parser when available.</small></span></label>
+                    <label class="check-row"><input id="guiRequirePhpBridge" type="checkbox"><span><strong>Require PHP bridge</strong><small>Fail closed instead of falling back.</small></span></label>
+                    <label class="check-row"><input id="guiAllowPythonFallback" type="checkbox" checked><span><strong>Allow Python fallback</strong><small>Permit the Python parser fallback.</small></span></label>
+                    <label class="check-row"><input id="guiAllowTreeSitterFallback" type="checkbox"><span><strong>Allow tree-sitter fallback</strong><small>Opt in to the additional parser fallback.</small></span></label>
+                    <label class="check-row"><input id="guiOwnBounty" type="checkbox"><span><strong>Own bounty program</strong><small>Mark the target as operating its own program.</small></span></label>
+                  </div>
+                  <div class="field-grid">
+                    <label>Program policy path<input id="guiProgramPolicy" type="text" placeholder="Optional policy JSON or directory"></label>
+                    <label>mVDP index path<input id="guiMvdpIndex" type="text" placeholder="Optional cached index JSON"></label>
+                    <label>Policy as-of date<input id="guiAsOf" type="date"></label>
+                  </div>
+                </div>
+              </details>
+            </div>
+
+            <aside class="form-column">
+              <section class="panel command-panel">
+                <div class="panel-heading"><div><span class="section-kicker">PREVIEW</span><h3>CLI command</h3></div><span class="status-badge neutral">ARGV</span></div>
+                <pre id="guiCommandPreview" class="command-preview"></pre>
+                <p class="help">The backend launches this with an argument list, not a shell. Review the preview before running.</p>
+              </section>
+              <section class="panel run-panel">
+                <span class="section-kicker">READY</span><h3>Run EchoGraph</h3>
+                <p id="guiRunSummary" class="muted">Configure a target to begin.</p>
+                <div id="guiScanError" class="form-error hidden" role="alert"></div>
+                <button id="guiScanSubmit" class="button primary wide" type="submit">Run EchoGraph audit <span>→</span></button>
+                <button class="button secondary wide" type="button" data-action="reset-scan">Reset options</button>
+              </section>
+            </aside>
+          </form>
+        </section>
+
+        <section id="view-live" class="view hidden">
+          <div class="section-intro">
+            <div><span class="section-kicker">LIVE EXECUTION</span><h2 id="liveTitle">No audit selected</h2><p id="liveSubtitle">Start an audit or select one from History.</p></div>
+            <span id="liveStatus" class="status-badge neutral">IDLE</span>
+          </div>
+          <div id="liveEmpty" class="panel empty-state"><span class="empty-icon">◎</span><h3>Your pipeline will appear here</h3><p>Run a real EchoGraph audit to stream Cog 1–6 progress and evidence.</p><button class="button primary" type="button" data-action="new-scan">New audit</button></div>
+          <div id="liveContent" class="hidden">
+            <section class="panel">
+              <div class="panel-heading"><div><span class="section-kicker">PIPELINE</span><h3 id="liveScanId">—</h3></div><span id="liveStageLabel" class="muted small">—</span></div>
+              <div id="livePipeline"></div>
+              <div class="progress-track"><div id="liveProgress" class="progress-fill"></div></div>
+              <div class="progress-meta"><span id="liveProgressLabel">0% complete</span><span id="liveTarget"></span></div>
+              <div id="degradedBanner" class="banner hidden"></div>
+            </section>
+            <div class="live-grid">
+              <section class="panel"><div class="panel-heading"><div><span class="section-kicker">STREAM</span><h3>Event log</h3></div><button id="liveClearLog" class="text-button" type="button">Clear</button></div><div id="liveEvents" class="event-log"></div></section>
+              <section class="panel"><div class="panel-heading"><div><span class="section-kicker">EVIDENCE</span><h3>Findings &amp; open paths</h3></div><span id="liveFindingCount" class="status-badge neutral">0</span></div><div id="liveFindings"></div></section>
+            </div>
+            <div class="live-grid">
+              <section class="panel"><div class="panel-heading"><div><span class="section-kicker">PROVENANCE</span><h3>Receipt &amp; coverage</h3></div></div><div id="liveReceipt"></div></section>
+              <section class="panel"><div class="panel-heading"><div><span class="section-kicker">EXPORTS</span><h3>EchoGraph artifacts</h3></div></div><div id="liveArtifacts"></div></section>
+            </div>
+          </div>
+        </section>
+
+        <section id="view-history" class="view hidden">
+          <div class="section-intro"><div><span class="section-kicker">HISTORY</span><h2>Audit sessions</h2><p>Persistent trove records plus scans currently running in this backend.</p></div><div class="button-row"><button id="historyRefresh" class="button secondary" type="button">Refresh</button><button id="historyExport" class="button secondary" type="button">Export JSON</button></div></div>
+          <section class="panel">
+            <div class="filters"><input id="historySearch" type="search" placeholder="Search target, ID, mode, status…" aria-label="Search audit history"><select id="historyFilter" aria-label="Filter by status"><option value="">All statuses</option><option value="running">Running</option><option value="completed">Completed</option><option value="completed_partial">Completed partial</option><option value="failed">Failed</option></select></div>
+            <div id="historyTable"></div>
+          </section>
+        </section>
+
+        <section id="view-vault" class="view hidden">
+          <div class="section-intro"><div><span class="section-kicker">VAULT</span><h2>Evidence, receipts &amp; exports</h2><p>Inspect stored EchoGraph runs and compare open paths between versions.</p></div><label class="check-row compact"><input id="vaultShowDemo" type="checkbox"><span><strong>Include demo records</strong><small>Demo rows are always labelled.</small></span></label></div>
+          <div class="vault-grid">
+            <section class="panel"><div class="panel-heading"><div><span class="section-kicker">STORED</span><h3>Audit records</h3></div><span id="vaultCount" class="status-badge neutral">0</span></div><input id="vaultSearch" type="search" placeholder="Search vault…" aria-label="Search vault"><div id="vaultList" class="vault-list"></div></section>
+            <section class="panel"><div class="panel-heading"><div><span class="section-kicker">DETAIL</span><h3 id="vaultDetailTitle">Select an audit</h3></div></div><div id="vaultDetail" class="empty-state small-empty">Choose a record to inspect its evidence and artifacts.</div></section>
+          </div>
+          <section class="panel">
+            <div class="panel-heading"><div><span class="section-kicker">COMPARE</span><h3>Version diff</h3></div><span class="status-badge neutral">PATH LEVEL</span></div>
+            <div class="filters diff-filters"><select id="vaultDiffA" aria-label="Older audit"></select><span class="diff-arrow">→</span><select id="vaultDiffB" aria-label="Newer audit"></select><button id="vaultDiffButton" class="button primary" type="button">Compare</button></div>
+            <div id="vaultDiffOut" class="diff-output"><p class="muted">Select two stored audits to compare their open paths.</p></div>
+          </section>
+        </section>
+
+        <section id="view-settings" class="view hidden">
+          <div class="section-intro"><div><span class="section-kicker">SETTINGS</span><h2>Workspace connection</h2><p>Connect this interface to the EchoGraph FastAPI backend. The default is the same origin that serves this page.</p></div></div>
+          <div class="settings-grid">
+            <form class="panel" id="settingsBackendForm">
+              <div class="panel-heading"><div><span class="section-kicker">BACKEND</span><h3>EchoGraph API</h3></div><span id="settingsConnectionBadge" class="status-badge neutral">CHECKING</span></div>
+              <label>API base URL<input id="settingsApiUrl" type="url" placeholder="Blank = same origin / local backend"></label>
+              <label>ECHOGRAPH_API_TOKEN<input id="settingsToken" type="password" autocomplete="off" placeholder="Required only for network-exposed backends"></label>
+              <p class="help">The token is kept in this tab’s sessionStorage and sent as <code>x-token</code>. It is never written to the GUI settings file.</p>
+              <div class="button-row"><button id="settingsTest" class="button primary" type="button">Test connection</button><button id="settingsSave" class="button secondary" type="button">Save connection</button><button id="settingsClearToken" class="button ghost" type="button">Clear token</button></div>
+              <div id="settingsStatus" class="settings-status"></div>
+            </form>
+            <section class="panel">
+              <div class="panel-heading"><div><span class="section-kicker">DEFAULTS</span><h3>New audit preferences</h3></div></div>
+              <label>Default output directory<input id="settingsOut" type="text"></label>
+              <label>Default scan mode<select id="settingsMode"><option value="">Custom</option><option value="full">Full</option><option value="quick">Quick</option><option value="ajax">AJAX</option><option value="rest-api">REST API</option><option value="xss">XSS</option></select></label>
+              <label>Default triage mode<select id="settingsTriage"><option value="real">Real — fail-closed</option><option value="adapter">Adapter</option><option value="mock">Mock — dry run only</option></select></label>
+              <button id="settingsDefaultsSave" class="button primary" type="button">Save defaults</button>
+              <div id="settingsDefaultsStatus" class="settings-status"></div>
+            </section>
+          </div>
+          <section class="panel safety-panel"><div><span class="section-kicker">SAFETY</span><h3>Evidence is not exploitability</h3><p>Keep runs offline for local source review. Mock triage is a dry run, unknown or stale evidence remains unresolved, and human verification is required before disclosure.</p></div><a class="button secondary" href="/classic">Open classic panel</a></section>
+        </section>
+      </main>
+      <footer class="footer">EchoGraph audit workspace · defensive static analysis · human review required</footer>
+    </div>
+  </div>
+  <div id="toast" class="toast hidden" role="status"></div>
+  <script src="gui.js"></script>
+</body>
+</html>

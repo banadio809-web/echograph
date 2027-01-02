@@ -67,7 +67,8 @@ def trace_to_events(trace: dict[str, Any],
             elif isinstance(item, dict):
                 for k in ("action", "name", "route", "hook", "tag"):
                     if item.get(k):
-                        out.append(str(item[k])); break
+                        out.append(str(item[k]))
+                        break
         return out
 
     ajax = _names("ajax_actions")

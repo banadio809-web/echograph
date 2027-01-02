@@ -28,7 +28,6 @@ import json
 import os
 import re
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -213,7 +212,6 @@ def parse_osv_advisory(data: dict[str, Any], plugin_slug: str = "") -> AdvisoryE
         # Check if this affects our plugin
         pkg = aff.get("package", {})
         pkg_name = pkg.get("name", "").lower()
-        pkg_ecosystem = pkg.get("ecosystem", "").lower()
 
         # Match by plugin slug or ecosystem
         if plugin_slug and pkg_name and plugin_slug.lower() in pkg_name:

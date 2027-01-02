@@ -1,14 +1,12 @@
 import sqlite3
 
 import duckdb
-import pytest
 
 from cog3_graph.duckdb_bridge import (
     attach_sqlite_ro,
     build_central,
     discover_stores,
     health_check,
-    open_attached,
     prove_cross_store,
 )
 
@@ -19,18 +17,30 @@ def _make_plugin(root, flavor="50 Vanilla", slug="demo-plugin"):
     (base / "cog4").mkdir(parents=True)
     (base / "cog6").mkdir(parents=True)
     c = sqlite3.connect(str(base / "cog3" / "code_graph.db"))
-    c.execute("CREATE TABLE entry_points (id INTEGER, hook_type TEXT, hook_name TEXT, callback_symbol_id INTEGER, auth_context TEXT, permission_callback TEXT)")
+    c.execute(
+        "CREATE TABLE entry_points (id INTEGER, hook_type TEXT, hook_name TEXT, "
+        "callback_symbol_id INTEGER, auth_context TEXT, permission_callback TEXT)"
+    )
     c.execute("INSERT INTO entry_points VALUES (1,'wp_ajax_nopriv_demo','demo_action',NULL,'public',NULL)")
-    c.commit(); c.close()
+    c.commit()
+    c.close()
     c = sqlite3.connect(str(base / "cog4" / "gates.db"))
-    c.execute("CREATE TABLE candidate_paths (id TEXT, class_id TEXT, canonical_file TEXT, line INTEGER, sink_node TEXT, hook TEXT, status TEXT)")
-    c.execute("INSERT INTO candidate_paths VALUES ('c1','sql_injection','demo.php',42,'wpdb_query','demo_action','OPEN')")
+    c.execute(
+        "CREATE TABLE candidate_paths (id TEXT, class_id TEXT, canonical_file TEXT, "
+        "line INTEGER, sink_node TEXT, hook TEXT, status TEXT)"
+    )
+    c.execute(
+        "INSERT INTO candidate_paths VALUES ('c1','sql_injection','demo.php',42,"
+        "'wpdb_query','demo_action','OPEN')"
+    )
     c.execute("INSERT INTO candidate_paths VALUES ('c2','xss','demo.php',7,'echo','nohook','CLOSED')")
-    c.commit(); c.close()
+    c.commit()
+    c.close()
     c = sqlite3.connect(str(base / "cog6" / "workflow.db"))
     c.execute("CREATE TABLE findings (finding_id TEXT, plugin_slug TEXT, state TEXT, dedupe_verdict TEXT)")
     c.execute("INSERT INTO findings VALUES ('f1','demo-plugin','OPEN','DEDUPE_CLEAR')")
-    c.commit(); c.close()
+    c.commit()
+    c.close()
     return base
 
 
@@ -44,7 +54,8 @@ def _make_lab(root):
     c.execute("INSERT INTO wp_users VALUES (1,'echospider_admin','SECRET_HASH','a@example.invalid')")
     c.execute("INSERT INTO wp_usermeta VALUES (1,1,'wp_capabilities','a:1:{s:13:administrator;b:1;}')")
     c.execute("INSERT INTO wp_options VALUES (1,'siteurl','http://127.0.0.1:8089')")
-    c.commit(); c.close()
+    c.commit()
+    c.close()
     return db
 
 
@@ -74,7 +85,10 @@ def test_bridge_build_join_and_no_password_leak(tmp_path):
     try:
         joined = con.execute("SELECT hook_name, auth_context FROM bridge.open_candidates_with_entrypoints").fetchone()
         assert joined == ("demo_action", "public")
-        leaks = con.execute("SELECT COUNT(*) FROM bridge.lab_users WHERE user_login LIKE '%SECRET%' OR roles LIKE '%SECRET%'").fetchone()[0]
+        leaks = con.execute(
+            "SELECT COUNT(*) FROM bridge.lab_users WHERE user_login LIKE '%SECRET%' "
+            "OR roles LIKE '%SECRET%'"
+        ).fetchone()[0]
         assert leaks == 0
         roles = con.execute("SELECT roles FROM bridge.lab_users").fetchone()[0]
         assert "administrator" in roles
@@ -88,7 +102,8 @@ def test_attach_read_only_and_discovery_skips_backup(tmp_path):
     backup.mkdir(parents=True)
     c = sqlite3.connect(str(backup / "workflow.db"))
     c.execute("CREATE TABLE findings (finding_id TEXT)")
-    c.commit(); c.close()
+    c.commit()
+    c.close()
     stores = discover_stores(tmp_path, lab_db=None)
     assert all("_cog6_backup" not in s["path"] for s in stores)
     con = duckdb.connect(":memory:")

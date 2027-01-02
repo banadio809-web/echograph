@@ -29,7 +29,6 @@ import sqlite3
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Iterator, Optional
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_DUCKDB = REPO_ROOT / "duckdb" / "echo_graph.duckdb"

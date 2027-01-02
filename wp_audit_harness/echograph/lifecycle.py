@@ -160,18 +160,25 @@ def _parse_version(v):
     for tok in str(v or "").strip().split("."):
         num=""
         for ch in tok:
-            if ch.isdigit(): num+=ch
-            else: break
+            if ch.isdigit():
+                num+=ch
+            else:
+                break
         parts.append(int(num) if num else 0)
     return parts or [0]
 
 def compare_versions(a,b):
     pa,pb=_parse_version(a),_parse_version(b)
-    n=max(len(pa),len(pb)); pa+=[0]*(n-len(pa)); pb+=[0]*(n-len(pb))
+    n=max(len(pa),len(pb))
+    pa+=[0]*(n-len(pa))
+    pb+=[0]*(n-len(pb))
     return (pa>pb)-(pa<pb)
 
 def version_in_range(version, introduced=None, fixed=None):
-    if not str(version or "").strip(): return False
-    if introduced and compare_versions(version, introduced) < 0: return False
-    if fixed and compare_versions(version, fixed) >= 0: return False
+    if not str(version or "").strip():
+        return False
+    if introduced and compare_versions(version, introduced) < 0:
+        return False
+    if fixed and compare_versions(version, fixed) >= 0:
+        return False
     return True

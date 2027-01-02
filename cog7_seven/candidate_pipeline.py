@@ -14,7 +14,7 @@ import os
 import time
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Iterable, Sequence
+from typing import Any, Sequence
 
 from .obligations import obligation_candidate
 from .scanner_bridge import findings_to_candidates, obligations_for_candidates

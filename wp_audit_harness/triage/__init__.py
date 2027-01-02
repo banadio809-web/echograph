@@ -20,6 +20,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from policies.constants import TRIAGE_NONCE_MINT_RE as _NONCE_MINT_RE
+from policies.constants import TRIAGE_NONCE_VERIFY_RE as _NONCE_VERIFY_RE
+from policies.constants import TRIAGE_SANITIZERS as _SANITIZERS
+
 SCHEMA_VERSION = "1.0.0"
 FEATURE_FLAG = "active_learning_triage_slice"
 FLAG_ENV = "WP_AUDIT_ACTIVE_LEARNING_TRIAGE_SLICE"
@@ -38,10 +42,6 @@ REASON_CODES = {
     "duplicate": "Equivalent finding is already known/reported.",
     "other": "Free-text note required.",
 }
-
-from policies.constants import TRIAGE_NONCE_MINT_RE as _NONCE_MINT_RE
-from policies.constants import TRIAGE_NONCE_VERIFY_RE as _NONCE_VERIFY_RE
-from policies.constants import TRIAGE_SANITIZERS as _SANITIZERS
 
 
 def feature_enabled() -> bool:

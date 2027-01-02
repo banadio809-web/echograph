@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from cog4_gates.guard_prover import FLAG_ENV as GUARD_FLAG
 from wp_audit_harness.triage import (
     FLAG_ENV,
     build_slice,

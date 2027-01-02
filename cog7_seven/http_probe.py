@@ -22,7 +22,7 @@ import time
 import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Iterable, Mapping, Sequence
+from typing import Any, Mapping, Sequence
 
 import requests
 from urllib.parse import urljoin, urlparse
@@ -30,7 +30,6 @@ from urllib.parse import urljoin, urlparse
 from .contract import canonical_json
 from .echospider import label_events
 from .echospider_pipeline import join_labels_with_static
-from .obligations import obligation_candidate
 from .scanner_bridge import findings_to_candidates
 from .resolver import resolve_container, resolve_daemon, resolve_db_container, resolve_docker_bin
 from wp_audit_harness.echograph.safety import SafetyError, SafetyGovernor
@@ -201,7 +200,14 @@ def validate_local_target(base_url: str, *, resolver=None) -> str:
     """
     raw = str(base_url or "")
     parsed = urlparse(raw)
-    if parsed.scheme not in ("http", "https") or not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment:
+    if (
+        parsed.scheme not in ("http", "https")
+        or not parsed.hostname
+        or parsed.username
+        or parsed.password
+        or parsed.query
+        or parsed.fragment
+    ):
         raise ValueError(f"refusing non-local/sandbox target {raw!r}: target must be an allowlisted local sandbox URL")
     host = parsed.hostname.strip("[]").lower()
     allowed = False
@@ -514,8 +520,15 @@ def probe_plugin(
                         contracts.append({"entry_kind": "rest", "action": cid.replace("rest:", "").lstrip("/"),
                                           "handler": cid, "reads": [], "sinks": []})
                     elif kind == "ajax" or cid.startswith("wp_ajax"):
-                        contracts.append({"entry_kind": "ajax", "action": cid.replace("wp_ajax_nopriv_", "").replace("wp_ajax_", ""),
-                                          "handler": cid, "reads": [], "sinks": []})
+                        contracts.append({
+                            "entry_kind": "ajax",
+                            "action": cid.replace("wp_ajax_nopriv_", "").replace(
+                                "wp_ajax_", ""
+                            ),
+                            "handler": cid,
+                            "reads": [],
+                            "sinks": [],
+                        })
             deep_events, deep_cov = probe_contracts(
                 slug, version, contracts, base_url, accounts,
                 pages=tuple(pages) + tuple(front_pages),
@@ -529,7 +542,12 @@ def probe_plugin(
                                  {"reason": f"deep_probe_error:{type(exc).__name__}:{exc}"},
                                  handler=""))
     # Defense-in-depth: never label observations gathered under a failed login.
-    events = [e for e in events if e.get("role") not in login_failed_roles or e.get("event_type") == "role.login_failed"]
+    events = [
+        e
+        for e in events
+        if e.get("role") not in login_failed_roles
+        or e.get("event_type") == "role.login_failed"
+    ]
     labels = label_events([e for e in events if e.get("event_type") != "role.login_failed"], plugin_slug=slug)
     joined, obligations = join_labels_with_static(labels, candidates)
     from .echospider import assign_event_ids
@@ -691,8 +709,17 @@ def run_fast_batch(
     out_dir.mkdir(parents=True, exist_ok=True)
     daemon_path = resolve_daemon(daemon_path)
     if daemon_path is None:
-        _bm = {"status": "unavailable", "cog7": "unavailable", "reason": "echospider daemon not found (set WP_AUDIT_ECHOSPIDER_BIN or build tools/echospider/daemon)", "plugins_processed": 0}
-        _write_json_atomic(out_dir / "bookmark.json", _bm); return _bm
+        _bm = {
+            "status": "unavailable",
+            "cog7": "unavailable",
+            "reason": (
+                "echospider daemon not found "
+                "(set WP_AUDIT_ECHOSPIDER_BIN or build tools/echospider/daemon)"
+            ),
+            "plugins_processed": 0,
+        }
+        _write_json_atomic(out_dir / "bookmark.json", _bm)
+        return _bm
     container = resolve_container(container)
     bookmark_path = out_dir / "bookmark.json"
     joiners_path = out_dir / "joiners.jsonl"
@@ -827,16 +854,37 @@ def run_fast_batch(
                     _write_private(plugin_out / "coverage.json", json.dumps(_report, indent=2, sort_keys=True))
                 except Exception:
                     pass
-                _write_private(plugin_out / "events.jsonl", "\n".join(json.dumps(e, sort_keys=True) for e in events) + "\n")
-                _write_private(plugin_out / "labels.jsonl", "\n".join(json.dumps(l, sort_keys=True) for l in labels) + ("\n" if labels else ""))
-                _write_private(plugin_out / "joined_candidates.jsonl", "\n".join(json.dumps(j, sort_keys=True) for j in joined) + ("\n" if joined else ""))
-                _write_private(plugin_out / "obligations.jsonl", "\n".join(json.dumps(o, sort_keys=True) for o in obligations) + ("\n" if obligations else ""))
+                _write_private(
+                    plugin_out / "events.jsonl",
+                    "\n".join(json.dumps(e, sort_keys=True) for e in events) + "\n",
+                )
+                _write_private(
+                    plugin_out / "labels.jsonl",
+                    "\n".join(
+                        json.dumps(label, sort_keys=True) for label in labels
+                    )
+                    + ("\n" if labels else ""),
+                )
+                _write_private(
+                    plugin_out / "joined_candidates.jsonl",
+                    "\n".join(
+                        json.dumps(j, sort_keys=True) for j in joined
+                    )
+                    + ("\n" if joined else ""),
+                )
+                _write_private(
+                    plugin_out / "obligations.jsonl",
+                    "\n".join(
+                        json.dumps(o, sort_keys=True) for o in obligations
+                    )
+                    + ("\n" if obligations else ""),
+                )
                 labels_count += len(labels)
                 obligations_count += len(obligations)
                 if labels:
                     with _append_private(labels_all_path) as fh:
-                        for l in labels:
-                            fh.write(json.dumps(l, sort_keys=True) + "\n")
+                        for label in labels:
+                            fh.write(json.dumps(label, sort_keys=True) + "\n")
                 matched = [j for j in joined if j.get("static_candidate_id")]
                 joiners_count += len(matched)
                 new_joiners += len(matched)
@@ -910,12 +958,27 @@ def main(argv: Sequence[str] | None = None) -> int:
     p.add_argument("--plugins-dir", required=True)
     p.add_argument("--out", required=True)
     p.add_argument("--accounts", required=True)
-    p.add_argument("--daemon", default=None, help="daemon path (default: WP_AUDIT_ECHOSPIDER_BIN > PATH > bundled build)")
+    p.add_argument(
+        "--daemon",
+        default=None,
+        help="daemon path (default: WP_AUDIT_ECHOSPIDER_BIN > PATH > bundled build)",
+    )
     p.add_argument("--base-url", default="http://localhost:8089")
-    p.add_argument("--container", default=None, help="lab container (default: WP_AUDIT_ECHOSPIDER_CONTAINER or resolver default)")
+    p.add_argument(
+        "--container",
+        default=None,
+        help="lab container (default: WP_AUDIT_ECHOSPIDER_CONTAINER or resolver default)",
+    )
     p.add_argument("--limit", type=int, default=0)
     p.add_argument("--pages", default="/,/wp-admin/profile.php")
-    p.add_argument("--deep", action="store_true", help="authenticated route-specific probing with blind oracles (Subscriber/Customer roles from --accounts)")
+    p.add_argument(
+        "--deep",
+        action="store_true",
+        help=(
+            "authenticated route-specific probing with blind oracles "
+            "(Subscriber/Customer roles from --accounts)"
+        ),
+    )
     p.add_argument("--include-race", action="store_true", help="with --deep: add race-burst variant per route")
     args = p.parse_args(argv)
     try:

@@ -28,9 +28,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
 
-from ..gates import REQUEST_INPUT_RE, canonicalize_path
+from ..gates import canonicalize_path
 from ..models import CandidatePath
 from .builtin_scanner import ELIGIBILITY_ALIASES
+from policies.constants import CPG_SCANNER_SANITIZER_RE as SANITIZER_RE
+from policies.constants import CPG_SCANNER_SANITIZER_BY_CLASS as _SANITIZER_BY_CLASS
+from policies.constants import CPG_SCANNER_SINKS as _SINKS
+from policies.constants import CPG_SCANNER_SINK_PREFILTER_RE as _SINK_PREFILTER_RE
 
 _VAR_RE = re.compile(r"\$([A-Za-z_][A-Za-z0-9_]*)")
 _ASSIGN_RE = re.compile(
@@ -63,24 +67,20 @@ IDOR_CLASSES = frozenset({"idor", "broken_access_control", "arbitrary_file_delet
 # look unsanitized -> false positives on correctly-escaped WP code.
 # Mirrors cog3_graph/cpg_analyzer._SANITIZERS_BY_CLASS (keep in sync).
 # Single policy plane: patterns live in policies/echograph/pattern_policies.json.
-from policies.constants import CPG_SCANNER_SANITIZER_RE as SANITIZER_RE
 # Sanitizers clear taint only for their own sink class: sanitize_text_field
 # does NOT make SQL safe; esc_html does NOT make a JS/attr context safe.
-from policies.constants import CPG_SCANNER_SANITIZER_BY_CLASS as _SANITIZER_BY_CLASS
 
 def _stmt_sanitizes(code: str, sink_class: str | None) -> bool:
     pat = _SANITIZER_BY_CLASS.get(sink_class or "", SANITIZER_RE)
     return bool(pat.search(code))
 
 # Security-critical sinks per vulnerability class (paper Sections 3.3.2 / 3.3.3).
-from policies.constants import CPG_SCANNER_SINKS as _SINKS
 
 # Fast prefilter: a strict superset of every _SINKS pattern, shaped like real
 # call sites. Statements that do not match cannot be sinks, so the per-class
 # regex loops only run on genuine candidates. This is much tighter than plain
 # keyword substrings (which match "display", "requirement", HTML prose, ...)
 # and avoids the backtracking cost of searching every sink regex separately.
-from policies.constants import CPG_SCANNER_SINK_PREFILTER_RE as _SINK_PREFILTER_RE
 _CALL_PAREN_SCAN_RE = re.compile(r"[()']|\"")
 
 MAX_DEPTH = 10
@@ -585,7 +585,6 @@ def scan_workspace_cpg(
                 ):
                     continue
 
-                reported = False
                 for var in info.uses:
                     result = _taint(functions, call_map, f_idx, s_idx, var, set(), 0)
                     if result.kind == "param":
@@ -617,6 +616,5 @@ def scan_workspace_cpg(
                             context=context,
                         )
                     )
-                    reported = True
                     break
     return candidates

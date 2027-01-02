@@ -185,7 +185,6 @@ def analyze_raw_query(
         frag["receipt"] = _receipt(frag)
         records.append(frag)
         if context in _STRUCTURAL_CONTEXTS:
-            allowed = allowlist and all(item in set(allowlist) for item in [source]) and bool(allowlist)
             if not allowlist:
                 unsafe.append(f"{context}_fragment_without_allowlist")
         elif context in _VALUE_CONTEXTS:

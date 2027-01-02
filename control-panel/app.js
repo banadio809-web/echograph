@@ -212,7 +212,9 @@ $('#fMode').addEventListener('change',()=>{
 function enabledEngines(){return ENGINES.filter(e=>engineState[e.id].on)}
 function cmdText(){
  const stop=$('#fStop').value.split(' ')[0];
- let parts=[`python -m wp_audit_harness --${targetType} "${$('#fTarget').value||'<target>'}" --out-dir "${$('#fOut').value||'<out>'}"`];
+ const isBatch=targetType==='repo'||targetType==='zip-folder';
+ let parts=isBatch?[`Batch preview: run each immediate *.zip in "${$('#fTarget').value||'<target>'}" separately`,`python -m wp_audit_harness --plugin-zip "<plugin>.zip" --out-dir "${$('#fOut').value||'<out>'}/<plugin>"`]:[`python -m wp_audit_harness --${targetType} "${$('#fTarget').value||'<target>'}" --out-dir "${$('#fOut').value||'<out>'}"`];
+ if(isBatch)parts.push(`# Batch limit: ${Number($('#fMax')?.value||50)} ZIP(s)`);
  if($('#fOffline').checked)parts.push('--offline');
  parts.push(`--scan-mode ${$('#fMode').value}`);
  const eng=enabledEngines().filter(e=>e.flag.startsWith('--'));
@@ -228,7 +230,7 @@ function cmdText(){
  return txt;
 }
 function updateCmd(){$('#cmdPreview').textContent=cmdText()}
-['fTarget','fOut','fStop','fOffline','fTriage'].forEach(id=>{document.addEventListener('input',e=>{if(e.target.id===id)updateCmd()})});
+['fTarget','fOut','fStop','fOffline','fTriage','fMax'].forEach(id=>{document.addEventListener('input',e=>{if(e.target.id===id)updateCmd()})});
 renderEngines();renderFocusChips();$('#modeHelp').textContent=MODE_INFO.full;updateCmd();
 // --- simulated run (replace with backend WS stream) ---
 // build the simulated script from enabled engines only
@@ -333,6 +335,7 @@ function connectWS(){
 async function submitReal(scan){
   const base=apiBase();
   const payload={ target:$('#fTarget').value.trim(), target_type:targetType, out_dir:$('#fOut').value.trim()||'./wp_audit_out/run-001',
+    max_plugins:Number($('#fMax')?.value)||50,
     mode:$('#fMode').value, stop_after:$('#fStop').value.split(' ')[0],
     engines:enabledEngines().map(e=>({id:e.id,on:true,focus:[]})),
     triage_mode:($('#fTriage')?.value||'real'), offline:$('#fOffline').checked };

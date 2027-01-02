@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from typing import Any, Iterable
 
+
 # cap -> {primitive_caps (own-object path), other_primitive_caps
 # (non-owner path), object_required, min_role_hint}
 META_CAP_MAP: dict[str, dict[str, Any]] = {

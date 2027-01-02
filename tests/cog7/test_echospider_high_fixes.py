@@ -14,7 +14,6 @@ import os
 import stat
 import tomllib
 from pathlib import Path
-from unittest import mock
 
 import pytest
 
@@ -93,7 +92,6 @@ def test_cog7_batch_blocked_setup_not_marked_processed(tmp_path):
     """run_batch with a plugin_zip but no snapshot provider: the pipeline
     returns blocked_setup; the bookmark must NOT contain the key."""
     from cog7_seven.batch import run_batch
-    from cog7_seven.http_probe import _write_json_atomic
     import zipfile
 
     plugins_dir = tmp_path / "plugins"
@@ -125,9 +123,8 @@ def test_cog7_batch_blocked_setup_not_marked_processed(tmp_path):
 def test_harness_batch_blocked_setup_is_error_not_completed():
     src = (ROOT / "wp_audit_harness" / "batch.py").read_text(encoding="utf-8")
     assert "echospider_blocked_setup" in src
-    pipe = (ROOT / "wp_audit_harness" / "pipeline.py").read_text(encoding="utf-8")
-    hooks = (ROOT / "wp_audit_harness" / "pipeline_cog7_hooks.py").read_text(encoding="utf-8")
-    assert "echospider_blocked_setup" in (pipe + hooks)
+    integ = (ROOT / "cog7_seven" / "pipeline_integration.py").read_text(encoding="utf-8")
+    assert "echospider_blocked_setup" in integ
 
 
 # ---------------------------------------------------------------- H3

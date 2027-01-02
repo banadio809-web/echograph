@@ -11,8 +11,8 @@ from __future__ import annotations
 
 import re
 
-from .guards import _resolve_bodies
-from .proofs import _parse_call_expr, _strip_casts
+from .guards import _resolve_bodies as _resolve_bodies
+from .proofs import _parse_call_expr as _parse_call_expr, _strip_casts
 from .textutil import (
     _split_top, line_of, match_delim, parse_callback, split_args,
     string_literal,
@@ -223,19 +223,59 @@ def _matching_filters(registry, tag_expr, symbols=None):
             if _patterns_can_match(pattern, reg["pattern"])]
 
 
-def _callback_return_values(ref, functions, file,
-                            hierarchy=None):
+def _is_boolean_literal(expr: str) -> bool | None:
+    """Check if expr is a boolean literal (true/false) and return its value."""
+    lowered = expr.lower()
+    if lowered == "true":
+        return True
+    if lowered == "false":
+        return False
+    return None
+
+
+def _is_integer_literal(expr: str) -> int | None:
+    """Check if expr is an integer literal and return its parsed value."""
+    import re
+    if re.fullmatch(r"-?\d+", expr):
+        return int(expr)
+    return None
+
+
+def _resolve_call_expr(expr: str, specials: dict) -> int | None:
+    """Parse expr as a call and return the special value if recognized."""
+    from .proofs import _parse_call_expr
+    call = _parse_call_expr(expr)
+    if call and call[0] in specials:
+        return specials[call[0]]
+    return None
+
+
+def _callback_return_values(ref, functions, file, hierarchy=None):
     """Set of literal return values when every return path of
     the callback is a literal / __return_* helper, else None."""
-    if not ref:
+    from .guards import _resolve_bodies
+    if isinstance(ref, str):
+        ref = {"name": ref, "raw": ref}
+    if not isinstance(ref, dict) or not ref:
         return None
     name = ref.get("name")
+    if name is not None and not isinstance(name, str):
+        return None
     specials = {"__return_true": True, "__return_false": False,
                 "__return_zero": 0,
                 "__return_empty_string": "",
                 "__return_empty_array": []}
+    dynamic_specials = {
+        "current_user_can": "capability",
+        "current_user_can_any_role": "capability",
+    }
+    if name in dynamic_specials:
+        return None
     if name in specials:
-        return {specials[name]}
+        value = specials[name]
+        if not isinstance(value, (str, int, bool)):
+            return None
+        return {value}
     bodies = _resolve_bodies(ref, functions, file, strict=True,
                              hierarchy=hierarchy)
     if not bodies:
@@ -254,17 +294,24 @@ def _callback_return_values(ref, functions, file,
             literal = string_literal(expr)
             if literal is not None:
                 values.add(literal)
-            elif expr.lower() in ("true", "false"):
-                values.add(expr.lower() == "true")
-            elif re.fullmatch(r"-?\d+", expr):
-                values.add(int(expr))
-            else:
-                call = _parse_call_expr(expr)
-                if call and call[0] in specials:
-                    values.add(specials[call[0]])
-                else:
-                    return None
-    return values
+                continue
+            boolean = _is_boolean_literal(expr)
+            if boolean is not None:
+                values.add(boolean)
+                continue
+            integer = _is_integer_literal(expr)
+            if integer is not None:
+                values.add(integer)
+                continue
+            if _resolve_call_expr(expr, dynamic_specials) is not None:
+                return None
+            special_value = _resolve_call_expr(expr, specials)
+            if special_value is None:
+                return None
+            if not isinstance(special_value, (str, int, bool)):
+                return None
+            values.add(special_value)
+    return values if values else None
 
 
 def _filter_override_true(registry, tag_expr, functions,

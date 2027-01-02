@@ -8,7 +8,6 @@ from cog3_graph.actor_lattice import (
     ADMINISTRATOR,
     ANONYMOUS,
     SUBSCRIBER,
-    UNKNOWN,
     analyze_plugin,
     validate_entrypoint_record,
 )

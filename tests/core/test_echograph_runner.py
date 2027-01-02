@@ -327,7 +327,7 @@ class TestCog4CrossEngineCoalescing(unittest.TestCase):
                 "}\n",
                 encoding="utf-8",
             )
-            builtin = scan_workspace_builtin(
+            scan_workspace_builtin(
                 ws, eligible_classes={"arbitrary_options_update"},
             )
             elig = root / "eligibility.json"

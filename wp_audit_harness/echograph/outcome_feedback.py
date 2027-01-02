@@ -119,14 +119,14 @@ def verdict_to_triage_label(result: dict, *, detector: str = "", minutes_spent: 
 
 
 def detector_calibration(labels: Iterable[TriageLabel]) -> dict[str, Any]:
-    rows = [l for l in labels if isinstance(l, TriageLabel)]
+    rows = [label for label in labels if isinstance(label, TriageLabel)]
     grouped: dict[str, list[TriageLabel]] = {}
     for label in rows:
         grouped.setdefault(label.detector or "unspecified", []).append(label)
     per_detector: dict[str, Any] = {}
     for detector, group in sorted(grouped.items()):
         n = len(group)
-        tp = sum(1 for l in group if l.triage == "real")
+        tp = sum(1 for label in group if label.triage == "real")
         prec = round(tp / n, 4) if n else None
         calibrated = n >= CALIBRATION_MIN_N
         per_detector[detector] = {
@@ -231,18 +231,27 @@ def _resolve_occurrence(store: Any, outcome: dict) -> str | None:
 
 
 def join_outcomes_to_queue(store: Any, outcomes: list[dict]) -> dict[str, Any]:
-    joined = 0; skipped = 0; reasons: list[str] = []; joined_ids: list[str] = []
+    joined = 0
+    skipped = 0
+    reasons: list[str] = []
+    joined_ids: list[str] = []
     for outcome in outcomes or []:
         if not isinstance(outcome, dict):
-            skipped += 1; reasons.append("malformed_outcome:not_a_dict"); continue
+            skipped += 1
+            reasons.append("malformed_outcome:not_a_dict")
+            continue
         occ_id = _resolve_occurrence(store, outcome)
         if not occ_id:
-            skipped += 1; reasons.append("unknown_occurrence"); continue
+            skipped += 1
+            reasons.append("unknown_occurrence")
+            continue
         raw_outcome = _first(outcome, "outcome", "status")
         try:
             canonical = normalize_outcome(raw_outcome) if raw_outcome else "pending"
         except ValueError:
-            skipped += 1; reasons.append(f"unknown_outcome:{raw_outcome}"); continue
+            skipped += 1
+            reasons.append(f"unknown_outcome:{raw_outcome}")
+            continue
         payout = outcome.get("payout_usd")
         labels: list[TriageLabel] = []
         lab = verdict_to_triage_label(outcome, detector=str(outcome.get("detector") or ""))
@@ -251,16 +260,22 @@ def join_outcomes_to_queue(store: Any, outcomes: list[dict]) -> dict[str, Any]:
         try:
             result = record_program_outcome(store, occ_id, canonical, payout_usd=float(payout) if payout is not None else None, program=str(outcome.get("program") or ""), detail=str(outcome.get("detail") or outcome.get("note") or ""), labels=labels, detector=str(outcome.get("detector") or ""))
         except ValueError as exc:
-            skipped += 1; reasons.append(f"invalid_outcome:{exc}"); continue
+            skipped += 1
+            reasons.append(f"invalid_outcome:{exc}")
+            continue
         if result["duplicate"]:
-            skipped += 1; reasons.append("duplicate_outcome"); continue
-        route = _first(outcome, "decision", "route"); policy = _first(outcome, "policy_version")
+            skipped += 1
+            reasons.append("duplicate_outcome")
+            continue
+        route = _first(outcome, "decision", "route")
+        policy = _first(outcome, "policy_version")
         if route and policy:
             try:
                 store.record_program_decision(occ_id, {"decision": route, "policy_version": policy, "outcome": canonical, "payout_usd": result["payout_usd"], "program": result["program"]})
             except Exception as exc:
                 reasons.append(f"program_decision_failed:{exc}")
-        joined += 1; joined_ids.append(occ_id)
+        joined += 1
+        joined_ids.append(occ_id)
     return {"joined": joined, "skipped": skipped, "reasons": reasons, "joined_occurrence_ids": joined_ids}
 
 
@@ -283,7 +298,7 @@ def benchmark_records_from_labels(labels: Iterable[TriageLabel]) -> list[Benchma
 
 
 def evaluate_feedback_loop(labels: Iterable[TriageLabel], scored: dict[str, float] | None = None) -> dict[str, Any]:
-    rows = [l for l in (labels or []) if isinstance(l, TriageLabel)]
+    rows = [label for label in (labels or []) if isinstance(label, TriageLabel)]
     if not rows:
         return {"status": "insufficient_data", "precision": precision_by([]), "calibration": {}, "detector_calibration": detector_calibration([]), "benchmark": None}
     records = benchmark_records_from_labels(rows)
@@ -327,7 +342,8 @@ def main(argv: list[str] | None = None) -> int:
         return 0 if argv else 2
     command, rest = argv[0], argv[1:]
     if command not in ("outcomes", "calibration"):
-        print(f"unknown command: {command}", file=sys.stderr); return 2
+        print(f"unknown command: {command}", file=sys.stderr)
+        return 2
     parser = argparse.ArgumentParser(prog=f"echograph-{command}")
     parser.add_argument("--file", required=True)
     if command == "outcomes":

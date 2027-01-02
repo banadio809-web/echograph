@@ -1,13 +1,17 @@
 """Refresh the local Patchstack mVDP slug index (policies/mvdp-index.json).
 
 Source: https://vdp.patchstack.com/api/database/vdp?page=N
-Response shape: {"featured": {"results": [...]}, "recentlyAdded": {"results": [...], "pagination": {"last_page": N, "total": N}}, "total": N}
+Response shape: {"featured": {"results": [...]},
+    "recentlyAdded": {"results": [...], "pagination": {"last_page": N, "total": N}},
+    "total": N}
 Each result: {"slug": ..., "kind": "Plugin"|"Theme", ...}
 Plugins only (themes excluded, matching the existing index contract).
 Fail-closed: refuses to write a truncated/empty index on any page error.
 """
 from __future__ import annotations
-import json, urllib.request, urllib.error
+import json
+import urllib.request
+import urllib.error
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
@@ -29,10 +33,13 @@ def fetch_mvdp_slugs(fetch_page: Callable[[int], dict[str, Any]] | None = None) 
         for section in ("featured", "recentlyAdded"):
             block = payload.get(section) or {}
             for row in block.get("results") or []:
-                if not isinstance(row, dict): continue
-                if str(row.get("kind", "Plugin")).lower() != "plugin": continue
+                if not isinstance(row, dict):
+                    continue
+                if str(row.get("kind", "Plugin")).lower() != "plugin":
+                    continue
                 slug = str(row.get("slug") or "").strip().lower()
-                if slug: slugs.add(slug)
+                if slug:
+                    slugs.add(slug)
     harvest(first)
     pag = (first.get("recentlyAdded") or {}).get("pagination") or {}
     last_page = int(pag.get("last_page") or 1)
@@ -43,7 +50,12 @@ def fetch_mvdp_slugs(fetch_page: Callable[[int], dict[str, Any]] | None = None) 
         raise ValueError(f"mVDP slug count {len(slugs)} implausibly exceeds API total {total}")
     return sorted(slugs), {"last_page": last_page, "total": total, "pages_fetched": last_page}
 
-def refresh_mvdp_index(index_path: str | Path | None = None, *, fetch_page=None, now: datetime | None = None) -> dict[str, Any]:
+def refresh_mvdp_index(
+    index_path: str | Path | None = None,
+    *,
+    fetch_page=None,
+    now: datetime | None = None,
+) -> dict[str, Any]:
     """Fetch, validate, atomically write policies/mvdp-index.json. Returns summary."""
     root = Path(__file__).resolve().parent.parent
     target = Path(index_path) if index_path else root / "policies" / "mvdp-index.json"
@@ -55,7 +67,11 @@ def refresh_mvdp_index(index_path: str | Path | None = None, *, fetch_page=None,
         "index_id": INDEX_ID,
         "updated_at": ts,
         "source": f"{API_URL}?page=N (featured + recentlyAdded, plugins only)",
-        "note": "Live index refreshed by cog2_eligibility.mvdp_refresh; fail-closed >7d. Run scripts/watch_feeds.py --refresh-mvdp-installs (or the daily scheduled workflow) to refresh.",
+        "note": (
+            "Live index refreshed by cog2_eligibility.mvdp_refresh; fail-closed >7d. "
+            "Run scripts/watch_feeds.py --refresh-mvdp-installs "
+            "(or the daily scheduled workflow) to refresh."
+        ),
         "slug_count": len(slugs),
         "slugs": slugs,
     }
@@ -65,7 +81,12 @@ def refresh_mvdp_index(index_path: str | Path | None = None, *, fetch_page=None,
     tmp.replace(target)
     return {"path": str(target), "slug_count": len(slugs), "updated_at": ts, **meta}
 
-def is_index_stale(index_path: str | Path | None = None, *, max_age_days: int = 7, as_of: datetime | None = None) -> dict[str, Any]:
+def is_index_stale(
+    index_path: str | Path | None = None,
+    *,
+    max_age_days: int = 7,
+    as_of: datetime | None = None,
+) -> dict[str, Any]:
     root = Path(__file__).resolve().parent.parent
     target = Path(index_path) if index_path else root / "policies" / "mvdp-index.json"
     if not target.is_file():
@@ -80,7 +101,16 @@ def is_index_stale(index_path: str | Path | None = None, *, max_age_days: int = 
     if updated_date is None:
         return {"stale": True, "reason": "missing/invalid updated_at", "age_days": None, "updated_at": None}
     age = ((as_of or datetime.now(timezone.utc)).date() - updated_date).days
-    return {"stale": age > max_age_days, "age_days": age, "updated_at": updated_date.isoformat(), "reason": f"{age}d old (> {max_age_days}d TTL)" if age > max_age_days else "fresh"}
+    return {
+        "stale": age > max_age_days,
+        "age_days": age,
+        "updated_at": updated_date.isoformat(),
+        "reason": (
+            f"{age}d old (> {max_age_days}d TTL)"
+            if age > max_age_days
+            else "fresh"
+        ),
+    }
 
 def main(argv: list[str] | None = None) -> int:
     import argparse

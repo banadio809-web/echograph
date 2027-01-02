@@ -16,6 +16,10 @@ import re
 from pathlib import Path
 from typing import Any
 
+from policies.constants import SUMMARIES_SINK_PATTERNS as _SINK_PATTERNS
+from policies.constants import SUMMARIES_GUARD_PATTERNS as _GUARD_PATTERNS
+from policies.constants import SUMMARIES_SANITIZER_RE as _SANITIZER_RE
+
 try:
     from cog3_graph.php_parser_fallback import strip_comments_and_strings
 except Exception:  # pragma: no cover - import fallback keeps module standalone
@@ -28,11 +32,6 @@ FLAG_ENV = "WP_AUDIT_HOOK_MEDIATED_SUMMARIES"
 
 _CLASS_RE = re.compile(r"\b(?:class|trait|interface)\s+([A-Za-z_]\w*)")
 _FUNC_RE = re.compile(r"\bfunction\s+([A-Za-z_]\w*)\s*\(([^)]*)\)")
-from policies.constants import SUMMARIES_SINK_PATTERNS as _SINK_PATTERNS
-
-from policies.constants import SUMMARIES_GUARD_PATTERNS as _GUARD_PATTERNS
-
-from policies.constants import SUMMARIES_SANITIZER_RE as _SANITIZER_RE
 
 _INPUT_RE = re.compile(r"\$_(?:GET|POST|REQUEST|FILES|COOKIE)\b|php://input")
 _ADD_HOOK_RE = re.compile(

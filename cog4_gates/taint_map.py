@@ -22,7 +22,6 @@ import re
 import hashlib
 import json
 import os
-from collections import defaultdict
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -149,12 +148,14 @@ def php_array_merge_keys(*groups):
     out, seen, counter = [], set(), 0
     for k in flat:
         if _is_php_int_key(k):
-            out.append(_PhpKey(str(counter), int_value=counter)); counter += 1
+            out.append(_PhpKey(str(counter), int_value=counter))
+            counter += 1
         else:
             n = normalize_php_key(k)
             sk = str(n)
             if sk not in seen:
-                seen.add(sk); out.append(n)
+                seen.add(sk)
+                out.append(n)
     return out
 
 
@@ -261,11 +262,13 @@ class TaintMap:
         if sanitizers:
             prov["sanitizers"] = list(sanitizers)
         if prov:
-            merged = dict(node.provenance); merged.update(prov)
+            merged = dict(node.provenance)
+            merged.update(prov)
             if "sanitizers" in node.provenance and "sanitizers" in prov:
                 chain=list(node.provenance["sanitizers"])
                 for s in prov["sanitizers"]:
-                    if s not in chain: chain.append(s)
+                    if s not in chain:
+                        chain.append(s)
                 merged["sanitizers"]=chain
             node.provenance = merged
         if escape is not None:
@@ -322,13 +325,10 @@ class TaintMap:
         node = self.root
         for part in parts:
             normalized = normalize_php_key(part)
-            found = False
             if normalized in node.leaves:
                 node = node.leaves[normalized]
-                found = True
             elif node.wildcard_child:
                 node = node.wildcard_child
-                found = True
             else:
                 # Walk wildcards looking for partial match
                 best_match = None
@@ -409,14 +409,19 @@ class TaintMap:
     def _set_prov(self, node, source="", source_id="", sanitizers=None):
         prov={}
         sid=source_id or source
-        if sid: prov["source"]=sid; prov["source_id"]=sid
-        if sanitizers: prov["sanitizers"]=list(sanitizers)
+        if sid:
+            prov["source"]=sid
+            prov["source_id"]=sid
+        if sanitizers:
+            prov["sanitizers"]=list(sanitizers)
         if prov:
-            merged=dict(node.provenance); merged.update(prov)
+            merged=dict(node.provenance)
+            merged.update(prov)
             if "sanitizers" in node.provenance and "sanitizers" in prov:
                 chain=list(node.provenance["sanitizers"])
                 for s in prov["sanitizers"]:
-                    if s not in chain: chain.append(s)
+                    if s not in chain:
+                        chain.append(s)
                 merged["sanitizers"]=chain
             node.provenance=merged
         return node
@@ -438,7 +443,8 @@ class TaintMap:
         else:
             node.mask|=int(mask)
         self._set_prov(node, source, source_id, sanitizers)
-        if escape is not None: node.escape=escape
+        if escape is not None:
+            node.escape=escape
         return node
 
     # spec name: apply operations
@@ -468,49 +474,62 @@ class TaintMap:
     def join_subtree(self, path=None, other_mask=0, *keys):
         parts=self._parts_from_args(path, keys) if path is not None or keys else []
         node=self._exact_node(parts) if parts else self.root
-        if node is None: node=self._ensure_node(parts)
+        if node is None:
+            node=self._ensure_node(parts)
         for n in self._all_nodes(node):
             n.mask|=int(other_mask)
         return node
 
     def replace_prefix(self, old_prefix=None, new_prefix=None, *keys):
         # replace_prefix(old, new) positional
-        if old_prefix is None: return None
+        if old_prefix is None:
+            return None
         old_parts=self._parts_from_args(str(old_prefix), keys)
         new_parts=self._parts_from_args(str(new_prefix), ()) if new_prefix is not None else []
-        if not old_parts or not new_parts: return None
+        if not old_parts or not new_parts:
+            return None
         # find parent of old
         parent=self.root
         for part in old_parts[:-1]:
-            if part not in parent.leaves: return None
+            if part not in parent.leaves:
+                return None
             parent=parent.leaves[part]
         old_key=old_parts[-1]
-        if old_key not in parent.leaves: return None
+        if old_key not in parent.leaves:
+            return None
         subtree=parent.leaves.pop(old_key)
-        if parent.wildcard_child is subtree: parent.wildcard_child=None
+        if parent.wildcard_child is subtree:
+            parent.wildcard_child=None
         # ensure destination parent
         dest_parent=self._ensure_node(new_parts[:-1]) if len(new_parts)>1 else self.root
         dest_key=new_parts[-1]
         def repath(n, path_str, depth):
-            n.path=path_str; n.depth=depth
+            n.path=path_str
+            n.depth=depth
             for k,c in list(n.leaves.items()):
                 repath(c, path_str+"." + c.key, depth+1)
             if n.wildcard_child is not None and n.wildcard_child.key not in n.leaves:
-                wc=n.wildcard_child; wc.path=path_str+".*"; wc.depth=depth+1
+                wc=n.wildcard_child
+                wc.path=path_str+".*"
+                wc.depth=depth+1
         if dest_key in dest_parent.leaves:
             dest=dest_parent.leaves[dest_key]
             dest.mask|=subtree.mask
             for k,c in subtree.leaves.items():
-                if k not in dest.leaves: dest.leaves[k]=c
-                else: dest.leaves[k].mask|=c.mask
+                if k not in dest.leaves:
+                    dest.leaves[k]=c
+                else:
+                    dest.leaves[k].mask|=c.mask
                 repath(dest.leaves[k], dest.path+"."+k, dest.depth+1)
             if subtree.wildcard_child is not None and dest.wildcard_child is None:
-                dest.wildcard_child=subtree.wildcard_child; dest.leaves["*"]=subtree.wildcard_child
+                dest.wildcard_child=subtree.wildcard_child
+                dest.leaves["*"]=subtree.wildcard_child
             subtree=dest
         else:
             dest_parent.leaves[dest_key]=subtree
             subtree.key=dest_key
-            if dest_key=="*": dest_parent.wildcard_child=subtree
+            if dest_key=="*":
+                dest_parent.wildcard_child=subtree
             repath(subtree, ".".join(new_parts) if dest_parent is self.root else dest_parent.path+"."+dest_key, len(new_parts)-1)
             # fix depth for root-level case already len-1 ok
         return subtree
@@ -518,14 +537,16 @@ class TaintMap:
     def get_leaf(self, path=None, *keys):
         parts=self._parts_from_args(path, keys)
         node=self._exact_node(parts) or self._find_node(parts)
-        if node is None: return None
+        if node is None:
+            return None
         esc=node.escape
         esc_val=getattr(esc,"value",esc)
         return {"mask":node.mask,"escape_state":esc_val,"escape":esc_val,"provenance":dict(node.provenance),"source":node.provenance.get("source",""),"source_id":node.provenance.get("source_id",""),"sanitizers":list(node.provenance.get("sanitizers",[])),"is_summary":node.is_summary,"path":node.path,"depth":node.depth}
 
     def set_escape(self, path=None, state=None, *keys):
         if state is None and keys:
-            state=keys[-1]; keys=keys[:-1]
+            state=keys[-1]
+            keys=keys[:-1]
         parts=self._parts_from_args(path, keys)
         node=self._ensure_node(parts)
         node.escape=state
@@ -542,7 +563,8 @@ class TaintMap:
         else:
             parts=self._parts_from_args(path, keys)
             node=self._exact_node(parts) or self._find_node(parts)
-            if node is None: return 0
+            if node is None:
+                return 0
             # wildcard in parts: union handled by _find_node fallback, but recompute if '*' present
             if "*" in parts:
                 return self._wildcard_union_mask(parts)
@@ -566,7 +588,8 @@ class TaintMap:
                 elif node.wildcard_child is not None:
                     nxt.append(node.wildcard_child)
             nodes=nxt
-            if not nodes: return 0
+            if not nodes:
+                return 0
         m=0
         for node in nodes:
             for n in self._all_nodes(node):
@@ -576,12 +599,16 @@ class TaintMap:
     def receipt(self, candidate_id=None):
         leaves={}
         for node in self._all_nodes(self.root):
-            if node is self.root: continue
-            if node.leaves and not node.is_summary: continue
-            if node.mask==0 and node.escape is None and not node.provenance: continue
+            if node is self.root:
+                continue
+            if node.leaves and not node.is_summary:
+                continue
+            if node.mask==0 and node.escape is None and not node.provenance:
+                continue
             esc=node.escape
             esc_val=getattr(esc,"value",esc)
-            if esc_val is not None: esc_val=str(esc_val)
+            if esc_val is not None:
+                esc_val=str(esc_val)
             key=node.path or node.key
             leaves[key]={"mask":node.mask,"escape":esc_val}
         body={"version":SCHEMA_VERSION,"candidate_id":candidate_id,"node_count":self.root.total_nodes,"leaves":dict(sorted(leaves.items()))}

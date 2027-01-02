@@ -31,7 +31,6 @@ from .contracts import DISPROOF_CHECKS
 from cog6_export.dedupe import DedupeChecker, DedupeQuery
 from .eligibility_merge import MergedEligibility, merge_eligibility
 from .pattern_adapter import _iter_slice_lines, _sink_citation
-from .primitives import Cog5Primitives
 from .reachability import ReachabilityVerdict, trace_reachability
 
 _CLASS_NORMALIZE = {
@@ -309,9 +308,24 @@ class RealTriageAdapter:
             _poc_text = str(_receipt.get("poc_text") or "")
             _poc_env = str(_receipt.get("poc_environment") or "")
             if not _poc_text and _receipt.get("runs"):
-                _poc_text = "\n".join(str(r.get("variant","")) + " " + str(r.get("parameter","")) + " status=" + str(r.get("status","")) + " token=" + str(r.get("token","")) for r in _receipt.get("runs") or [] if isinstance(r, dict))
+                _poc_text = "\n".join(
+                    str(r.get("variant", ""))
+                    + " "
+                    + str(r.get("parameter", ""))
+                    + " status="
+                    + str(r.get("status", ""))
+                    + " token="
+                    + str(r.get("token", ""))
+                    for r in _receipt.get("runs") or []
+                    if isinstance(r, dict)
+                )
             if not _poc_env and _receipt.get("template"):
-                _poc_env = "lab template=" + str((_receipt.get("template") or {}).get("path","")) + " method=" + str((_receipt.get("template") or {}).get("method",""))
+                _poc_env = (
+                    "lab template="
+                    + str((_receipt.get("template") or {}).get("path", ""))
+                    + " method="
+                    + str((_receipt.get("template") or {}).get("method", ""))
+                )
         return {"tool": "emit_finding", "payload": {
             "path_id": path_id,
             "verdict": "SURVIVOR",

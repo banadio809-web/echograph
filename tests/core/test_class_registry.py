@@ -15,7 +15,8 @@ class ClassRegistryTest(unittest.TestCase):
         self.assertEqual(cog5_class('sqli'), 'sql_injection')
     def test_aliases_include_scope_keys(self):
         a = eligibility_aliases('sql_injection')
-        self.assertIn('sqli', a); self.assertIn('sql_injection', a)
+        self.assertIn('sqli', a)
+        self.assertIn('sql_injection', a)
     def test_builtin_reexport_identical(self):
         from cog4_gates.engines.builtin_scanner import ELIGIBILITY_ALIASES as B
         self.assertIs(B, ELIGIBILITY_ALIASES)
@@ -33,4 +34,5 @@ class FingerprintV2Test(unittest.TestCase):
         b = candidate_fingerprint_v2('demo','sqli','ajax','save','sql','$wpdb->query')
         self.assertEqual(a, b)
 
-if __name__=='__main__': unittest.main()
+if __name__=='__main__':
+    unittest.main()

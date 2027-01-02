@@ -385,7 +385,6 @@ def _token_guard_from_component(component, predicate, body,
     provided = secret = None
     secret_expr = None
     atom_expr = None
-    hash_call = None
     match = re.search(r"\bhash_equals\s*\(", inner)
     if match:
         span = _call_span(inner, match.start())
@@ -396,7 +395,6 @@ def _token_guard_from_component(component, predicate, body,
                     "===true",
                     _norm_expr(inner[match.start():span[2]]) +
                     "==true"):
-            hash_call = span
             comparison = "hash_equals"
             atom_expr = inner[match.start():span[2]]
             left, right = span[1][0], span[1][1]

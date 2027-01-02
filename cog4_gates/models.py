@@ -244,6 +244,7 @@ class PipelineSummary:
     chain_status: str
     chain_length: int
     warnings: list[str] = field(default_factory=list)
+    degradations: list[dict[str, Any]] = field(default_factory=list)
     engine_statuses: dict[str, str] = field(default_factory=dict)
     coverage_mode: str = "full_workspace"
     coverage_details: dict[str, Any] = field(default_factory=dict)

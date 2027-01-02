@@ -213,7 +213,7 @@ class PHPBridgeWorker:
             soft_timeout_elapsed = False
             try:
                 response_payload = self._frames.get(timeout=soft_timeout)
-            except queue.Empty as exc:
+            except queue.Empty:
                 soft_timeout_elapsed = True
                 remaining = file_timeout - soft_timeout
                 try:

@@ -6,7 +6,11 @@ Double-click EchoGraph.exe (or run: python launcher.py):
   3. pre-configures the panel to use the local backend (real harness runs)
 Falls back to opening the default browser if WebView2 is unavailable.
 """
-import os, sys, threading, time, urllib.request
+import os
+import sys
+import threading
+import time
+import urllib.request
 
 def _here():
     base = getattr(sys, "_MEIPASS", None)  # PyInstaller bundle dir
@@ -61,8 +65,9 @@ def _run_harness(argv):
 def main():
     if len(sys.argv) > 1 and sys.argv[1] == "--run-harness":
         raise SystemExit(_run_harness(sys.argv[2:]))
-    t = threading.Thread(target=serve, daemon=True); t.start()
-    ok = wait_ready()
+    t = threading.Thread(target=serve, daemon=True)
+    t.start()
+    wait_ready()
     url = "http://127.0.0.1:8765/"
     try:
         import webview

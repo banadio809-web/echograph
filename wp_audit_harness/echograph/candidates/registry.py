@@ -60,8 +60,8 @@ def _symbol_table(files: dict[str, str]) -> dict:
                 r"(['\"])(.*?)\2\s*;", text):
             properties.setdefault(match.group(1), set()).add(
                 match.group(3))
-    unique = lambda table: {k: next(iter(v)) for k, v in
-                            table.items() if len(v) == 1}
+    def unique(table):
+        return {k: next(iter(v)) for k, v in table.items() if len(v) == 1}
     return {"constants": unique(constants),
             "properties": unique(properties),
             "constants_by_class": unique(by_class)}

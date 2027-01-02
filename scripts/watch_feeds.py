@@ -12,14 +12,20 @@ Scheduler: --loop --interval-hours N (default 24h) polls forever; --once
 systemd timer invoking --once --refresh-stale.
 """
 from __future__ import annotations
-import argparse, hashlib, json, sys, time, urllib.request
+import argparse
+import hashlib
+import json
+import sys
+import time
+import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 
 import sys as _sys
 from pathlib import Path as _P
 _root = _P(__file__).resolve().parent.parent
-if str(_root) not in _sys.path: _sys.path.insert(0, str(_root))
+if str(_root) not in _sys.path:
+    _sys.path.insert(0, str(_root))
 
 FEEDS: dict[str, str] = {
     "psalm_releases": "https://api.github.com/repos/vimeo/psalm/releases?per_page=3",
@@ -36,9 +42,17 @@ def load_state(state_path: Path) -> dict[str, str]:
         try:
             data = json.loads(state_path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError) as exc:
-            print(f"WARNING: corrupt feed state at {state_path}: {exc}; starting fresh", file=sys.stderr); return {}
+            print(
+                f"WARNING: corrupt feed state at {state_path}: {exc}; starting fresh",
+                file=sys.stderr,
+            )
+            return {}
         if not isinstance(data, dict):
-            print(f"WARNING: corrupt feed state at {state_path}: not a JSON object; starting fresh", file=sys.stderr); return {}
+            print(
+                f"WARNING: corrupt feed state at {state_path}: not a JSON object; starting fresh",
+                file=sys.stderr,
+            )
+            return {}
         return {str(k): str(v) for k, v in data.items()}
     return {}
 
@@ -63,14 +77,29 @@ def installs_staleness(cache_path: Path = INSTALLS_CACHE) -> dict:
     stamps = []
     for entry in (cache or {}).values():
         if isinstance(entry, dict) and entry.get("fetched_at"):
-            try: stamps.append(datetime.fromisoformat(str(entry["fetched_at"]).replace("Z", "+00:00")))
-            except ValueError: pass
+            try:
+                stamps.append(
+                    datetime.fromisoformat(
+                        str(entry["fetched_at"]).replace("Z", "+00:00")
+                    )
+                )
+            except ValueError:
+                pass
     if not stamps:
         return {"stale": True, "reason": "no fetched_at in cache", "age_days": None}
     newest = max(stamps)
-    if newest.tzinfo is None: newest = newest.replace(tzinfo=timezone.utc)
+    if newest.tzinfo is None:
+        newest = newest.replace(tzinfo=timezone.utc)
     age = (datetime.now(timezone.utc) - newest).total_seconds() / 86400.0
-    return {"stale": age > INSTALLS_TTL_DAYS, "age_days": round(age, 2), "reason": f"{age:.1f}d old (> {INSTALLS_TTL_DAYS}d TTL)" if age > INSTALLS_TTL_DAYS else "fresh"}
+    return {
+        "stale": age > INSTALLS_TTL_DAYS,
+        "age_days": round(age, 2),
+        "reason": (
+            f"{age:.1f}d old (> {INSTALLS_TTL_DAYS}d TTL)"
+            if age > INSTALLS_TTL_DAYS
+            else "fresh"
+        ),
+    }
 
 def refresh_mvdp() -> dict[str, str]:
     try:
@@ -107,24 +136,41 @@ def refresh_installs(cache_path: Path = INSTALLS_CACHE) -> dict[str, str]:
 
 def refresh_mvdp_and_installs() -> dict[str, str]:
     out: dict[str, str] = {}
-    out.update(refresh_mvdp()); out.update(refresh_installs())
+    out.update(refresh_mvdp())
+    out.update(refresh_installs())
     return out
 
 def poll_feeds(state_path: Path, *, dry_run: bool = False, timeout: int = 15) -> list[dict[str, str]]:
-    state = load_state(state_path); updates: list[dict[str, str]] = []
+    state = load_state(state_path)
+    updates: list[dict[str, str]] = []
     for name, url in FEEDS.items():
         if dry_run:
-            updates.append({"feed": name, "url": url, "status": "dry_run"}); continue
+            updates.append({"feed": name, "url": url, "status": "dry_run"})
+            continue
         req = urllib.request.Request(url, headers={"User-Agent": "wp-audit-harness-feed-watcher/1.0"})
         try:
-            with urllib.request.urlopen(req, timeout=timeout) as resp: body = resp.read()
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                body = resp.read()
             digest = hashlib.sha256(body).hexdigest()
             if state.get(name) != digest:
                 state[name] = digest
-                updates.append({"feed": name, "url": url, "status": "updated", "sha256": digest, "checked_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")})
+                updates.append(
+                    {
+                        "feed": name,
+                        "url": url,
+                        "status": "updated",
+                        "sha256": digest,
+                        "checked_at": (
+                            datetime.now(timezone.utc)
+                            .isoformat()
+                            .replace("+00:00", "Z")
+                        ),
+                    }
+                )
         except Exception as exc:
             updates.append({"feed": name, "url": url, "status": f"error: {exc}"})
-    if not dry_run: save_state(state_path, state)
+    if not dry_run:
+        save_state(state_path, state)
     return updates
 
 def run_once(state_path: Path, *, dry_run: bool, refresh_stale: bool, force_refresh: bool) -> tuple[dict, bool]:
@@ -135,20 +181,28 @@ def run_once(state_path: Path, *, dry_run: bool, refresh_stale: bool, force_refr
     want_installs = force_refresh or (refresh_stale and payload["installs"].get("stale"))
     if (want_mvdp or want_installs) and not dry_run:
         refreshed: dict[str, str] = {}
-        if want_mvdp: refreshed.update(refresh_mvdp())
-        if want_installs: refreshed.update(refresh_installs())
+        if want_mvdp:
+            refreshed.update(refresh_mvdp())
+        if want_installs:
+            refreshed.update(refresh_installs())
         payload["refresh"] = refreshed
         state = load_state(state_path)
-        state.update({f"refresh:{k}": v for k, v in refreshed.items()}); save_state(state_path, state)
+        state.update({f"refresh:{k}": v for k, v in refreshed.items()})
+        save_state(state_path, state)
         failed += [{"status": v} for v in refreshed.values() if str(v).startswith("error")]
-        payload["mvdp"] = mvdp_staleness(); payload["installs"] = installs_staleness()
+        payload["mvdp"] = mvdp_staleness()
+        payload["installs"] = installs_staleness()
     return payload, bool(failed)
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Poll feeds and keep mVDP/installs caches fresh.")
     parser.add_argument("--state", type=Path, default=Path(".wp-audit-cache/feed_state.json"))
     parser.add_argument("--dry-run", action="store_true")
-    parser.add_argument("--refresh-stale", action="store_true", help="Refresh mVDP/installs caches only when stale (>7d TTL).")
+    parser.add_argument(
+        "--refresh-stale",
+        action="store_true",
+        help="Refresh mVDP/installs caches only when stale (>7d TTL).",
+    )
     parser.add_argument("--refresh-mvdp-installs", action="store_true", help="Force-refresh mVDP + installs caches.")
     parser.add_argument("--check-only", action="store_true", help="Report staleness only; exit 1 if anything stale.")
     parser.add_argument("--loop", action="store_true", help="Poll forever on an interval (scheduler).")

@@ -62,7 +62,10 @@ _OSV_SNAPSHOT_SCHEMA_PATH = Path(__file__).resolve().parent.parent / "schema" / 
 _osv_snapshot_schema_cache: Any = None
 
 def validate_osv_snapshot(snapshot: dict[str, Any]) -> None:
-    """Validate an OSV snapshot dict against schema/osv_snapshot.schema.json (fail-closed when jsonschema is present)."""
+    (
+        "Validate an OSV snapshot dict against schema/osv_snapshot.schema.json "
+        "(fail-closed when jsonschema is present)."
+    )
     global _osv_snapshot_schema_cache
     try:
         import jsonschema  # type: ignore[import-not-found]
@@ -128,11 +131,13 @@ def load_dedupe_cache(
     (None, reason) for missing/stale/corrupt/undated -- the caller must
     report UNKNOWN, never CLEAR.  A bare list is undated and rejected.
     """
-    from datetime import datetime, timezone
     from pathlib import Path
 
     if cache_path is None:
-        return None, "no dedupe cache configured (offline check impossible); pass --wordfence-cache/--osv-cache or run online to refresh"
+        return None, (
+            "no dedupe cache configured (offline check impossible); "
+            "pass --wordfence-cache/--osv-cache or run online to refresh"
+        )
     path = Path(str(cache_path))
     if not path.is_file():
         return None, f"dedupe cache missing: {path}; refresh the feed or pass a valid cache path"
@@ -146,7 +151,13 @@ def load_dedupe_cache(
         if _kind == "error":
             return None, _payload
         entries, fetched_raw = _payload
-        return _dedupe_cache_freshness(entries, fetched_raw, allow_undated=allow_undated, max_age_hours=max_age_hours, now=now)
+        return _dedupe_cache_freshness(
+            entries,
+            fetched_raw,
+            allow_undated=allow_undated,
+            max_age_hours=max_age_hours,
+            now=now,
+        )
     try:
         raw = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
@@ -177,7 +188,13 @@ def load_dedupe_cache(
     if len(_dedupe_cache_parse_cache) > 16:
         _dedupe_cache_parse_cache.clear()
     _dedupe_cache_parse_cache[_ckey] = ("ok", (entries, fetched_raw))
-    return _dedupe_cache_freshness(entries, fetched_raw, allow_undated=allow_undated, max_age_hours=max_age_hours, now=now)
+    return _dedupe_cache_freshness(
+        entries,
+        fetched_raw,
+        allow_undated=allow_undated,
+        max_age_hours=max_age_hours,
+        now=now,
+    )
 
 
 def _dedupe_cache_freshness(entries, fetched_raw, *, allow_undated, max_age_hours, now):
@@ -189,7 +206,10 @@ def _dedupe_cache_freshness(entries, fetched_raw, *, allow_undated, max_age_hour
     if not isinstance(fetched_raw, str) or not fetched_raw.strip():
         if allow_undated:
             return entries, ""
-        return None, "dedupe cache has no fetched_at timestamp; freshness unproven (re-fetch or pass --allow-undated-dedupe-cache)"
+        return None, (
+            "dedupe cache has no fetched_at timestamp; freshness unproven "
+            "(re-fetch or pass --allow-undated-dedupe-cache)"
+        )
     try:
         fetched = datetime.fromisoformat(fetched_raw.strip().replace("Z", "+00:00"))
     except ValueError:
@@ -354,13 +374,21 @@ def _merge_dedupe_matches(matches: list[DedupeMatch]) -> list[DedupeMatch]:
             url=current.url or match.url,
             match_kind=kind,
             confidence=max(current.confidence, match.confidence),
-            affected_range="; ".join(sorted({value for value in (current.affected_range, match.affected_range) if value})),
+            affected_range="; ".join(sorted({
+                value
+                for value in (current.affected_range, match.affected_range)
+                if value
+            })),
             advisory_group_id=current.advisory_group_id or match.advisory_group_id,
             aliases=tuple(sorted(set(current.aliases) | set(match.aliases))),
             ecosystem=current.ecosystem or match.ecosystem,
             package_name=current.package_name or match.package_name,
             installed_version=current.installed_version or match.installed_version,
-            applicability=("affected" if "affected" in {current.applicability, match.applicability} else current.applicability),
+            applicability=(
+                "affected"
+                if "affected" in {current.applicability, match.applicability}
+                else current.applicability
+            ),
             applicability_key=current.applicability_key or match.applicability_key,
             related_links=tuple(sorted(set(current.related_links) | set(match.related_links))),
             upstream_links=tuple(sorted(set(current.upstream_links) | set(match.upstream_links))),
@@ -565,7 +593,11 @@ class WordfenceFeedConnector(DedupeConnector):
     def _offline_entries(self) -> tuple[list[dict[str, Any]] | None, str]:
         if self.fixtures is not None:
             return self.fixtures, ""
-        return load_dedupe_cache(self.cache_path, max_age_hours=self.cache_max_age_hours, allow_undated=self.allow_undated)
+        return load_dedupe_cache(
+            self.cache_path,
+            max_age_hours=self.cache_max_age_hours,
+            allow_undated=self.allow_undated,
+        )
 
     def _match_entries(
         self,
@@ -598,8 +630,16 @@ class WordfenceFeedConnector(DedupeConnector):
                 haystack = f"{title_lower} {desc}"
                 hay_tokens = _tokens(haystack)
                 hint_tokens = _tokens(vuln_hint)
-                kw_tokens = set().union(*(_tokens(kw) for kw in finding.sink_keywords)) if finding.sink_keywords else set()
-                if vuln_hint.replace("_", " ") not in haystack and not (hint_tokens & hay_tokens) and not (kw_tokens & hay_tokens):
+                kw_tokens = (
+                    set().union(*(_tokens(kw) for kw in finding.sink_keywords))
+                    if finding.sink_keywords
+                    else set()
+                )
+                if (
+                    vuln_hint.replace("_", " ") not in haystack
+                    and not (hint_tokens & hay_tokens)
+                    and not (kw_tokens & hay_tokens)
+                ):
                     continue
             matches.append(
                 DedupeMatch(
@@ -655,7 +695,10 @@ class OSVAdvisoryConnector(DedupeConnector):
             entries = self.fixtures
             if entries is None:
                 entries, err = load_dedupe_cache(
-                    self.cache_path, max_age_hours=self.cache_max_age_hours, allow_undated=getattr(self, 'allow_undated', False))
+                    self.cache_path,
+                    max_age_hours=self.cache_max_age_hours,
+                    allow_undated=getattr(self, 'allow_undated', False),
+                )
                 if entries is None:
                     return ConnectorResponse(
                         source=self.source_name, status="skipped_unconnected", gap_note=err)
@@ -663,7 +706,10 @@ class OSVAdvisoryConnector(DedupeConnector):
 
         if self.cache_path is not None and self.fixtures is None:
             entries, err = load_dedupe_cache(
-                self.cache_path, max_age_hours=self.cache_max_age_hours, allow_undated=getattr(self, 'allow_undated', False))
+                self.cache_path,
+                max_age_hours=self.cache_max_age_hours,
+                allow_undated=getattr(self, 'allow_undated', False),
+            )
             if entries is None:
                 return ConnectorResponse(
                     source=self.source_name, status="skipped_unconnected", gap_note=err)
@@ -721,7 +767,8 @@ class OSVAdvisoryConnector(DedupeConnector):
             if not matching_packages:
                 if slug and _mentions_slug_exact(adv, slug):
                     uncertainty.append(
-                        f"OSV advisory {advisory_id} mentions the plugin slug but lacks an exact affected package record."
+                        f"OSV advisory {advisory_id} mentions the plugin slug "
+                        "but lacks an exact affected package record."
                     )
                 continue
 
@@ -766,10 +813,18 @@ class OSVAdvisoryConnector(DedupeConnector):
                     }
                 )
                 _summary_lower = summary.lower()
-                _is_tail_upper = bool(adv.get("incomplete_patch_tail", False)) or any(term in _summary_lower for term in ("incomplete", "bypass", "regression")) or any(
-                    "last_affected" in event
-                    for range_item in ranges if isinstance(range_item, dict)
-                    for event in (range_item.get("events") or []) if isinstance(event, dict)
+                _is_tail_upper = (
+                    bool(adv.get("incomplete_patch_tail", False))
+                    or any(
+                        term in _summary_lower
+                        for term in ("incomplete", "bypass", "regression")
+                    )
+                    or any(
+                        "last_affected" in event
+                        for range_item in ranges if isinstance(range_item, dict)
+                        for event in (range_item.get("events") or [])
+                        if isinstance(event, dict)
+                    )
                 )
                 if applicability == "unknown":
                     uncertainty.append(
@@ -781,7 +836,14 @@ class OSVAdvisoryConnector(DedupeConnector):
                             reference_id=advisory_id,
                             title=summary or f"OSV advisory for {finding.plugin_slug}",
                             url=reference_url,
-                            match_kind="incomplete_patch_tail" if (_is_tail_upper and finding.version.strip() in ("", "0.0.0")) else "unknown",
+                            match_kind=(
+                                "incomplete_patch_tail"
+                                if (
+                                    _is_tail_upper
+                                    and finding.version.strip() in ("", "0.0.0")
+                                )
+                                else "unknown"
+                            ),
                             confidence=0.9 if (_is_tail_upper and finding.version.strip() in ("", "0.0.0")) else 0.4,
                             affected_range="; ".join(range_descriptions),
                             advisory_group_id=group_id,
@@ -865,7 +927,10 @@ class GitHubIssuesConnector(DedupeConnector):
             entries = self.fixtures
             if entries is None:
                 entries, err = load_dedupe_cache(
-                    self.cache_path, max_age_hours=self.cache_max_age_hours, allow_undated=getattr(self, 'allow_undated', False))
+                    self.cache_path,
+                    max_age_hours=self.cache_max_age_hours,
+                    allow_undated=getattr(self, 'allow_undated', False),
+                )
                 if entries is None:
                     return ConnectorResponse(
                         source=self.source_name, status="skipped_unconnected", gap_note=err)
@@ -1036,9 +1101,15 @@ class DedupeEngine:
         connector_gaps: list[str] = []
 
         if not self.pskey:
-            connector_gaps.append("PSKEY not configured (Patchstack private advisory feed skipped); set PSKEY env var or accept UNKNOWN-heavy runs")
+            connector_gaps.append(
+                "PSKEY not configured (Patchstack private advisory feed skipped); "
+                "set PSKEY env var or accept UNKNOWN-heavy runs"
+            )
         if not self.wpscan_token:
-            connector_gaps.append("WPSCAN_API_TOKEN not configured (WPScan API feed skipped); set WPSCAN_API_TOKEN env var or accept UNKNOWN-heavy runs")
+            connector_gaps.append(
+                "WPSCAN_API_TOKEN not configured (WPScan API feed skipped); "
+                "set WPSCAN_API_TOKEN env var or accept UNKNOWN-heavy runs"
+            )
 
         had_degraded = False
         # Connectors are independent I/O-bound HTTP checks: run concurrently
@@ -1208,9 +1279,24 @@ class DedupeChecker:
             return conns
         kw = self.kwargs
         conns = [
-            WordfenceFeedConnector(offline=True, cache_path=kw['wordfence_cache'], cache_max_age_hours=kw['cache_max_age_hours'], allow_undated=kw['allow_undated']),
-            OSVAdvisoryConnector(offline=True, cache_path=kw['osv_cache'], cache_max_age_hours=kw['cache_max_age_hours'], allow_undated=kw['allow_undated']),
-            GitHubIssuesConnector(offline=True, cache_path=kw['github_cache'], cache_max_age_hours=kw['cache_max_age_hours'], allow_undated=kw['allow_undated']),
+            WordfenceFeedConnector(
+                offline=True,
+                cache_path=kw['wordfence_cache'],
+                cache_max_age_hours=kw['cache_max_age_hours'],
+                allow_undated=kw['allow_undated'],
+            ),
+            OSVAdvisoryConnector(
+                offline=True,
+                cache_path=kw['osv_cache'],
+                cache_max_age_hours=kw['cache_max_age_hours'],
+                allow_undated=kw['allow_undated'],
+            ),
+            GitHubIssuesConnector(
+                offline=True,
+                cache_path=kw['github_cache'],
+                cache_max_age_hours=kw['cache_max_age_hours'],
+                allow_undated=kw['allow_undated'],
+            ),
         ]
         self._connectors_cache = conns
         return conns
@@ -1231,7 +1317,13 @@ class DedupeChecker:
             try:
                 resp = conn.check(finding, manifest)
             except Exception as exc:
-                rows.append(_SourceRow(getattr(conn, 'source_name', 'unknown'), 'UNKNOWN', 'source raised: ' + str(exc)))
+                rows.append(
+                    _SourceRow(
+                        getattr(conn, 'source_name', 'unknown'),
+                        'UNKNOWN',
+                        'source raised: ' + str(exc),
+                    )
+                )
                 degraded = True
                 continue
             status = 'DUPLICATE' if resp.matches else ('CLEAR' if resp.status == 'ok' else 'UNKNOWN')
@@ -1246,4 +1338,9 @@ class DedupeChecker:
             overall = 'UNKNOWN'
         else:
             overall = 'CLEAR'
-        return DedupeCheckResult(status=overall, sources=tuple(rows), hits=tuple(hits), stamp='DO-NOT-SUBMIT' if overall == 'DUPLICATE' else '')
+        return DedupeCheckResult(
+            status=overall,
+            sources=tuple(rows),
+            hits=tuple(hits),
+            stamp='DO-NOT-SUBMIT' if overall == 'DUPLICATE' else '',
+        )

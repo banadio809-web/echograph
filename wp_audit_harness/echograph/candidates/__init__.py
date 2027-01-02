@@ -18,7 +18,7 @@ re-exported here. Implementation:
 """
 from __future__ import annotations
 
-from .guards import _capability_detail
+from .guards import _capability_detail as _capability_detail
 from .rules import analyze_body
 from .scan import main, read_plugin_zip, scan_corpus, scan_plugin
 from .scan import slug_version_from_filename
@@ -35,4 +35,25 @@ from .textutil import (
 )
 from policies.constants import OPTION_SINKS
 from policies.constants import CANDIDATES_SANITIZERS as SANITIZERS
+
+__all__ = [
+    "MAX_PHP_BYTES",
+    "OPTION_SINKS",
+    "SANITIZERS",
+    "SKIP_DIRS",
+    "analyze_body",
+    "extract_entrypoints",
+    "extract_functions",
+    "line_of",
+    "match_delim",
+    "main",
+    "parse_callback",
+    "read_plugin_zip",
+    "scan_corpus",
+    "scan_plugin",
+    "slug_version_from_filename",
+    "split_args",
+    "string_literal",
+    "strip_comments",
+]
 

@@ -14,8 +14,6 @@ from ..models import CandidatePath
 from .builtin_scanner import ELIGIBILITY_ALIASES
 import os as _os
 import subprocess as _sp
-import sys as _sys
-import time as _time
 
 
 def run_with_tree_timeout(command, *, timeout_s, capture_output=True, text=None, cwd=None, check=False):

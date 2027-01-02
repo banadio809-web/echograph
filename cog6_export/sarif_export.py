@@ -235,7 +235,10 @@ def synthesize_remediation(finding: SurvivorFinding) -> dict[str, Any]:
 
     rationale = (
         finding.reachability_rationale
-        or f"Static sink '{finding.sink_type}' lacks '{finding.missing_control}' under '{finding.auth_context}' context."
+        or (
+            f"Static sink '{finding.sink_type}' lacks "
+            f"'{finding.missing_control}' under '{finding.auth_context}' context."
+        )
     )
     return {
         "defensive_controls": selected_controls,
@@ -335,7 +338,11 @@ def build_sarif_document(
                     "text": "Defensive static review finding recommending idiomatic WordPress security controls."
                 },
                 "defaultConfiguration": {"level": sarif_level_for_cwe(finding.cwe_candidate)},
-                "helpUri": "https://cwe.mitre.org/data/definitions/" + finding.cwe_candidate.replace("CWE-", "") + ".html",
+                "helpUri": (
+                    "https://cwe.mitre.org/data/definitions/"
+                    + finding.cwe_candidate.replace("CWE-", "")
+                    + ".html"
+                ),
                 "properties": {"owasp": validate_cwe_candidate(finding.cwe_candidate)},
             }
         dedupe = dedupe_map.get(finding.finding_id) if dedupe_map else None
@@ -350,7 +357,6 @@ def build_sarif_document(
                 "ruleId": rule_id,
                 "partialFingerprints": partial_fingerprints,
                 "level": sarif_level_for_cwe(finding.cwe_candidate),
-                "properties": {"severity": sarif_level_for_cwe(finding.cwe_candidate), "candidate_only": True},
                 "message": {
                     "text": (
                         f"[{finding.finding_id}] Missing {finding.missing_control} at "

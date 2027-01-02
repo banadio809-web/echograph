@@ -24,7 +24,7 @@ from cog4_gates.gates import (
     gate_g8_unserialize_exec,
     set_wordfence_decjan_mode,
 )
-from cog4_gates.models import CandidatePath, GateDecision
+from cog4_gates.models import CandidatePath
 
 
 def _mk_candidate(
@@ -103,7 +103,10 @@ class TestSyntheticControls(unittest.TestCase):
         cand = _mk_candidate(
             cid="g6-neg-prepared",
             class_id="sql_injection",
-            snippet="$wpdb->query($wpdb->prepare(\"SELECT * FROM {$wpdb->posts} WHERE id = %d\", absint($_GET['id'])));",
+            snippet=(
+                "$wpdb->query($wpdb->prepare(\"SELECT * FROM {$wpdb->posts} "
+                "WHERE id = %d\", absint($_GET['id'])));"
+            ),
             context="",
         )
         decision = gate_g6_sql_injection(cand)
@@ -319,7 +322,10 @@ class TestKillGateMutation(unittest.TestCase):
             snippet="unserialize($data);",
             context="",
         )
-        self.assertFalse(gate_g8_unserialize_exec(mutated).killed, "Mutated unserialize without restriction must not be killed")
+        self.assertFalse(
+            gate_g8_unserialize_exec(mutated).killed,
+            "Mutated unserialize without restriction must not be killed",
+        )
 
     def test_g8_mutation_allowed_classes_true(self) -> None:
         """allowed_classes => true must not kill (does not restrict)."""
@@ -345,7 +351,10 @@ class TestKillGateMutation(unittest.TestCase):
             context=safe_ctx,
             metadata=meta,
         )
-        self.assertTrue(gate_g2_arbitrary_options_enhanced(safe).killed, "Safe candidate with capability guard should be killed")
+        self.assertTrue(
+            gate_g2_arbitrary_options_enhanced(safe).killed,
+            "Safe candidate with capability guard should be killed",
+        )
 
         mutated = _mk_candidate(
             cid="g2-mut-mutated",
@@ -353,7 +362,10 @@ class TestKillGateMutation(unittest.TestCase):
             snippet="update_option($_GET['key'], $val);",
             context="update_option($_GET['key'], $val);",
         )
-        self.assertFalse(gate_g2_arbitrary_options_enhanced(mutated).killed, "Mutated unguarded option update must not be killed")
+        self.assertFalse(
+            gate_g2_arbitrary_options_enhanced(mutated).killed,
+            "Mutated unguarded option update must not be killed",
+        )
 
     # ------------------------------------------------------------------
     # G0 mutation: decjan mode on/off

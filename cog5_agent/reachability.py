@@ -32,7 +32,7 @@ fail-closed, never a survivor and never a disproof.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any, Iterable
 
 # WP core default roles, lowest privilege first.  Customer (WooCommerce)
@@ -198,7 +198,10 @@ def _iter_lines(slice_result: dict[str, Any]) -> list[tuple[str, int, str, str]]
 
 _CAP_RE = re.compile(r"current_user_can\s*\(\s*(['\"])((?:(?!\1).)+)\1")
 _CAP_CONST_RE = re.compile(r"current_user_can\s*\(\s*(?:self::|static::|[A-Z][A-Za-z0-9_]*::)([A-Z][A-Z0-9_]*)\s*\)")
-_CONST_DEF_RE5 = re.compile(r"(?:const\s+|define\s*\(\s*['\"])([A-Z][A-Z0-9_]*)\s*(?:=[^;]*?|[^,)]*?,\s*)['\"]([^'\"]+)['\"]")
+_CONST_DEF_RE5 = re.compile(
+    r"(?:const\s+|define\s*\(\s*['\"])([A-Z][A-Z0-9_]*)\s*"
+    r"(?:=[^;]*?|[^,)]*?,\s*)['\"]([^'\"]+)['\"]"
+)
 _CAP_DYNAMIC_RE = re.compile(r"current_user_can\s*\(\s*\$")
 
 
@@ -210,7 +213,10 @@ def _resolve_slice_consts(lines: list[tuple[str, int, str, str]]) -> dict[str, s
     return out
 _NONCE_RE = re.compile(r"\b(check_ajax_referer|check_admin_referer|wp_verify_nonce)\s*\(")
 _LOGGED_IN_RE = re.compile(r"\bis_user_logged_in\s*\(\s*\)")
-_PERM_CB_RE = re.compile(r"""['"]permission_callback['"]\s*=>\s*(\[[^\]]+\]|array\s*\([^)]*\)|[^,\]]+)""", re.IGNORECASE)
+_PERM_CB_RE = re.compile(
+    r"""['"]permission_callback['"]\s*=>\s*(\[[^\]]+\]|array\s*\([^)]*\)|[^,\]]+)""",
+    re.IGNORECASE,
+)
 _REST_RE = re.compile(r"register_rest_route\s*\(")
 _SHORTCODE_RE = re.compile(r"add_shortcode\s*\(\s*(['\"])((?:(?!\1).)+)\1")
 _AJAX_RE = re.compile(r"['\"](wp_ajax_(?:nopriv_)?[\w-]+|admin_post_(?:nopriv_)?[\w-]+)['\"]")
@@ -484,7 +490,10 @@ def trace_reachability(
             if lit:
                 resolved_caps.append(lit)
             else:
-                unknowns.append(f"unresolved capability constant '{cm.group(1)}' at {file_rel}:{lno}; minimum role unproven")
+                unknowns.append(
+                    f"unresolved capability constant '{cm.group(1)}' at {file_rel}:{lno}; "
+                    "minimum role unproven"
+                )
         for m in _CAP_RE.finditer(code):
             resolved_caps.append(m.group(2))
         for cap in resolved_caps:

@@ -17,7 +17,9 @@ import shutil
 import sqlite3
 import uuid
 from pathlib import Path
+from typing import Any
 
+from .degradation import get_degradations, record_degradation
 from .engines import run_echograph, run_opengrep, run_phpstan, run_psalm, scan_workspace_builtin
 from .engines.builtin_scanner import ELIGIBILITY_ALIASES
 from .engines.cpg_scanner import scan_workspace_cpg
@@ -63,7 +65,8 @@ def _guard_prover_on() -> bool:
         from .guard_prover import feature_enabled
 
         return bool(feature_enabled())
-    except Exception:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001
+        record_degradation("guard_prover", exc)
         return False
 
 
@@ -72,7 +75,8 @@ def _taint_map_on() -> bool:
         from .taint_map import feature_enabled
 
         return bool(feature_enabled())
-    except Exception:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001
+        record_degradation("taint_map", exc)
         return False
 
 
@@ -81,7 +85,8 @@ def _escaping_state_on() -> bool:
         from .escaping_state import feature_enabled
 
         return bool(feature_enabled())
-    except Exception:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001
+        record_degradation("escaping_state", exc)
         return False
 
 
@@ -90,7 +95,8 @@ def _ssrf_gate_on() -> bool:
         from .ssrf_gate import feature_enabled
 
         return bool(feature_enabled())
-    except Exception:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001
+        record_degradation("ssrf_gate", exc)
         return False
 
 
@@ -163,11 +169,18 @@ def _feature_flag_components() -> dict[str, str]:
                     value = "1" if getter() else "0"
             else:
                 value = _env_truthy(flag_env)
-        except Exception:  # noqa: BLE001 - a missing optional plane must not break fingerprinting
+        except Exception as exc:  # noqa: BLE001 - a missing optional plane must not break fingerprinting
+            record_degradation(f"fingerprint:{module_name}", exc)
             value = _env_truthy(flag_env)
         components[f"{flag_env}_enabled"] = value
     # Cog3 input flags without a feature_enabled() accessor.
-    for _extra in ("WP_AUDIT_ZIP_STREAM_SIEVE_AST_CACHE", "WP_AUDIT_AST_CACHE_DIR"):
+    for _extra in (
+        "WP_AUDIT_ZIP_STREAM_SIEVE_AST_CACHE",
+        "WP_AUDIT_AST_CACHE_DIR",
+        "WP_AUDIT_DYNAMIC_RESOLVER",
+        "WP_AUDIT_GUARD_NARROWING",
+        "WP_AUDIT_COLLECTION_SMOKE",
+    ):
         components[_extra + "_enabled"] = _env_truthy(_extra)
     return components
 
@@ -731,6 +744,9 @@ def run_cog4_pipeline(
     by the builtin scanner and G0 auto-kills any out-of-scope candidate
     (fail-closed).
     """
+    # Snapshot the process-wide degradation log so this run's summary
+    # only reports degradations that happened during this run.
+    _degradations_start = len(get_degradations())
     eligible_classes = load_eligible_classes(eligibility_path)
     eligible_set = set(eligible_classes) if eligible_classes else None
     tool_versions = {
@@ -743,8 +759,10 @@ def run_cog4_pipeline(
     if use_echograph:
         try:
             from wp_audit_harness.echograph.candidates import scan_plugin as _sp
+            del _sp  # Availability probe; the adapter imports the scanner lazily later.
             tool_versions["echograph"] = "scan_plugin:available"
-        except Exception:
+        except Exception as exc:
+            record_degradation("echograph_scanner", exc)
             tool_versions["echograph"] = "unavailable"
     for name, requested, binary in (
         ("psalm", use_psalm, shutil.which("psalm") or shutil.which("psalm.phar")),
@@ -968,6 +986,7 @@ def run_cog4_pipeline(
                         engine_statuses[engine] = "completed"
                     engines_run.append(engine)
                 except Exception as exc:
+                    record_degradation(f"engine:{engine}", exc)
                     warnings.append(f"Engine {engine} failed: {type(exc).__name__}: {exc}")
                     engine_statuses[engine] = "failed"
 
@@ -1030,6 +1049,7 @@ def run_cog4_pipeline(
                         )
                     conn.commit()
         except Exception as _det_exc:  # never abort the pipeline
+            record_degradation("detector_annotators", _det_exc)
             warnings.append(f"detector annotators failed; candidates remain open: {type(_det_exc).__name__}: {_det_exc}")
         kills_by_gate: dict[str, int] = {}
         auto_suppressed_count = 0
@@ -1048,8 +1068,10 @@ def run_cog4_pipeline(
         try:
             from .guard_prover import feature_enabled as _gp_enabled
             from .guard_prover import prove_guard_dominance as _prove_guard
-        except Exception:  # noqa: BLE001 - prover is optional evidence
-            _gp_enabled = lambda: False  # type: ignore[assignment]
+        except Exception as exc:  # noqa: BLE001 - prover is optional evidence
+            record_degradation("guard_prover", exc)
+            def _gp_enabled() -> bool:
+                return False
         if _gp_enabled():
             for cand in open_candidates:
                 # candidate.context is the scanner window around the sink
@@ -1073,7 +1095,8 @@ def run_cog4_pipeline(
                         sink_line=local_line,
                         source_file=cand.canonical_file,
                     )
-                except Exception:  # noqa: BLE001 - never break the kill path
+                except Exception as exc:  # noqa: BLE001 - never break the kill path
+                    record_degradation("guard_prover", exc)
                     continue
                 cand.metadata["guard_proof"] = proof
                 guard_proof_count += 1
@@ -1104,7 +1127,8 @@ def run_cog4_pipeline(
                         continue
                     try:
                         cand.metadata["guard_narrowing"] = _analyze_guards(_text, _local)
-                    except Exception:  # noqa: BLE001 - never break kill path
+                    except Exception as exc:  # noqa: BLE001 - never break kill path
+                        record_degradation("guard_narrowing", exc)
                         continue
                 _gn_list = [c for c in open_candidates if "guard_narrowing" in c.metadata]
                 if _gn_list:
@@ -1114,7 +1138,8 @@ def run_cog4_pipeline(
                             (json.dumps(cand.metadata, sort_keys=True, separators=(",", ":")), cand.id),
                         )
                     conn.commit()
-        except Exception:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001
+            record_degradation("guard_narrowing", exc)
             pass
 
         # Proof planes (2026-12-31 correctness fix): produce the six planes
@@ -1126,7 +1151,8 @@ def run_cog4_pipeline(
             if graph_db_path is not None and Path(graph_db_path).is_file():
                 from cog3_graph.db import CodeGraphDB as _CodeGraphDB
                 graph_db_for_proofs = _CodeGraphDB.open_readonly(Path(graph_db_path))
-        except Exception:  # noqa: BLE001 - graph corroboration is optional
+        except Exception as exc:  # noqa: BLE001 - graph corroboration is optional
+            record_degradation("graph_db", exc)
             graph_db_for_proofs = None
         try:
             from .proof_producers import attach_proof_planes as _attach_planes
@@ -1139,13 +1165,15 @@ def run_cog4_pipeline(
                         (json.dumps(cand.metadata, sort_keys=True, separators=(",", ":")), cand.id),
                     )
                 conn.commit()
-        except Exception:  # noqa: BLE001 - producers must never break the kill path
+        except Exception as exc:  # noqa: BLE001 - producers must never break the kill path
+            record_degradation("proof_planes", exc)
             proof_plane_attached = 0
         finally:
             try:
                 if graph_db_for_proofs is not None:
                     graph_db_for_proofs.close()
-            except Exception:
+            except Exception as exc:
+                record_degradation("graph_db", exc)
                 pass
 
         # S3: taint-map trie + escaping-state kill path (item 2 policy plane).
@@ -1168,21 +1196,27 @@ def run_cog4_pipeline(
             from .taint_map import TaintMap as _TaintMap
             from .taint_map import detect_key_injection as _tm_detect
             from .taint_map import feature_enabled as _tm_enabled
-        except Exception:  # noqa: BLE001 - taint plane is optional evidence
-            _tm_enabled = lambda: False  # type: ignore[assignment]
+        except Exception as exc:  # noqa: BLE001 - taint plane is optional evidence
+            record_degradation("taint_map", exc)
+            def _tm_enabled() -> bool:
+                return False
             _tm_detect = None  # type: ignore[assignment]
             _TaintMap = None  # type: ignore[assignment]
         try:
             from .escaping_state import detect_wp_unslash_preservation as _es_detect
             from .escaping_state import feature_enabled as _es_enabled
-        except Exception:  # noqa: BLE001 - escaping plane is optional evidence
-            _es_enabled = lambda: False  # type: ignore[assignment]
+        except Exception as exc:  # noqa: BLE001 - escaping plane is optional evidence
+            record_degradation("escaping_state", exc)
+            def _es_enabled() -> bool:
+                return False
             _es_detect = None  # type: ignore[assignment]
         try:
             from .value_domain import feature_enabled as _vd_enabled
             from .value_domain import sanitizer_effect as _sanitizer_effect
-        except Exception:  # noqa: BLE001 - value-domain plane is optional evidence
-            _vd_enabled = lambda: False  # type: ignore[assignment]
+        except Exception as exc:  # noqa: BLE001 - value-domain plane is optional evidence
+            record_degradation("value_domain", exc)
+            def _vd_enabled() -> bool:
+                return False
             _sanitizer_effect = None  # type: ignore[assignment]
         _tm_on = bool(_tm_enabled()) if _tm_detect is not None else False
         _es_on = bool(_es_enabled()) if _es_detect is not None else False
@@ -1331,7 +1365,8 @@ def run_cog4_pipeline(
                                     "sanitizers_bound_to_sink_argument": list(_bound_calls),
                                 }
                                 escaping_attach_count += 1
-                except Exception:  # noqa: BLE001 - never break the kill path
+                except Exception as exc:  # noqa: BLE001 - never break the kill path
+                    record_degradation("policy_planes", exc)
                     continue
             if taint_attach_count or escaping_attach_count or taint_regex_fallback_count:
                 for cand in open_candidates:
@@ -1351,9 +1386,11 @@ def run_cog4_pipeline(
                         _src = (cand.context or cand.snippet or "")
                         if "." in _src and "$" in _src:
                             cand.metadata["template_analysis"] = _amt(cand.id, _src)
-                    except Exception:
+                    except Exception as exc:
+                        record_degradation("template_engine", exc)
                         continue
-        except Exception:
+        except Exception as exc:
+            record_degradation("template_engine", exc)
             pass
         for cand in open_candidates:
             decision = evaluate_all_gates(cand, wordfence_decjan_mode=wordfence_decjan_mode)
@@ -1495,6 +1532,7 @@ def run_cog4_pipeline(
             raw_analyzer_reports=raw_analyzer_reports,
             receipt_schema_version=RECEIPT_SCHEMA_VERSION,
             echograph_summary=echograph_summary,
+            degradations=get_degradations()[_degradations_start:],
         )
         conn.execute(
             """

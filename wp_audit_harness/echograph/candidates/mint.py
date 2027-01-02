@@ -441,11 +441,14 @@ def _mint_domain_excludes(action, mint_expr, enclosing,
     if prefix is not None:
         var = re.fullmatch(r"\$([A-Za-z_]\w*)",
                            parts[1].strip())
-        make = lambda value: prefix + value
+        def make(value):
+            return prefix + value
     elif suffix is not None:
         var = re.fullmatch(r"\$([A-Za-z_]\w*)",
                            parts[0].strip())
-        make = lambda value: value + suffix
+
+        def make(value):
+            return value + suffix
     else:
         return False
     if not var or var.group(1) not in (

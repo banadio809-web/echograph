@@ -11,9 +11,13 @@ activate() safely extracts a plugin ZIP into wp-content/plugins
 and activates it via a PHP bootstrap helper (no Docker, no WP-CLI).
 """
 from __future__ import annotations
-import hashlib, json, os, shutil, subprocess, zipfile
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import zipfile
 from pathlib import Path
-from typing import Any
 
 # Item 3/10: local_lab executes plugin code on the host under the PHP
 # built-in server. It is a Class-P door, not the runtime_lab door, so

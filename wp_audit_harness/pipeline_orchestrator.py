@@ -19,6 +19,7 @@ from cog1_intake.pipeline import IntakeRequest, run_intake
 from cog2_eligibility.evaluator import evaluate_plugin
 from cog2_eligibility.policy_loader import load_policy_bundle, parse_iso_date
 from cog3_graph.indexer import Cog3Indexer
+from cog4_gates.degradation import record_degradation
 from cog4_gates.ledger import RECEIPT_SCHEMA_VERSION as COG4_RECEIPT_SCHEMA_VERSION
 from cog4_gates.ledger import verify_chain as verify_cog4_chain
 from cog4_gates.pipeline import run_cog4_pipeline
@@ -330,6 +331,7 @@ def _run_pipeline(config: PipelineConfig, storage: StorageContext) -> PipelineSu
                 elif _res["summary"].get("errors"):
                     summary.warnings.append(f"installs enrichment failed: {_res['summary']['errors']}")
             except Exception as exc:  # noqa: BLE001 - enrichment is best-effort
+                record_degradation("installs_enrichment", exc)
                 summary.warnings.append(f"installs enrichment failed: {exc}")
         run_state.set_plugin_identity(
             slug=intake_result.slug,
@@ -384,7 +386,8 @@ def _run_pipeline(config: PipelineConfig, storage: StorageContext) -> PipelineSu
     try:
         from cog3_graph.php_texts import load_php_texts as _load_php_texts
         _shared_php_texts = _load_php_texts(intake_result.workspace_path) or None
-    except Exception:  # noqa: BLE001 - legacy disk fallback stays correct
+    except Exception as exc:  # noqa: BLE001 - legacy disk fallback stays correct
+        record_degradation("php_texts_load", exc)
         _shared_php_texts = None
     wire_optional_evidence(
         out_dir=out_dir,
@@ -482,7 +485,7 @@ def _run_pipeline(config: PipelineConfig, storage: StorageContext) -> PipelineSu
             decision_path.write_text(result.to_json(), encoding="utf-8")
             return result
 
-        decision = execute_stage_operation(
+        execute_stage_operation(
             run_state,
             "cog2",
             run_cog2_operation,
@@ -634,7 +637,8 @@ def _run_pipeline(config: PipelineConfig, storage: StorageContext) -> PipelineSu
         )
         def run_cog3_operation():
             if config.cog3_timeout_seconds:
-                import time as _t, threading as _th
+                import time as _t
+                import threading as _th
                 _box: dict[str, Any] = {}
                 def _target():
                     try:
@@ -642,7 +646,9 @@ def _run_pipeline(config: PipelineConfig, storage: StorageContext) -> PipelineSu
                     except Exception as _e:  # noqa: BLE001
                         _box["error"] = _e
                 _thd = _th.Thread(target=_target, daemon=True, name="cog3-budget")
-                _t0 = _t.monotonic(); _thd.start(); _thd.join(config.cog3_timeout_seconds)
+                _t0 = _t.monotonic()
+                _thd.start()
+                _thd.join(config.cog3_timeout_seconds)
                 if _thd.is_alive():
                     raise TimeoutError(f"Cog 3 exceeded {config.cog3_timeout_seconds}s budget (report §5.3); partial graph stamped incomplete")
                 if "error" in _box:

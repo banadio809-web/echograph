@@ -238,8 +238,9 @@ def _compute_rest_nonce(cookie: str) -> str:
     fixed in wp-config, so this is exact. tick turns over every 12h; the
     previous tick is accepted too, and we send the current one.
     """
-    import hashlib, hmac as hmac_mod, math
-    import sqlite3
+    import hashlib
+    import hmac as hmac_mod
+    import math
     pairs = dict(pair.split("=", 1) for pair in cookie.split("; ") if "=" in pair)
     logged = urllib.parse.unquote(next(v for k, v in pairs.items() if "logged_in" in k))
     user_login, _expiry, token, _h = logged.split("|")

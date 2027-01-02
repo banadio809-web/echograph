@@ -22,6 +22,8 @@ import re
 from pathlib import Path
 from typing import Any
 
+from .degradation import record_degradation
+
 PROVENANCE = "cog4_proof_producers"
 GRAPH_PROVENANCE = "cog4_proof_producers+graph"
 
@@ -47,7 +49,8 @@ def _graph_citation(candidate: Any, graph_db: Any = None) -> dict[str, Any] | No
             ).fetchone()
             if row:
                 node = {"kind": "symbol", "id": row[0], "name": row[1], "type": row[2], "file": row[3], "line_start": row[4], "line_end": row[5]}
-        except Exception:
+        except Exception as exc:
+            record_degradation("graph_citation", exc)
             node = None
         # Edge citation: call edge touching the symbol/file when available.
         edge = None
@@ -61,12 +64,14 @@ def _graph_citation(candidate: Any, graph_db: Any = None) -> dict[str, Any] | No
                 ).fetchone()
                 if erow:
                     edge = {"kind": "call_edge", "id": erow[0], "caller_symbol_id": erow[1], "callee_symbol_id": erow[2], "call_site_line": erow[3], "callee_name": erow[4]}
-            except Exception:
+            except Exception as exc:
+                record_degradation("graph_citation", exc)
                 edge = None
         if node is None and edge is None:
             return None
         return {"node": node, "edge": edge}
-    except Exception:
+    except Exception as exc:
+        record_degradation("graph_citation", exc)
         return None
 
 
@@ -339,6 +344,7 @@ def produce_storage_provenance(candidate: Any, workspace: Path | None, *, graph_
         "writers_checked": writers,
     }
     proof.update(_proof_meta(candidate, note=f"storage provenance for key {key}", graph_db=graph_db))
+    proof.update(_proof_meta(candidate, note=f"storage provenance for key {key}", graph_db=graph_db))
     return proof
 
 
@@ -408,25 +414,25 @@ def attach_proof_planes(
 
     try:
         _put("attacker_role_evidence", produce_attacker_role_evidence(candidate, graph_db=graph_db))
-    except Exception:
-        pass
+    except Exception as exc:
+        record_degradation("attacker_role_evidence", exc)
     try:
         _put("verified_object_guard", produce_verified_object_guard(candidate, graph_db=graph_db))
-    except Exception:
-        pass
+    except Exception as exc:
+        record_degradation("verified_object_guard", exc)
     try:
         for name, proof in produce_path_proofs(candidate, graph_db=graph_db).items():
             _put(name, proof)
-    except Exception:
-        pass
+    except Exception as exc:
+        record_degradation("path_proofs", exc)
     try:
         _put("storage_provenance", produce_storage_provenance(candidate, workspace, graph_db=graph_db))
-    except Exception:
-        pass
+    except Exception as exc:
+        record_degradation("storage_provenance", exc)
     try:
         _put("sanitizer_proof", produce_sanitizer_proof(candidate, graph_db=graph_db))
-    except Exception:
-        pass
+    except Exception as exc:
+        record_degradation("sanitizer_proof", exc)
     return attached
 
 

@@ -135,6 +135,15 @@ def infer_actor(candidate: dict[str, Any]) -> str:
     return "anonymous"
 
 
+# Guard kind constants
+GUARD_KIND = {
+    "capability": "capability",
+    "nonce": "nonce",
+    "token": "token",
+    "permission_callback": "permission_callback",
+}
+
+
 def classify_guard(candidate: dict[str, Any]) -> tuple[str, str]:
     """Return (guard_expectation, note). EG-103.
 
@@ -148,22 +157,28 @@ def classify_guard(candidate: dict[str, Any]) -> tuple[str, str]:
     note = ""
     if nondominating:
         note = "nondominating_guard:" + ",".join(sorted(nondominating))
-    if "capability" in dominating and "nonce" in dominating:
-        return "capability_and_nonce", note
-    if "capability" in dominating:
-        return "capability", note
-    if any(g.get("kind") == "token" and g.get("dominates")
-           and g.get("fails_closed") is not False
-           for g in guards):
-        return "token", note
-    if any(g.get("kind") == "nonce" and g.get("dominates")
-           and g.get("exposure") == "admin_only"
-           for g in guards):
-        return "nonce_admin_only", note
-    if "permission_callback" in dominating:
-        return "permission_callback", note
-    if "nonce" in dominating:
-        return "nonce_only", note
+
+    # Use a prioritized lookup for guard expectations.
+    # Order matters: more specific combos first, then individuals.
+    expectation_order = [
+        ("capability_and_nonce", lambda: "capability" in dominating and "nonce" in dominating),
+        ("capability", lambda: "capability" in dominating),
+        ("token", lambda: any(
+            g.get("kind") == "token" and g.get("dominates")
+            and g.get("fails_closed") is not False
+            for g in guards)),
+        ("nonce_admin_only", lambda: any(
+            g.get("kind") == "nonce" and g.get("dominates")
+            and g.get("exposure") == "admin_only"
+            for g in guards)),
+        ("permission_callback", lambda: "permission_callback" in dominating),
+        ("nonce_only", lambda: "nonce" in dominating),
+    ]
+
+    for expectation, check_fn in expectation_order:
+        if check_fn():
+            return expectation, note
+
     if guards:
         return "none_observed", note
     return "none_observed", note

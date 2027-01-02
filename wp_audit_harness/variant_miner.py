@@ -10,6 +10,10 @@ import re
 import sys
 from pathlib import Path
 from typing import Any
+from collections.abc import Iterable as _Iterable
+from dataclasses import dataclass as _dataclass, field as _field, asdict as _asdict
+
+from policies.constants import VARIANT_GUARD_PATTERNS as _ECHOGRAPH_GUARD_PATTERNS
 
 from .source_evidence import make_source_evidence_record
 
@@ -404,11 +408,6 @@ if __name__ == "__main__":
 # conceptually (echograph_fingerprint_files / echograph_clone_clusters /
 # echograph_evidence_merge) — the old echograph module remains importable
 # content-wise via these names; see tests/test_critique_integration.py.
-from collections.abc import Iterable as _Iterable
-from dataclasses import dataclass as _dataclass, field as _field, asdict as _asdict
-
-from policies.constants import VARIANT_GUARD_PATTERNS as _ECHOGRAPH_GUARD_PATTERNS
-
 
 def _echograph_guards_in(text: str) -> set[str]:
     return {name for name, rx in _ECHOGRAPH_GUARD_PATTERNS if rx.search(text or "")}
@@ -529,13 +528,13 @@ def _split_diff_sections(diff_text: str) -> list[tuple[str, str]]:
             new_path = stripped[len("Index:"):].strip()
             is_opener = True
         if is_opener:
-            if any(l.startswith(("+", "-", "@")) for l in current):
+            if any(line.startswith(("+", "-", "@")) for line in current):
                 flush()
             current_path = new_path
             have_section = True
             current.append(line)
             continue
-        if line.startswith("+++ ") and not any(l.startswith("+++ ") and not l.startswith("+++") for l in current):
+        if line.startswith("+++ ") and not any(line.startswith("+++ ") and not line.startswith("+++") for line in current):
             if not current_path or current_path.startswith("a/"):
                 candidate = line[4:].strip()
                 if candidate and candidate != "/dev/null":
@@ -583,8 +582,8 @@ def extract_patch_diff(diff_text: str, slug: str = "") -> dict[str, Any]:
             after_lines = [str(x) for x in (entry.get("added_lines") or entry.get("after_lines") or [])]
             if not before_lines and not after_lines:
                 body = str(entry.get("diff") or entry.get("text") or "")
-                before_lines = [l[1:] for l in body.splitlines() if l.startswith("-") and not l.startswith("---")]
-                after_lines = [l[1:] for l in body.splitlines() if l.startswith("+") and not l.startswith("+++")]
+                before_lines = [line[1:] for line in body.splitlines() if line.startswith("-") and not line.startswith("---")]
+                after_lines = [line[1:] for line in body.splitlines() if line.startswith("+") and not line.startswith("+++")]
             pat = extract_patch_pattern("\n".join(before_lines), "\n".join(after_lines), slug=slug)
             changed_files.append({
                 "path": path,
@@ -596,8 +595,8 @@ def extract_patch_diff(diff_text: str, slug: str = "") -> dict[str, Any]:
 
     if not changed_files:
         for path, body in _split_diff_sections(text):
-            before_lines = [l[1:] for l in body.splitlines() if l.startswith("-") and not l.startswith("---")]
-            after_lines = [l[1:] for l in body.splitlines() if l.startswith("+") and not l.startswith("+++")]
+            before_lines = [line[1:] for line in body.splitlines() if line.startswith("-") and not line.startswith("---")]
+            after_lines = [line[1:] for line in body.splitlines() if line.startswith("+") and not line.startswith("+++")]
             pat = extract_patch_pattern("\n".join(before_lines), "\n".join(after_lines), slug=slug)
             changed_files.append({
                 "path": path,

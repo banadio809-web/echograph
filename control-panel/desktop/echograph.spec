@@ -10,6 +10,9 @@ datas = [
     (os.path.join(UI, "index.html"), "control-panel"),
     (os.path.join(UI, "styles.css"), "control-panel"),
     (os.path.join(UI, "app.js"), "control-panel"),
+    (os.path.join(UI, "gui.html"), "control-panel"),
+    (os.path.join(UI, "gui.css"), "control-panel"),
+    (os.path.join(UI, "gui.js"), "control-panel"),
     (os.path.join(UI, "backend"), "control-panel/backend"),
     (os.path.join(UI, "desktop", "echograph.ico"), "control-panel/desktop"),
 ]
